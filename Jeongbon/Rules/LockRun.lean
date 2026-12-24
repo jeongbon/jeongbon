@@ -47,7 +47,7 @@ theorem byteList_ldv : ∀ {bs : List byte}, (∀ b ∈ bs, byte.wf b) → ldv b
     omega
 
 section
-variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
   {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
   {g : frame} {V0 : List instr} {t : Inn} {so : Option sz} {x : memidx} {ao : memarg} {k m a : Nat} {k' : List instr → List instr}
   {ι cb : Nat} {D : Nat × Nat → Bool} {Inv : S.A → store → Prop}

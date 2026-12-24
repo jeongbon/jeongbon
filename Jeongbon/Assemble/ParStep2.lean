@@ -87,13 +87,13 @@ theorem lin_next (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M ac
 
 /-- **불변식 위치의 원자 스텝** -/
 theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame} {l' : List instr} {p1 : PR S.A U} {f : TX S.A U → Tr (TX S.A U)}
-    (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M acts n c rs W) (ht : c.stacks t = [a]) (hev : x.ev = none)
+    (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M acts n c rs W) (ht : c.stacks t = [a]) (hwx : a.waitx = none) (hev : x.ev = none)
     (hR : Real I c.st a.frame a.instrs s' f' l' x.mem)
     (hent : Entered (rs (some t)) p1) (hG : GS S I M.K M.busy kp Φ p1 (.«%;%» (rs (some t)).S0 a.frame) a.instrs)
     (ho : (rs (some t)).o = (rs (some t)).r.own (rs (some t)).S0) (hwS : store.wf (rs (some t)).S0)
     (hπ : ∀ b k q, (rs (some t)).r.π (b, k) = some q → Shr (rs (some t)).S0 b)
     (hf : p1.t = .node f)
-    (hP : AStep S I M.K M.busy (fun r' z' l' => ∃ a, Good S I M.K M.busy kp Φ (f a) none r' z' l') p1.c p1.r (.«%;%» (rs (some t)).S0 a.frame) a.instrs)
+    (hP : AStep S I M.K M.busy (fun c' r' z' l' => ∃ a, Good S I M.K M.busy kp Φ (f a) c' r' z' l') p1.c p1.r (.«%;%» (rs (some t)).S0 a.frame) a.instrs)
     (hPO : ∀ S' (p' : PR S.A U), p'.S0 = S' → GS S I M.K M.busy kp Φ p' (.«%;%» S' f') l' → p'.o = p'.r.own p'.S0 → store.wf S' →
       (∀ b k q, p'.r.π (b, k) = some q → Shr S' b) → (sdepth l' ≤ S.depth ∨ Mt S p'.r p'.c) → a.boot = none → PO M (some t) [{ a with frame := f', instrs := l' }] p') :
     Res1 M acts n c (c.setTop t (commit c.st s' x.mem) { a with frame := f', instrs := l' }) rs t (.thread t, x) := by
@@ -120,79 +120,34 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
     have h1 := (hs.compat [some t] [ι] (by simp) (by simp)).2
     simp only [List.map_cons, List.map_nil, RA.big, RA.op_unit] at h1
     rwa [hgh] at h1
-  obtain ⟨hVS, hor⟩ := k8 f0 _ _ _ g2 hv1 hv2 S2 bs g3 g4 g5 g6 g7 S' f' l' g8
+  obtain ⟨hVS, r', f1, ri', gi', ki', jA, hor⟩ := k8 f0 _ _ _ g2 hv1 hv2 S2 bs g3 g4 g5 g6 g7 S' f' l' g8
   have hwS' : store.wf S' := step_wf_virt g8 (fun hw => k6 _ hw) hVS g4
   have hVc : Virt c.st (commit c.st s' x.mem) := virt_trans (virt_trans hV (virt_trans g3 hVS)) (virt_symm g9)
   have hV0 : Virt (rs (some t)).S0 S' := virt_trans g3 hVS
   -- 남의 불변식은 그대로
-  have hothers : ∀ ι' y' cb' g, ι' ≠ ι → W.reg ι' = some (y', cb') → ValY (upd acts n (some (.thread t, x))) (n + 1) y' g → Busy M.busy ι' y' g → Hold c rs ι' := by
-    intro ι' y' cb' g hne h1 h2 h3
-    exact busy_keep hs h h1 (fun k v hk hm => g11 _ k v hm fun ⟨h4, h5⟩ => hne (ps_reg_uniq h hreg h1 h4 ⟨k, h5, hk⟩)) h2 h3
-  rcases hor with ⟨k, j1, j2, j3, j4, j5, j6⟩ | ⟨r', f1, ri', gi', ki', jd, jA, a1, jG⟩
-  · -- 되돌아간다
-    subst j2
-    obtain ⟨hrd, hsame⟩ := g12 j5
-    obtain ⟨s1, g, s2, s3, -⟩ := hG.spin k j1
-    obtain ⟨a1, hgood⟩ := s3 _ _ j6
-    have hhS : hp (rs (some t)).r.π S' = hp (rs (some t)).r.π (rs (some t)).S0 := hp_congr fun b k q hq => by
-      have hsh := hπ b k q hq
-      by_cases hy : b = y.a ∧ inY y k
-      · obtain ⟨rfl, hyk⟩ := hy
-        have h1 := (hs.excl _ y cb hreg k hyk).1 (some t)
-        have h2 := hsame k hyk
-        obtain ⟨v, hv⟩ : ∃ v, bval (rs (some t)).S0 y.a k = some v := by
-          apply bval_of_lt; rw [virt_len hV0]; exact bval_lt h2
-        rw [show ((fun u => (rs u).o) (some t)).heap = _ from hhp, hp_some hq hv] at h1; cases h1
-      · rw [g10 b k hy hsh, g5 b k hy]
-    let p' : PR S.A U := ⟨(rs (some t)).r, S', p1.c, p1.T, g a1, (rs (some t)).r.own S'⟩
-    have hW := g14 (r' := p'.o) (ri' := W.ri k.ι) (gi' := W.gi k.ι) (ki' := W.ki k.ι) (f1 := f0) hsame
-      (fun b k q v hq => .inl ⟨q, by show (rs (some t)).o.heap _ = _; rw [hhp, ← hhS]; exact hq⟩) (fun b k q v hq => .inr ⟨hrd, q, hq⟩)
-      (fun ι' p hp => .inl (by show (rs (some t)).o.know _ = _; rw [hkn]; exact hp)) (fun ι' p hp => .inr ⟨hrd, hp⟩)
-      (fun _ => ⟨fun b k q v hq => ⟨q, hq, Rat.le_refl⟩, fun _ _ hp => hp⟩) (fun hr => by rw [hrd] at hr; cases hr)
-      (by show Upd ((rs (some t)).o.heap ⊙ _) (hp _ S' ⊙ _); rw [hhp, hhS]; exact .refl _)
-      (by show Upd ((rs (some t)).o.ghost ⊙ _) ((tokG _, _) ⊙ _); rw [hgh]; exact .refl _) g2
-    rw [swap_self] at hW
-    have hS := (siw_step hs hW).2
-    refine ⟨p', W, by rw [own_setR]; exact hS, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp,
-      mea_back hent j1 rfl rfl (by show (rs (some t)).r.hold = _; rw [hent.r]) (h.bsy _ y cb f0 hreg g1 j4)⟩⟩
-    · refine ps_next h ht hev rfl (commit_wf g9 hwS') hLC hDC (fun _ => hVc) g9 rfl (fun _ => rfl) (fun ι b k q v hq => ?_) ?_ (fun ι' y' cb' g hr hv hb => ?_)
-      · obtain ⟨h1, h2⟩ := h.wri ι b k q v hq
-        exact ⟨(shr_virt (virt_symm hVc)).1 h1, h2⟩
-      · have := lin_next hs h (t := t) (ι := k.ι) (p' := p') (ri' := W.ri k.ι) (gi' := W.gi k.ι) (ki' := W.ki k.ι) hgh rfl (.inl ⟨rfl, fun _ hb => hb⟩)
-        rwa [swap_self] at this
-      · have : Hold c rs ι' := by
-          by_cases hι : ι' = k.ι
-          · subst hι
-            rw [hreg] at hr; cases hr
-            exact h.bsy _ y cb f0 hreg g1 (busy_uniq (valY_uniq (g13 f0 hsame) hv) hb)
-          · exact hothers ι' y' cb' g hι hr hv hb
-        obtain ⟨u, h1, h2⟩ := this
-        refine ⟨u, h1, ?_⟩
-        simp only [setR]; split
-        · rename_i e; injection e with e; subst e; exact h2
-        · exact h2
-    · rw [setTop_stk ht, ite_eq_left rfl]
-      refine hPO S' p' rfl ⟨by show Good S I M.K M.busy kp Φ (g a1) p1.c _ _ _; rw [j1]; rw [hent.r] at hgood; exact hgood, fun k' hk' => ?_⟩ rfl hwS'
-        (fun b k q hq => (shr_virt (virt_symm hV0)).1 (hπ b k q hq)) (.inl j3) hb
-      have hk'' : p1.c = some k' := hk'
-      rw [j1] at hk''; cases hk''
-      rw [hent.r] at s1 s3
-      exact ⟨s1, g, s2, s3, by show Tr.Lt _ p1.T; rw [s2]; exact .single ⟨g, a1, rfl, rfl⟩⟩
-  · -- 맞바꾼다
-    have hVp : Virt S' (putR S' (W.ri ι)) := putR_virt _ _
-    have hwp : store.wf (putR S' (W.ri ι)) := putR_wf hwS' fun b k q v hq => (h.wri ι b k q v hq).2
-    have hhp' : ((fun u => (rs u).o) (some t)).heap = hp (rs (some t)).r.π («$sof» (.«%;%» (rs (some t)).S0 a.frame)) := hhp
-    have hkn' : ((fun u => (rs u).o) (some t)).know = (rs (some t)).r.kn := hkn
-    have hgh' : ((fun u => (rs u).o) (some t)).ghost = (tokG (rs (some t)).r.tok, (rs (some t)).r.g) := hgh
-    let p' : PR S.A U := ⟨r', putR S' (W.ri ι), none, f a1, f a1, r'.own (putR S' (W.ri ι))⟩
+  have hoK : ∀ ι' y' cb', ι' ≠ ι → W.reg ι' = some (y', cb') → ∀ k v, inY y' k → MemIs acts n y'.a k v → MemIs (upd acts n (some (.thread t, x))) (n + 1) y'.a k v :=
+    fun ι' y' cb' hne h1 k v hk hm => g11 _ k v hm fun ⟨h4, h5⟩ => hne (ps_reg_uniq h hreg h1 h4 ⟨k, h5, hk⟩)
+  have hothers : ∀ ι' y' cb' g, ι' ≠ ι → W.reg ι' = some (y', cb') → ValY (upd acts n (some (.thread t, x))) (n + 1) y' g → Busy M.busy ι' y' g → Hold c rs ι' :=
+    fun ι' y' cb' g hne h1 h2 h3 => busy_keep hs h h1 (hoK ι' y' cb' hne h1) h2 h3
+  have hVp : Virt S' (putR S' (W.ri ι)) := putR_virt _ _
+  have hwp : store.wf (putR S' (W.ri ι)) := putR_wf hwS' fun b k q v hq => (h.wri ι b k q v hq).2
+  have hhp' : ((fun u => (rs u).o) (some t)).heap = hp (rs (some t)).r.π («$sof» (.«%;%» (rs (some t)).S0 a.frame)) := hhp
+  have hkn' : ((fun u => (rs u).o) (some t)).know = (rs (some t)).r.kn := hkn
+  have hgh' : ((fun u => (rs u).o) (some t)).ghost = (tokG (rs (some t)).r.tok, (rs (some t)).r.g) := hgh
+  -- 맞바꾼다. 어느 갈래로 가는지는 척도와 나머지 증명에만 드러난다.
+  have main : ∀ p' : PR S.A U, p'.r = r' → p'.S0 = putR S' (W.ri ι) → p'.o = r'.own (putR S' (W.ri ι)) → (rs (some t)).mea.Step (Hold c rs) p'.mea →
+      (sdepth l' ≤ S.depth ∨ Mt S p'.r p'.c) → GS S I M.K M.busy kp Φ p' (.«%;%» p'.S0 f') l' →
+      Res1 M acts n c (c.setTop t (commit c.st s' x.mem) { a with frame := f', instrs := l' }) rs t (.thread t, x) := by
+    intro p' er eS eo hmea hdep hGS
+    refine ⟨siw_race hs (atom_acc hs hR rfl hown he hreg hkn1 k2 ((shr_virt hV).1 k3) k4 k5), fun _ => ?_⟩
     have hW := g14 (r' := p'.o) (ri' := ri') (gi' := gi') (ki' := ki') (f1 := f1) jA.val
-      (fun b k q v hq => by have := jA.fh b k q v hq; rwa [← hhp'] at this) (fun b k q v hq => by have := jA.fi b k q v hq; rwa [← hhp'] at this)
-      (fun ι' p hp => by have := jA.kn ι' p hp; rwa [← hkn'] at this) (fun ι' p hp => by have := jA.kni ι' p hp; rwa [← hkn'] at this)
-      jA.nw jA.nr (by have := jA.uh; rwa [← hhp'] at this) (by have := jA.ug; rwa [← hgh'] at this) jA.mean
+      (fun b k q v hq => by rw [eo] at hq; have := jA.fh b k q v hq; rwa [← hhp'] at this) (fun b k q v hq => by have := jA.fi b k q v hq; rwa [← hhp'] at this)
+      (fun ι' p hp => by rw [eo] at hp; have := jA.kn ι' p hp; rwa [← hkn'] at this) (fun ι' p hp => by have := jA.kni ι' p hp; rwa [← hkn'] at this)
+      jA.nw jA.nr (by rw [eo]; have := jA.uh; rwa [← hhp'] at this) (by rw [eo]; have := jA.ug; rwa [← hgh'] at this) jA.mean
     have hS := (siw_step hs hW).2
-    refine ⟨p', W.swap ι ri' gi' ki', by rw [own_setR]; exact hS, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp, mea_leave hent hG rfl ⟨f, a1, hf, rfl⟩⟩⟩
-    · refine ps_next h ht hev rfl (commit_wf g9 hwS') hLC hDC (fun _ => hVc) (virt_trans g9 hVp) rfl (fun hn => absurd hb hn) (fun ι' b k q v hq => ?_)
-        (lin_next hs h hgh rfl jA.lin) (fun ι' y' cb' g hr hv hbz => ?_)
+    refine ⟨p', W.swap ι ri' gi' ki', by rw [own_setR]; exact hS, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp, hmea⟩⟩
+    · refine ps_next h ht hev rfl (commit_wf g9 hwS') hLC hDC (fun _ => hVc) (by rw [eS]; exact virt_trans g9 hVp) rfl (fun hn => absurd hb hn) (fun ι' b k q v hq => ?_)
+        (lin_next hs h hgh (by rw [eo, er]; rfl) (by rw [er]; exact jA.lin)) (fun ι' y' cb' g hr hv hbz => ?_) ?_
       · have old : ∀ ι0 q0, W.ri ι0 (b, k) = .own q0 v → Shr (commit c.st s' x.mem) b ∧ v < 256 := fun ι0 q0 h0 => by
           obtain ⟨h1, h2⟩ := h.wri ι0 b k q0 v h0
           exact ⟨(shr_virt (virt_symm hVc)).1 h1, h2⟩
@@ -207,7 +162,7 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
           rw [hreg] at hr; cases hr
           have hb1 := busy_uniq (valY_uniq (g13 f1 jA.val) hv) hbz
           rcases jA.bsy hb1 with h1 | ⟨h1, h2⟩
-          · exact ⟨t, by rw [ht]; simp, by simp only [setR, ite_true]; exact h1⟩
+          · exact ⟨t, by rw [ht]; simp, by simp only [setR, ite_true]; rw [er]; exact h1⟩
           · obtain ⟨u, h3, h4⟩ := h.bsy _ y cb f0 hreg g1 h1
             refine ⟨u, h3, ?_⟩
             simp only [setR]; split
@@ -216,11 +171,51 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
         · obtain ⟨u, h3, h4⟩ := hothers ι' y' cb' g hι hr hv hbz
           refine ⟨u, h3, ?_⟩
           simp only [setR]; split
-          · rename_i e; injection e with e; subst e; exact jA.hld ι' hι h4
+          · rename_i e; injection e with e; subst e; rw [er]; exact jA.hld ι' hι h4
           · exact h4
+      · have hal : (c.setTop t (commit c.st s' x.mem) { a with frame := f', instrs := l' }).stacks t ≠ [] := by rw [setTop_stk ht]; simp
+        refine lw_step h.lw hs (fun u hu => by rw [setTop_stk ht, ite_eq_right hu]) (fun b w hb' hw => ?_) (fun _ _ hp => hp) (fun ι' y' cb' f2 f3 hr _ h2 h3 _ hor' => ?_)
+          (fun ι' y' cb' _ _ hp => .inl (pnd_step hp (real_noq hR _ _)))
+        · rw [setTop_stk ht, ite_eq_left rfl] at hb'; cases hb'
+          have hw' : a.waitx = some w := hw
+          rw [hwx] at hw'; cases hw'
+        · by_cases hι : ι' = ι
+          · subst hι
+            rw [hreg] at hr; cases hr
+            have h4 : Cont M.busy ι' y f0 ∨ ι' ∈ (rs (some t)).r.debt := hor'.imp (fun h5 => cont_uniq (valY_uniq g1 h2) h5) And.right
+            rcases jA.dbt h4 with h5 | h5
+            · exact .inl (cont_uniq (valY_uniq h3 (g13 f1 jA.val)) h5)
+            · exact .inr (.inl ⟨hal, by rw [er]; exact h5⟩)
+          · rcases hor' with h5 | ⟨-, h5⟩
+            · exact .inl (cont_uniq (valY_uniq h3 fun k hk => hoK ι' y' cb' hι hr k _ hk (h2 k hk)) h5)
+            · exact .inr (.inl ⟨hal, by rw [er]; exact jA.dho ι' hι h5⟩)
     · rw [setTop_stk ht, ite_eq_left rfl]
-      exact hPO _ p' rfl ⟨jG, fun k' hk' => by cases hk'⟩ rfl hwp
-        (fun b k q hq => (shr_virt (virt_symm (virt_trans hV0 hVp))).1 (jA.shr b k q hq)) jd hb
+      rw [eS] at hGS
+      exact hPO _ p' eS hGS (by rw [eo, er, eS]) hwp
+        (fun b k q hq => (shr_virt (virt_symm (virt_trans hV0 hVp))).1 (jA.shr b k q (by rw [← er]; exact hq))) hdep hb
+  rcases hor with ⟨k, d, j1, j2, j3, j4, j5, j6⟩ | ⟨c', hc', jd, a1, jG⟩
+  · -- 되돌아간다
+    obtain ⟨s1, -, g, s2, s3, -⟩ := hG.spin k j1
+    obtain ⟨sd, a1, hgood⟩ := s3 _ _ _ j6
+    rw [hent.r] at hgood s1 s3
+    refine (main ⟨r', putR S' (W.ri ι), p1.c, p1.T, g a1, r'.own (putR S' (W.ri ι))⟩ rfl rfl rfl
+      (mea_back hent j1 rfl rfl (by show r'.hold = _; rw [hent.r, j3]; rfl) (by rw [j2]; exact h.bsy _ y cb f0 hreg g1 j5)) (.inl j4)
+      ⟨by show Good S I M.K M.busy kp Φ (g a1) p1.c r' _ _; rw [j1, j3]; exact hgood, fun k' hk' => ?_⟩).2 hsc
+    have hk'' : p1.c = some k' := hk'
+    rw [j1] at hk''; cases hk''
+    subst j3
+    exact ⟨s1, sd, g, s2, s3, by show Tr.Lt _ p1.T; rw [s2]; exact .single ⟨g, a1, rfl, rfl⟩⟩
+  · rcases hc' with rfl | ⟨rfl, d, j3, jd'⟩
+    · -- 떠난다
+      exact (main ⟨r', putR S' (W.ri ι), none, f a1, f a1, r'.own (putR S' (W.ri ι))⟩ rfl rfl rfl (mea_leave hent hG rfl ⟨f, a1, hf, rfl⟩) jd
+        ⟨jG, fun k' hk' => by cases hk'⟩).2 hsc
+    · -- 머문다
+      refine (main ⟨r', putR S' (W.ri ι), p1.c, p1.T, f a1, r'.own (putR S' (W.ri ι))⟩ rfl rfl rfl
+        (mea_child hent rfl rfl (by show r'.hold = _; rw [hent.r, j3]; rfl) ⟨f, a1, hf, rfl⟩) jd ⟨jG, fun k' hk' => ?_⟩).2 hsc
+      obtain ⟨s1, s1', g, s2, s3, s4⟩ := hG.spin k' hk'
+      rw [hent.r] at s1 s1' s3
+      subst j3
+      exact ⟨s1, fun i hi => s1' i (jd' i hi), g, s2, s3, .trans (.single ⟨f, a1, hf, rfl⟩) s4⟩
 
 end
 end Jeongbon.Logic.Conc

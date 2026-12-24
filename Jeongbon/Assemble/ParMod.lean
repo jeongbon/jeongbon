@@ -22,7 +22,7 @@ variable (I : Impl) (m : module) (S : ConcSpec) (U : Type) [RA U]
 structure ConcProof where
   tys : List (List valtype × List valtype)
   K : Nat → Meaning (GG S.A U)
-  busy : Nat → (Nat → Nat) → Prop
+  busy : Bz
   Ys : List (Nat × ILoc)
   Yn : (Ys.map (·.1)).Nodup
   Yd : ∀ ι ι' y y', (ι, y) ∈ Ys → (ι', y') ∈ Ys → y'.a = y.a → (∃ k, inY y k ∧ inY y' k) → ι' = ι

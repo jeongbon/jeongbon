@@ -1,4 +1,6 @@
 import Jeongbon.Logic.Open
+import Jeongbon.Logic.Queue
+import Jeongbon.Logic.ReadStep
 
 /-!
 # 여러 스레드 조립: 상태 해석 (무신뢰, design.md 8.6)
@@ -56,7 +58,7 @@ section create
 variable {A U : Type} [RA U]
 
 /-- 시작이 끝난 자원을 불변식들의 처음 내용으로 나눈다. 남는 것은 버린다. -/
-def Splits (K : Nat → Meaning (GG A U)) (busy : Nat → (Nat → Nat) → Prop) : List (Nat × ILoc) → SHeap → GG A U → Prop
+def Splits (K : Nat → Meaning (GG A U)) (busy : Bz) : List (Nat × ILoc) → SHeap → GG A U → Prop
   | [], _, _ => True
   | (ι, y) :: L, h, g => ∃ (f : Nat → Nat) (h' ri : SHeap) (g' gi : GG A U),
       (∀ k, inY y k → h (y.a, k) = .own 1 (f k)) ∧ Upd h (h' ⊙ ri) ∧ Upd g (g' ⊙ gi) ∧ FromH h h' ∧ FromH h ri ∧
@@ -69,12 +71,17 @@ theorem setR_setR {Res : Type} (rs : Option Nat → Res) (u : Option Nat) (r r' 
 theorem valY_uniq {acts : Nat → Option (Actor × WAct)} {n : Nat} {y : ILoc} {f f' : Nat → Nat} (h : ValY acts n y f) (h' : ValY acts n y f') :
     ∀ k, inY y k → f' k = f k := fun k hk => memIs_uniq (h' k hk) (h k hk)
 
-theorem busy_uniq {busy : Nat → (Nat → Nat) → Prop} {ι : Nat} {y : ILoc} {f f' : Nat → Nat} (h : ∀ k, inY y k → f' k = f k) (hb : Busy busy ι y f') :
+theorem cont_uniq {busy : Bz} {ι : Nat} {y : ILoc} {f f' : Nat → Nat} (h : ∀ k, inY y k → f' k = f k) (hb : Cont busy ι y f') :
+    Cont busy ι y f := by
+  obtain ⟨g, h1, h2⟩ := hb
+  exact ⟨g, fun k hk => (h1 k hk).trans (h k hk), h2⟩
+
+theorem busy_uniq {busy : Bz} {ι : Nat} {y : ILoc} {f f' : Nat → Nat} (h : ∀ k, inY y k → f' k = f k) (hb : Busy busy ι y f') :
     Busy busy ι y f := by
   obtain ⟨g, h1, h2⟩ := hb
   exact ⟨g, fun k hk => (h1 k hk).trans (h k hk), h2⟩
 
-variable {K : Nat → Meaning (GG A U)} {busy : Nat → (Nat → Nat) → Prop} {acts : Nat → Option (Actor × WAct)} {n t : Nat}
+variable {K : Nat → Meaning (GG A U)} {busy : Bz} {acts : Nat → Option (Actor × WAct)} {n t : Nat}
 
 theorem create_all (hL : LastOf acts (n + 1) (some t) n) : ∀ (L : List (Nat × ILoc)) {rs : Option Nat → OwnR (GG A U)} {W : World (GG A U)},
     SIw (WSof K) acts (n + 1) rs W → (L.map (·.1)).Nodup → (∀ ι ∈ L.map (·.1), W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit) →
@@ -159,18 +166,18 @@ variable (I : Impl) (m : module) (S : ConcSpec) (U : Type) [RA U]
 
 /-- 스레드 호출의 시작 자원 -/
 def callR (Ys : List (Nat × ILoc)) (cb : Nat) (nm : String) (args : List val) : TR S.A U :=
-  ⟨fun _ => none, kn0 Ys cb, none, RA.unit, .pend nm args, []⟩
+  ⟨fun _ => none, kn0 Ys cb, none, RA.unit, .pend nm args, [], []⟩
 
 /-- 호출이 끝난 모양: 이미 일어났거나, 상태를 바꾸지 않는 호출이라 지금 일어나도 된다 -/
 def CPost (r : TR S.A U) (z : state) (l : List instr) : Prop :=
-  state.wf z ∧ r.hold = [] ∧ ∃ vs : List val, l = vs.map val.to_instr ∧
+  state.wf z ∧ r.hold = [] ∧ r.debt = [] ∧ ∃ vs : List val, l = vs.map val.to_instr ∧
     (r.st = .done vs ∨ ∃ nm args, r.st = .pend nm args ∧ ∀ a, S.ok a nm args vs ∧ S.next a nm args vs = a)
 
 structure ConcMod where
   /-- 불변식 이름마다의 뜻 -/
   K : Nat → Meaning (GG S.A U)
   /-- 누군가 빌려 간 값 -/
-  busy : Nat → (Nat → Nat) → Prop
+  busy : Bz
   /-- 불변식들의 이름과 위치 -/
   Ys : List (Nat × ILoc)
   Yn : (Ys.map (·.1)).Nodup
@@ -188,9 +195,9 @@ structure ConcMod where
   s0wf : store.wf s0
   bootD : sdepth is0 ≤ S.depth
   /-- 시작 함수: 공유 메모리 전부와 추상 상태의 열쇠를 갖고 시작해, 불변식들을 세울 자원을 남긴다 -/
-  boot : TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base («$sof» z) ∧ r.hold = [] ∧
+  boot : TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧
       Splits K busy Ys (hp r.π («$sof» z)) (tokG r.tok, r.g))
-    none ⟨πall s0, fun _ => none, some S.init, g0, .idle, []⟩ (.«%;%» s0 f0) is0
+    none ⟨πall s0, fun _ => none, some S.init, g0, .idle, [], []⟩ (.«%;%» s0 f0) is0
   /-- export 호출 -/
   call : ∀ s nm args e fa s' f is, Base s → store.wf s → nm ∈ S.names → S.req nm args → e ∈ f0.MODULE.EXPORTS →
     e.NAME = ilName nm → e.ADDR = .FUNC fa → «$invoke» s fa args = some (mkConfig s' f is) →
@@ -205,15 +212,31 @@ section
 variable {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (M : ConcMod I m S U)
 
 abbrev BPost (r : TR S.A U) (z : state) (l : List instr) : Prop :=
-  state.wf z ∧ l = [] ∧ M.Base («$sof» z) ∧ r.hold = [] ∧ Splits M.K M.busy M.Ys (hp r.π («$sof» z)) (tokG r.tok, r.g)
+  state.wf z ∧ l = [] ∧ M.Base («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧ Splits M.K M.busy M.Ys (hp r.π («$sof» z)) (tokG r.tok, r.g)
+
+/-- 멈춘 자리: 위치, 제한 시간, 결과를 끼울 자리 -/
+abbrev Wx := Relaxed.Loc × Int × (List instr → List instr)
+
+/-- 멈춘 스레드: 스핀 갈래 안에서 그 이름의 위치에 잠들었고, 깨어나는 두 길이 모두 증명되어 있다 -/
+def Pk (kp : Prop) (Φ : TR S.A U → state → List instr → Prop) (p : PR S.A U) (F : frame) (w : Wx) : Prop :=
+  ∃ κ y cb f, p.c = some κ ∧ p.r.kn κ.ι = some (y, cb) ∧ 0 < y.len ∧ w.1 = dataLoc y.a y.off ∧ p.r.debt = [] ∧
+    ((∀ i ∈ p.r.hold, i < κ.ι) ∧ ∃ g, p.T = .node g ∧
+      (∀ d z' l', κ.J d z' l' → (∀ i ∈ d, i = κ.ι) ∧ ∃ a, Good S I M.K M.busy kp Φ (g a) (some κ) (p.r.owe d) z' l') ∧ Tr.Lt p.t p.T) ∧
+    p.t = .node f ∧ (∀ v, sdepth (w.2.2 [.CONST .I32 v]) ≤ S.depth) ∧
+    (∃ a, Good S I M.K M.busy kp Φ (f a) p.c (p.r.owe [κ.ι]) (.«%;%» p.S0 F) (w.2.2 [.CONST .I32 (mkuN 32 0)])) ∧
+    (0 ≤ w.2.1 → ∃ a, Good S I M.K M.busy kp Φ (f a) p.c p.r (.«%;%» p.S0 F) (w.2.2 [.CONST .I32 (mkuN 32 2)]))
+
+/-- 도는 스레드이거나 멈춘 스레드 -/
+def GP (kp : Prop) (Φ : TR S.A U → state → List instr → Prop) (p : PR S.A U) (a : Activation) : Prop :=
+  (a.waitx = none ∧ (sdepth a.instrs ≤ S.depth ∨ Mt S p.r p.c) ∧ GS S I M.K M.busy kp Φ p (.«%;%» p.S0 a.frame) a.instrs) ∨
+  ∃ w, a.waitx = some w ∧ Pk M kp Φ p a.frame w
 
 /-- 주인 하나가 지키는 것 -/
 def PO (_u : Option Nat) (ws : List Activation) (p : PR S.A U) : Prop :=
   (ws = [] ∧ p.r.st = .idle ∧ p.r.hold = []) ∨
-  ∃ a, ws = [a] ∧ a.wait = none ∧ a.waitx = none ∧ p.o = p.r.own p.S0 ∧ store.wf p.S0 ∧
-    (∀ a k q, p.r.π (a, k) = some q → Shr p.S0 a) ∧ (sdepth a.instrs ≤ S.depth ∨ Mt S p.r p.c) ∧
-    ((a.boot = some 0 ∧ p.r.st = .idle ∧ GS S I M.K M.busy False (BPost M) p (.«%;%» p.S0 a.frame) a.instrs) ∨
-     (a.boot = none ∧ GS S I M.K M.busy True (CPost S U) p (.«%;%» p.S0 a.frame) a.instrs))
+  ∃ a, ws = [a] ∧ a.wait = none ∧ p.o = p.r.own p.S0 ∧ store.wf p.S0 ∧
+    (∀ a k q, p.r.π (a, k) = some q → Shr p.S0 a) ∧
+    ((a.boot = some 0 ∧ p.r.st = .idle ∧ GP M False (BPost M) p a) ∨ (a.boot = none ∧ GP M True (CPost S U) p a))
 
 def EmptyW (W : World (GG S.A U)) : Prop := ∀ ι, W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit ∧ ∀ ι', W.ki ι ι' = none
 
@@ -229,6 +252,11 @@ inductive Phz (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : 
       (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → M.Base c.st →
       Phz acts n c rs W
 
+/-- **잃어버린 깨움이 없다**: 잠든 스레드가 있으면 다툼 표시가 서 있거나, 깨움 빚을 진 이가 살아 있거나, 이미 보낸 깨움이 오는 중이다 -/
+def Lw (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : Option Nat → PR S.A U) (W : World (GG S.A U)) : Prop :=
+  ∀ t a w, c.stacks t = [a] → a.waitx = some w → ∃ κ y cb, (rs (some t)).c = some κ ∧ W.reg κ.ι = some (y, cb) ∧ 0 < y.len ∧ w.1 = dataLoc y.a y.off ∧
+    ∀ f, ValY acts n y f → Cont M.busy κ.ι y f ∨ (∃ u, c.stacks u ≠ [] ∧ κ.ι ∈ (rs (some u)).r.debt) ∨ Pnd acts n (dataLoc y.a y.off)
+
 structure PS (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : Option Nat → PR S.A U) (W : World (GG S.A U)) : Prop where
   mdl : c.mdl = m
   hn : c.hostName = fun _ => none
@@ -240,11 +268,73 @@ structure PS (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : O
   lin : ∃ σ sts, LinRun S (history acts n) σ sts ∧ (∀ t, sts t = (rs (some t)).r.st) ∧ (∀ u b, (rs u).o.ghost.1 = .some b → b = σ) ∧
     ∀ ι b, (W.gi ι).1 = .some b → b = σ
   bsy : ∀ ι y cb f, W.reg ι = some (y, cb) → ValY acts n y f → Busy M.busy ι y f → ∃ t, c.stacks t ≠ [] ∧ ι ∈ (rs (some t)).r.hold
+  lw : Lw M acts n c rs W
   fin : ∃ L : List Nat, ∀ t, c.stacks t ≠ [] → t ∈ L
   ph : Phz M acts n c rs W
 
 def SI (acts : Nat → Option (Actor × WAct)) (cfg : Nat → Cfg) (n : Nat) (rs : Option Nat → PR S.A U) : Prop :=
-  ∃ W, SIw (WSof M.K) acts n (fun u => (rs u).o) W ∧ PS M acts n (cfg n) rs W
+  ∃ W, SIw (WSof M.K) acts n (fun u => (rs u).o) W ∧ PS M acts n (cfg n) rs W ∧ Hst acts n (cfg n)
+
+end
+
+section
+variable {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] {M : ConcMod I m S U}
+  {acts : Nat → Option (Actor × WAct)} {n : Nat} {c c' : Cfg} {rs : Option Nat → PR S.A U} {W W' : World (GG S.A U)}
+
+/-- 한 스텝 뒤에도 잃어버린 깨움이 없다. 스텝을 밟은 스레드 `t`는 멈춰 있지 않았다. -/
+theorem lw_step (h : Lw M acts n c rs W) (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) {yy : Actor × WAct} {t : Nat} {p' : PR S.A U}
+    (hstk : ∀ u, u ≠ t → c'.stacks u = c.stacks u)
+    (hnew : ∀ a w, c'.stacks t = [a] → a.waitx = some w → ∃ κ y cb, p'.c = some κ ∧ W'.reg κ.ι = some (y, cb) ∧ 0 < y.len ∧
+      w.1 = dataLoc y.a y.off ∧ ∀ f, ValY (upd acts n (some yy)) (n + 1) y f → Cont M.busy κ.ι y f)
+    (hreg : ∀ ι p, W.reg ι = some p → W'.reg ι = some p)
+    (hD : ∀ ι y cb f0 f1, W.reg ι = some (y, cb) → 0 < y.len → ValY acts n y f0 → ValY (upd acts n (some yy)) (n + 1) y f1 →
+      (∃ u a w, u ≠ t ∧ c.stacks u = [a] ∧ a.waitx = some w ∧ w.1 = dataLoc y.a y.off) →
+      Cont M.busy ι y f0 ∨ (c.stacks t ≠ [] ∧ ι ∈ (rs (some t)).r.debt) →
+      Cont M.busy ι y f1 ∨ (c'.stacks t ≠ [] ∧ ι ∈ p'.r.debt) ∨ Pnd (upd acts n (some yy)) (n + 1) (dataLoc y.a y.off))
+    (hP : ∀ ι y cb, W.reg ι = some (y, cb) → 0 < y.len → Pnd acts n (dataLoc y.a y.off) →
+      Pnd (upd acts n (some yy)) (n + 1) (dataLoc y.a y.off) ∨ (c'.stacks t ≠ [] ∧ ι ∈ p'.r.debt)) :
+    Lw M (upd acts n (some yy)) (n + 1) c' (setR rs (some t) p') W' := by
+  intro u a w hu hw
+  by_cases hut : u = t
+  · subst hut
+    obtain ⟨κ, y, cb, h1, h2, h3, h4, h5⟩ := hnew a w hu hw
+    exact ⟨κ, y, cb, by simp only [setR, ite_true]; exact h1, h2, h3, h4, fun f hf => .inl (h5 f hf)⟩
+  · have hne : some u ≠ some t := fun e => hut (by injection e)
+    rw [hstk u hut] at hu
+    obtain ⟨κ, y, cb, h1, h2, h3, h4, h5⟩ := h u a w hu hw
+    have mine : c'.stacks t ≠ [] ∧ κ.ι ∈ p'.r.debt → ∃ v, c'.stacks v ≠ [] ∧ κ.ι ∈ (setR rs (some t) p' (some v)).r.debt :=
+      fun ⟨g1, g2⟩ => ⟨t, g1, by simp only [setR, ite_true]; exact g2⟩
+    refine ⟨κ, y, cb, by simp only [setR, hne, ite_false]; exact h1, hreg _ _ h2, h3, h4, fun f1 hf1 => ?_⟩
+    obtain ⟨f0, hf0, -⟩ := hs.ws κ.ι y cb h2
+    have hD' := hD κ.ι y cb f0 f1 h2 h3 hf0 hf1 ⟨u, a, w, hut, hu, hw, h4⟩
+    rcases h5 f0 hf0 with g | ⟨v, g1, g2⟩ | g
+    · rcases hD' (.inl g) with g | g | g
+      · exact .inl g
+      · exact .inr (.inl (mine g))
+      · exact .inr (.inr g)
+    · by_cases hv : v = t
+      · subst hv
+        rcases hD' (.inr ⟨g1, g2⟩) with g | g | g
+        · exact .inl g
+        · exact .inr (.inl (mine g))
+        · exact .inr (.inr g)
+      · have hne' : some v ≠ some t := fun e => hv (by injection e)
+        exact .inr (.inl ⟨v, by rw [hstk v hv]; exact g1, by simp only [setR, hne', ite_false]; exact g2⟩)
+    · rcases hP κ.ι y cb h2 h3 g with g | g
+      · exact .inr (.inr g)
+      · exact .inr (.inl (mine g))
+
+/-- 값도 빚도 그대로인 스텝 -/
+theorem lw_keep (h : Lw M acts n c rs W) (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) {yy : Actor × WAct} {t : Nat} {p' : PR S.A U}
+    (hstk : ∀ u, u ≠ t → c'.stacks u = c.stacks u) (hnew : ∀ a w, c'.stacks t = [a] → a.waitx = some w → False)
+    (hreg : ∀ ι p, W.reg ι = some p → W'.reg ι = some p)
+    (hkeep : ∀ ι y cb, W.reg ι = some (y, cb) → ∀ k v, inY y k → MemIs acts n y.a k v → MemIs (upd acts n (some yy)) (n + 1) y.a k v)
+    (hd : c.stacks t ≠ [] → ∀ ι ∈ (rs (some t)).r.debt, c'.stacks t ≠ [] ∧ ι ∈ p'.r.debt) (hq : ∀ l, ¬ QAt l yy.2 (.WOKEN l)) :
+    Lw M (upd acts n (some yy)) (n + 1) c' (setR rs (some t) p') W' := by
+  refine lw_step h hs hstk (fun a w h1 h2 => (hnew a w h1 h2).elim) hreg (fun ι y cb f0 f1 hr _ h0 h1 _ hor => ?_) (fun ι y cb _ _ hp => .inl (pnd_step hp (hq _)))
+  rcases hor with h2 | ⟨h2, h3⟩
+  · exact .inl (cont_uniq (valY_uniq (f := f1) (f' := f0) h1 fun k hk => hkeep ι y cb hr k _ hk (h0 k hk)) h2)
+  · exact .inr (.inl (hd h2 ι h3))
 
 end
 

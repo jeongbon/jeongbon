@@ -340,7 +340,7 @@ def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext
 elab "tw_unlock " L:term " to " a:term : tactic => twUnlock L a none
 elab "tw_unlock " L:term " to " a:term " ret " vs:term : tactic => twUnlock L a (some vs)
 
-theorem tw_reframe {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+theorem tw_reframe {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
     {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
     (hz : state.wf (.«%;%» S0 f)) (h : state.wf (.«%;%» S1 f) → TW S I K busy kp Φ c r (.«%;%» S1 f0) [.«FRAME_%{%}%» n f b]) :
     state.wf (.«%;%» S1 f0) → TW S I K busy kp Φ c r (.«%;%» S1 f0) [.«FRAME_%{%}%» n f b] :=
@@ -379,7 +379,7 @@ elab "tw_own_step" : tactic => withMainContext do
   evalTactic fin
 
 
-theorem land_end' {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+theorem land_end' {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
     {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {r : TR S.A U} {f0 : frame} {n : Nat} {b : List instr} {S0 : store} {z : state}
     (S1 : store) (vs : List val) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
     (hQ : store.wf S1 → Φ r (.«%;%» S1 f0) (vs.map val.to_instr)) : Land S I K busy kp Φ none r f0 n S0 z b :=

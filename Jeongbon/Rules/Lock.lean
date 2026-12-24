@@ -24,7 +24,7 @@ def lockK {A U : Type} [RA U] (y : ILoc) (D : Nat × Nat → Bool) (Inv : A → 
    (LHeld y f ∧ ri = RA.unit ∧ gi = RA.unit))
 
 /-- 이름 `ι`가 위치 `y`의 락이고 영역 `D`를 지킨다 -/
-structure LockAt {A U : Type} [RA U] (K : Nat → Meaning (GG A U)) (busy : Nat → (Nat → Nat) → Prop) (ι : Nat) (y : ILoc) (D : Nat × Nat → Bool)
+structure LockAt {A U : Type} [RA U] (K : Nat → Meaning (GG A U)) (busy : Bz) (ι : Nat) (y : ILoc) (D : Nat × Nat → Bool)
     (Inv : A → store → Prop) : Prop where
   hK : K ι = lockK y D Inv
   hB : ∀ f, busy ι f ↔ LHeld y f
@@ -122,7 +122,7 @@ theorem putR_bval' {S : store} {h : SHeap} (hs : ∀ a k q v, h (a, k) = .own q 
       | _ => rfl
 
 section
-variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
   {ι : Nat} {y : ILoc} {D : Nat × Nat → Bool} {Inv : S.A → store → Prop} {F : frame} {S0 : store} {l : List instr}
   {rd : Bool} {wr : List byte → Bool} {W : List byte → List byte} {R : List byte → List instr} {cb : Nat}
 
@@ -401,7 +401,7 @@ theorem astep_release (L : LockAt K busy ι y D Inv) (h : AtF I F l y rd wr W R)
 variable {kp : Prop} {Φ : TR S.A U → state → List instr → Prop}
 
 /-- 락을 얻으려 도는 루프의 머리 -/
-structure SpinHd (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Nat → (Nat → Nat) → Prop) (kp : Prop)
+structure SpinHd (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Bz) (kp : Prop)
     (Φ : TR S.A U → state → List instr → Prop) (y : ILoc) (D : Nat × Nat → Bool) (Inv : S.A → store → Prop) (ι cb : Nat)
     (r : TR S.A U) (H : state → List instr → Prop) (S0 : store) (F : frame) (l : List instr) (wr : List byte → Bool) (W : List byte → List byte)
     (R : List byte → List instr) : Prop where

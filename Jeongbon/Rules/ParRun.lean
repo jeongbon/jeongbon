@@ -16,11 +16,11 @@ open Jeongbon.Wasm Jeongbon.Wasm.ScDrf Relaxed RA Obl Jeongbon.Assemble Jeongbon
 set_option linter.unusedSectionVars false
 
 section
-variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
   {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
 
 /-- 순차 구간이 끝난 자리에서 스레드 증명이 이어진다 -/
-def Land (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Nat → (Nat → Nat) → Prop) (kp : Prop)
+def Land (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Bz) (kp : Prop)
     (Φ : TR S.A U → state → List instr → Prop) (c : Option Cls) (r : TR S.A U) (f0 : frame) (n : Nat) (S0 : store) (z : state) (b : List instr) : Prop :=
   state.wf z ∧ (KR kp S0 («$sof» z) → (sdepth [.«FRAME_%{%}%» n («$fof» z) b] ≤ S.depth ∨ Mt S r c) →
     TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) [.«FRAME_%{%}%» n («$fof» z) b])
