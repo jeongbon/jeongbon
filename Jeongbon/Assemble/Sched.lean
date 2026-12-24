@@ -129,7 +129,7 @@ def Back (a : Nat) (l : Λ) (dir : Bool) (P : RSpec.Ph E.C.W → HState → stor
 
 /-- 막혔던 스레드 `a`가 깨어난다 -/
 def BackW (a : Nat) (l : Λ) (Q : SP E.C Λ) : Prop :=
-  ∀ L q hs s, S.J L q hs s → StOk E s → Up E.C q → L a = some l → ((hs.threadReady a = true ∧ S.Rq L) ∨ S.Rs l q hs s) → Q ⟨q, wakeHs hs a, updL L a none, false, none⟩ s
+  ∀ L q hs s, S.J L q hs s → StOk E s → Up E.C q → L a = some l → ((hs.threadReady a = true ∨ S.Rs l q hs s) ∧ S.Rq L) → Q ⟨q, wakeHs hs a, updL L a none, false, none⟩ s
 
 /-- `waitResolved`에서 더 할 일이 없으면 trap이고, 그동안 남이 깨어나도 된다 -/
 def BackT (a : Nat) (l : Λ) (dir : Bool) (task : Nat) : Prop :=
@@ -172,10 +172,10 @@ def TWP (X : Sem E.C Λ) (An : List (CoreValType × Nat) → SP E.C Λ) (Go : Bo
   | .resume th k, Q, w, s => th ≠ a ∧ ∃ l t, w.hs.thread? th = some t ∧ BackR E S a th l w.dir (TWP X An Go cn a k Q) ∧
       ((w.fr = some th ∧ ∃ task, w.hs.task? t.task = some task ∧
           X.B t.body th task.canon (fun w' s' => TWP X An Go cn a k Q ⟨w'.q, w'.hs, updL w'.L a none, w.dir, none⟩ s') ⟨w.q, wakeHs w.hs th, updL w.L a (some l), true, none⟩ s) ∨
-       (w.fr = none ∧ t.status = .blocked ∧ ∃ lt, w.L th = some lt ∧ S.J (updL w.L a (some l)) w.q w.hs s ∧ S.Rs lt w.q w.hs s))
+       (w.fr = none ∧ t.status = .blocked ∧ ∃ lt, w.L th = some lt ∧ S.J (updL w.L a (some l)) w.q w.hs s ∧ S.Rs lt w.q w.hs s ∧ S.Rq (updL w.L a (some l))))
   | .block sw k, Q, w, s => w.fr = none ∧ ∃ l, S.J (updL w.L a (some l)) w.q (blockHs w.hs a) s ∧
       BackW E S a l (TWP X An Go cn a k Q) ∧
-      ∀ o, sw = some o → o ≠ a ∧ ∃ lo t, w.L o = some lo ∧ w.hs.thread? o = some t ∧ t.status = .blocked ∧ S.Rs lo w.q (blockHs w.hs a) s
+      ∀ o, sw = some o → o ≠ a ∧ ∃ lo t, w.L o = some lo ∧ w.hs.thread? o = some t ∧ t.status = .blocked ∧ S.Rs lo w.q (blockHs w.hs a) s ∧ S.Rq (updL w.L a (some l))
   | .goto b, _, w, s => Go b w s
   | .waitResolved task k, Q, w, s => (Resolved w.hs task ∧ TWP X An Go cn a k Q w s) ∨
       (w.fr = none ∧ ∃ l, S.J (updL w.L a (some l)) w.q w.hs s ∧ Back E S a l w.dir (fun _ hs _ => Resolved hs task) id (TWP X An Go cn a k Q) ∧

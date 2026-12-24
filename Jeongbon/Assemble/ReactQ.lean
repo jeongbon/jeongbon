@@ -30,7 +30,6 @@ theorem moves_quiet (hC : Closed E.C) {φ : CW E.C (WT G) → store → Prop} (h
   start W s sub x h h1 h2 := by have := (hq W s h).1 _ _ h1; rw [h2] at this; cases this
   ret W s sub x rs h h1 h2 := by have := (hq W s h).1 _ _ h1; rw [h2] at this; cases this
   errctx W s v o _ h := (hC.err _ _ _ h).elim
-  noCancel W s c _ := hC.cancel _ _
   cancelled W s sub x h h1 _ h2 := by have := (hq W s h).1 _ _ h1; rw [h2] at this; cases this
   ends := .no (fun W s a b c d _ => hC.ends _ _ _ _ _) fun W s o e h => (hq W s h).2 _ _
 

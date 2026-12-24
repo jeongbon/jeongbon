@@ -94,10 +94,15 @@ theorem out_ok {ch : List Nat} {oc : Option CEvent} {x y : E.C.Rd} {s : store} (
     · obtain ⟨i, h1, h2, h3⟩ := hc.sts t ht; exact ⟨i, h1, h2, by rw [tid i h1]; exact h3⟩
     · obtain ⟨h1, t, h2⟩ := hc.chain i hi; exact ⟨h1, t, by rw [hT' i (.inl h1)]; exact h2⟩
   | @run n oc c p cn hs' h hcn =>
-    have := run_J hS hc hJ hs0 hu hl hrn h hr (upStep hu hr (omove_outer h)) hcn
+    have := run_J hS hc hJ hs0 hu hl hrn h hr (upStep hu hr (omove_outer h)) hcn (fun c' e i t h4 h5 => by
+      subst e
+      rw [hc0 (hal.2.2.1 (.inr ⟨_, rfl⟩))] at hrn
+      by_cases h6 : t.status = .blocked
+      · exact h6
+      · have := hrn i t h4 h5 h6; simp at this)
     rw [hd]; exact this
   | @start nm ex args n _ h1 h2 h3 =>
-    have hact : x.m.active = none := hal.2.2.1 _ _ _ rfl
+    have hact : x.m.active = none := hal.2.2.1 (.inl ⟨_, _, _, rfl⟩)
     obtain ⟨w, hw, hreq⟩ := hr _ rfl rfl
     have hfree : ∀ o t, x.m.hs.thread? o = some t → t.tid ≠ n := by
       have : x.m.OutsideTid n := h3
@@ -156,7 +161,7 @@ theorem jm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
       · rw [ha] at h; cases h
       · obtain ⟨l, t, g1, g2, g3⟩ := ready_of hc h2
         rw [ey, h3, wake_eq, hd, ← hch]
-        exact wake_J hc hJ hs0 hu (D := NoP) (by rw [hch]; rfl) (by rw [hch]; exact hrn) g1 g2 g3 (.inl ⟨h2, hS.blk _ _ _ _ hJ fun i t h4 h5 => by
+        exact wake_J hc hJ hs0 hu (D := NoP) (by rw [hch]; rfl) (by rw [hch]; exact hrn) g1 g2 g3 (⟨.inl h2, hS.blk _ _ _ _ hJ fun i t h4 h5 => by
           by_cases h6 : t.status = .blocked
           · exact h6
           · have := hrn i t h4 h5 h6; simp at this⟩)
@@ -210,7 +215,7 @@ theorem jm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
         have h6 := ‹x.m.hs.threadReady _ = true›
         obtain ⟨l', t', g1, g2, g3⟩ := ready_of hc h6
         rw [ey, wake_eq, hd]
-        exact wake_J hpush hJ hs0 hu (D := NoP) ⟨fun h => (by cases h), hdc, hlk⟩ hrn g1 g2 g3 (.inl ⟨h6, hB'.2 L _ _ s hJ hs0 hu hl⟩)
+        exact wake_J hpush hJ hs0 hu (D := NoP) ⟨fun h => (by cases h), hdc, hlk⟩ hrn g1 g2 g3 (⟨.inl h6, hB'.2 L _ _ s hJ hs0 hu hl⟩)
       case inr.inr.waitTrap.refl =>
         have h3 := ‹(x.m.slot a).prog = _›
         rw [hsl] at h3; cases h3
@@ -425,7 +430,7 @@ theorem resume_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : sto
     · rw [updL_self]; exact SX_unfold.1 _ _ _ _ _ _ (semB _ g5)
   · exact wake_J hC2 g6 hs0 hu (D := NoP) ⟨fun h => (by cases h), by
       rw [updL_self]; intro c e; cases e
-      exact ⟨g0, fun hi => by obtain ⟨-, t', h1, h2⟩ := h.com.chain _ hi; rw [g1] at h1; cases h1; exact h2 g4⟩, by rw [updL_self]; exact hL⟩ hR (by rw [updL_ne _ _ g0]; exact g5) g1 g4 (.inr g7)
+      exact ⟨g0, fun hi => by obtain ⟨-, t', h1, h2⟩ := h.com.chain _ hi; rw [g1] at h1; cases h1; exact h2 g4⟩, by rw [updL_self]; exact hL⟩ hR (by rw [updL_ne _ _ g0]; exact g5) g1 g4 ⟨.inr g7.1, g7.2⟩
 
 /-- 막힌다 -/
 theorem block_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : store} (hs0 : StOk E s) (hu : Up E.C q) {sw : Option Nat} {k : Prog Unit} {cn : Canon}
@@ -458,7 +463,7 @@ theorem block_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : stor
   | some o =>
     obtain ⟨k0, lo, t, k1, k2, k3, k4⟩ := g3 o rfl
     dsimp only; rw [wake_eq]
-    exact wake_J hC g1 hs0 hu hl hr (by rw [updL_ne _ _ k0]; exact k1) ((thr o).trans ((if_neg k0).trans k2)) k3 (.inr k4)
+    exact wake_J hC g1 hs0 hu hl hr (by rw [updL_ne _ _ k0]; exact k1) ((thr o).trans ((if_neg k0).trans k2)) k3 ⟨.inr k4.1, k4.2⟩
 
 /-- 프로그램이 도는 읽기의 걸음 -/
 theorem pm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs0 : StOk E s) (hu : Up E.C x.q) (h : PM E S x s st) (hs : E.C.CStep x oe y) : Res E S x s st oe y := by
@@ -492,7 +497,7 @@ theorem pm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
               · exact this.elim
             generalize hym : y.m = m' at *
             cases h4 with
-            | start => have := hal.2.2.1 _ _ _ rfl; rw [ha] at this; cases this
+            | start => have := hal.2.2.1 (.inl ⟨_, _, _, rfl⟩); rw [ha] at this; cases this
             | move h => exact h1 _ _ _ _ h hr
             | run h _ => exact h1 _ _ _ _ h hr
         | some e =>

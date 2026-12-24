@@ -36,6 +36,7 @@ def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (
   | .contextGet t i => CtxGetOk E t i r W s Q
   | .contextSet i => CtxSetOk E i xs r W s Q
   | .taskReturn rts c => TaskRetOk E K cn rts c xs r W s Q
+  | .taskCancel => TaskCxlOk E K r W s Q
   | .waitableSetNew => WsNewOk E r W s Q
   | .waitableSetWait c => WsWaitOk E K I cn c xs r W s Q
   | .waitableSetPoll c => WsPollOk E K cn c xs r W s Q
@@ -236,6 +237,7 @@ theorem i_all (hK : KOk.{0} E K) (hA : Ans E K r d An Q) (h : On E K r W d wd) (
   | contextGet => exact i_ctxGet (xs := xs) hA h hs0 h1
   | contextSet => exact i_ctxSet hA h hs0 h1
   | taskReturn => exact i_taskRet hK hX hA h hs0 h1
+  | taskCancel => exact i_taskCxl (xs := xs) hA h hs0 h1
   | waitableSetNew => exact i_wsNew (xs := xs) hA h hs0 h1
   | waitableSetWait => exact i_wsWait hK hX hA h hs0 h1
   | waitableSetPoll => exact i_wsPoll hK hX hA h hs0 h1

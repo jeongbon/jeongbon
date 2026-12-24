@@ -30,6 +30,7 @@ structure SysOk : Prop where
       ⟨E.C.step (.up w) (.call (hs.objs.length + 1) nm args), startHs hs ex args n, L, false, none⟩ s
   move : ∀ L q hs s n oc hs', S.J L q hs s → StOk E s → Up E.C q → OMove hs n oc none hs' → ReqOk E.C q oc → S.J L (stepO E.C q oc) hs' s
   run : ∀ L q hs s n oc c p cn hs', S.J L q hs s → StOk E s → Up E.C q → OMove hs n oc (some (c, p, cn)) hs' → ReqOk E.C q oc → L c = none →
+    (∀ c', oc = some (.cancel c') → ∀ i t, L i ≠ none → hs.thread? i = some t → t.status = .blocked) →
     (∀ t, hs.thread? c = some t → t.status ≠ .blocked) ∧
     TWP E S (SX E S).nc Never Never cn c p (fun _ => Exit E S c NoP) ⟨stepO E.C q oc, hs', L, false, none⟩ s
 
@@ -167,7 +168,7 @@ theorem wake_thr {hs : HState} {th : Nat} {t : ThreadObj} (h : hs.thread? th = s
 /-- 불변식이 선 채 기다리던 스레드 `th`를 깨운다 -/
 theorem wake_J {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain : List Nat} {s : store} (hc : Com E S hs slot chain st L ct dr none)
     (hJ : S.J L q hs s) (hs0 : StOk E s) (hu : Up E.C q) {D : SP E.C Λ} (hl : Link E S slot ct dr false D chain) (hr : Rn L hs chain) {th : Nat} {l : Λ} {t : ThreadObj}
-    (h1 : L th = some l) (h2 : hs.thread? th = some t) (h3 : t.status = .blocked) (h4 : (hs.threadReady th = true ∧ S.Rq L) ∨ S.Rs l q hs s) :
+    (h1 : L th = some l) (h2 : hs.thread? th = some t) (h3 : t.status = .blocked) (h4 : (hs.threadReady th = true ∨ S.Rs l q hs s) ∧ S.Rq L) :
     Inv E S ⟨q, ⟨wakeHs hs th, slot, some th, chain, false⟩⟩ s st := by
   refine ⟨hs0, hu, .inl ?_⟩
   obtain ⟨t', p, cn, k1, k2, k3, k4⟩ := hc.sus th l h1
@@ -215,7 +216,8 @@ theorem omove_run {n : Nat} {oc : Option CEvent} {c : Nat} {p : Prog Unit} {cn :
 theorem run_J (hS : SysOk E S) {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain : List Nat} {s : store} (hc : Com E S hs slot chain st L ct dr none)
     (hJ : S.J L q hs s) (hs0 : StOk E s) (hu : Up E.C q) {D : SP E.C Λ} (hl : Link E S slot ct dr false D chain) (hrn : Rn L hs chain)
     {n : Nat} {oc : Option CEvent} {c : Nat} {p : Prog Unit} {cn : Canon} {hs' : HState} (hm : OMove hs n oc (some (c, p, cn)) hs') (hr : ReqOk E.C q oc) (hu' : Up E.C (stepO E.C q oc))
-    (hcn : (slot c).prog = none ∨ c = hs.objs.length) :
+    (hcn : (slot c).prog = none ∨ c = hs.objs.length)
+    (hbl : ∀ c', oc = some (.cancel c') → ∀ i t, L i ≠ none → hs.thread? i = some t → t.status = .blocked) :
     Inv E S ⟨stepO E.C q oc, ⟨hs', fun u => if u = c then ⟨some (p, cn), (slot c).stack⟩ else slot u, some c, chain, false⟩⟩ s st := by
   have lt : ∀ i, Live L none i → i < hs.objs.length := fun i hi => by obtain ⟨t, h⟩ := hc.thr hi; exact thr_lt h
   have hlc : L c = none := by
@@ -226,7 +228,7 @@ theorem run_J (hS : SysOk E S) {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat �
     · cases h1 : L hs.objs.length with
       | none => rfl
       | some l => exact absurd (lt _ (.inl (by rw [h1]; simp))) (Nat.lt_irrefl _)
-  obtain ⟨hb, hw⟩ := hS.run L q hs s n oc c p cn hs' hJ hs0 hu hm hr hlc
+  obtain ⟨hb, hw⟩ := hS.run L q hs s n oc c p cn hs' hJ hs0 hu hm hr hlc hbl
   have hsl : ∀ i, i ≠ c → (fun u => if u = c then (⟨some (p, cn), (slot c).stack⟩ : Slot) else slot u) i = slot i := fun i e => if_neg e
   have hC : Com E S hs' (fun u => if u = c then ⟨some (p, cn), (slot c).stack⟩ else slot u) chain st L (updL ct c .out) dr (some c) := by
     rcases omove_run hm with ⟨rfl, t, h1⟩ | ⟨rfl, b, rfl⟩

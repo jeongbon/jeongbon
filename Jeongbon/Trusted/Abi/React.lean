@@ -71,14 +71,14 @@ structure Rd where
   q : Ph C.W
   m : Mach
 
-/-- 바깥에 허락된 것. 바깥은 컴포넌트의 코드가 하나도 돌고 있지 않을 때에만 새 export 호출을 시작한다
-(기다리며 멈춘 비동기 호출은 있어도 된다). -/
+/-- 바깥에 허락된 것. 바깥은 컴포넌트의 코드가 하나도 돌고 있지 않을 때에만 컴포넌트의 코드를 돌리는 일,
+곧 새 export 호출과 취소 요청을 한다 (기다리며 멈춘 비동기 호출은 있어도 된다). -/
 def allow (q : Ph C.W) (m : Mach) (oe : Option Ev) (oc : Option CEvent) : Prop :=
   (∀ xs, oe = some (.instantiate xs) → xs = C.provided) ∧
   match oc with
   | some e =>
     (e = .instantiate → match q with | .fresh => True | _ => False) ∧
-    (∀ c nm args, e = .call c nm args → m.active = none) ∧
+    ((∃ c nm args, e = .call c nm args) ∨ (∃ c, e = .cancel c) → m.active = none) ∧
     (e.outer = true → match q with | .up w => C.req w e | _ => False)
   | none => True
 

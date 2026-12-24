@@ -39,7 +39,18 @@ structure Slt (hs : HState) (i : Nat) (tk : TaskObj) (th : ThreadObj) : Prop whe
   num : i = th.task + 2
   idx : ∀ j, th.index = some j → hs.threads.get j = some i
   /-- 부른 자리 -/
-  cal : ∃ t, hs.thread? (th.task + 1) = some t ∧ t.status ≠ .blocked
+  cal : ∃ t, hs.thread? (th.task + 1) = some t ∧ t.status ≠ .blocked ∧ t.task = th.task
+
+/-- 기다리는 동안 바깥이 태스크의 상태를 바꾸는 방식: 취소 요청 -/
+def StCh (a b : TaskState) : Prop := b = a ∨ (b = .PENDING_CANCEL ∧ (a = .INITIAL ∨ a = .STARTED))
+
+/-- 기다리는 스레드의 자리: 그사이 취소 요청이 왔을 수 있다 -/
+def SltW (hs : HState) (i : Nat) (tk : TaskObj) (th : ThreadObj) : Prop := ∃ st, StCh tk.state st ∧ Slt hs i { tk with state := st } th
+
+theorem SltW.num {hs i tk th} (h : SltW hs i tk th) : i = th.task + 2 := let ⟨_, _, h⟩ := h; h.num
+theorem SltW.thr {hs i tk th} (h : SltW hs i tk th) : hs.thread? i = some th := let ⟨_, _, h⟩ := h; h.thr
+theorem SltW.cal {hs i tk th} (h : SltW hs i tk th) : ∃ t, hs.thread? (th.task + 1) = some t ∧ t.status ≠ .blocked ∧ t.task = th.task := let ⟨_, _, h⟩ := h; h.cal
+theorem SltW.tsk {hs i tk th} (h : SltW hs i tk th) : ∃ k st, hs.task? th.task = some { tk with state := st, numBorrows := k } := let ⟨st, _, h⟩ := h; let ⟨k, h⟩ := h.tsk; ⟨k, st, h⟩
 
 /-- 비동기로 부른 import가 나아가면 사건을 남긴다 (`maybe_on_progress`) -/
 def pend (x : SubtaskObj) : SubtaskObj := match x.progress with
@@ -119,8 +130,6 @@ structure Moves (E : Env0) (K : Contracts) (φ : CW E.C G → store → Prop) : 
       { W.V with ob := upd W.V.ob sub (some (.subtask (pend x))) } s
   /-- 새 오류 문맥은 그림에 보이지 않는다 -/
   errctx : ∀ W s v o, φ W s → E.C.req W.w (.newErrorContext v o) → φ { W with w := E.C.next W.w (.newErrorContext v o) } s
-  /-- 아직 다루지 않는 바깥 일은 명세가 허락하지 않는다 -/
-  noCancel : ∀ W s c, φ W s → ¬ E.C.req W.w (.cancel c)
   /-- `on_resolve`: 바깥이 취소를 받아들인다 -/
   cancelled : ∀ W s sub x, φ W s → W.V.ob sub = some (.subtask x) → x.cancelReq = true → x.state.resolved = false → E.C.req W.w (.importCancelled sub) →
     φ { W with w := E.C.next W.w (.importCancelled sub), V := { W.V with ob := upd W.V.ob sub (some (.subtask { pend x with state := if x.state = .STARTING then .CANCELLED_BEFORE_STARTED else .CANCELLED_BEFORE_RETURNED, flat := [] })) } } s
@@ -129,7 +138,7 @@ structure Moves (E : Env0) (K : Contracts) (φ : CW E.C G → store → Prop) : 
 def MemoOk (E : Env0) (K : Contracts) (hs : HState) (L : Nat → Option (Memo E.C G)) (act : Option Nat) (i : Nat) : Memo E.C G → Prop
   | .call task => (i = task + 1 ∧ task + 2 < hs.objs.length) ∧ (∃ t, hs.thread? i = some t ∧ t.status ≠ .blocked) ∧
       ∃ tk, hs.task? task = some tk ∧ (tk.ft.async_ = false → L (task + 2) = none → act ≠ some (task + 2) → tk.state = .RESOLVED)
-  | .wait _ tk th => Slt hs i tk th ∧ (L (th.task + 1) = none ∨ L (th.task + 1) = some (.call th.task)) ∧ th.status = .blocked ∧ tk.ft.async_ = true
+  | .wait _ tk th => SltW hs i tk th ∧ (L (th.task + 1) = none ∨ L (th.task + 1) = some (.call th.task)) ∧ th.status = .blocked ∧ tk.ft.async_ = true ∧ tk.thread = some i
   | .turn φ tk th => Slt hs i tk th ∧ (L (th.task + 1) = none ∨ L (th.task + 1) = some (.call th.task)) ∧ th.status ≠ .blocked ∧ Moves E K φ
   | .dead => False
 
@@ -152,6 +161,9 @@ def Pick (L : Nat → Option (Memo E.C G)) (P : CW E.C G → store → Prop) : P
 /-- **표준 불변식** -/
 def stdS : Sys E.C (Memo E.C G) where
   J L q hs s := ∃ W P, q = .up W.w ∧ Base E K W L hs none ∧ Pick I L P ∧ P W s
+  Rs l _ hs _ := match l with
+    | .wait _ tk th => hs.threadReady (th.task + 2) = true ∨ (tk.state = .INITIAL ∧ hs.hasPendingCancel th.task = true)
+    | _ => False
   Rq L := ∀ i φ tk th, L i ≠ some (.turn φ tk th)
 
 theorem dead_std : DeadL (stdS E K I) .dead := by
@@ -189,6 +201,9 @@ theorem Slt.sk {x : Nat → Prop} {tk : TaskObj} {th : ThreadObj} (h : Slt hs i 
   obtain ⟨k, h3⟩ := h.tsk
   obtain ⟨k', h4⟩ := h1.tsk _ _ ht h3
   exact ⟨h1.thr _ _ hi h.thr, ⟨k', h4⟩, h.num, fun j hj => h2 _ _ hi (h.idx j hj), h.cal.imp fun t h5 => ⟨h1.thr _ _ hc h5.1, h5.2⟩⟩
+
+theorem SltW.sk {x : Nat → Prop} {tk : TaskObj} {th : ThreadObj} (h : SltW hs i tk th) (h1 : SK0 x hs hs') (h2 : TabKeep x hs hs') (hi : ¬ x i) (ht : ¬ x th.task)
+    (hc : ¬ x (th.task + 1)) : SltW hs' i tk th := let ⟨st, h3, h4⟩ := h; ⟨st, h3, h4.sk h1 h2 hi ht hc⟩
 
 /-- 도는 스레드가 자기 것(`x`)만 바꾸면 남의 자리는 그대로다 -/
 theorem MemoOk.sk {x : Nat → Prop} {m : Memo E.C G} (h : MemoOk E K hs L act i m) (h1 : SK0 x hs hs') (h2 : TabKeep x hs hs') (hi : ¬ x i)
@@ -344,11 +359,11 @@ theorem Run.done (h : Run E K a W ⟨q, hs, L, d, none⟩) (hc : ∀ task, L (ta
     obtain ⟨t', h9, h10⟩ := h5.cal
     rw [thr_set h1]
     split
-    · exact ⟨_, rfl, by simp⟩
+    · rename_i e; rw [e, h1] at h9; cases h9; exact ⟨_, rfl, by simp, h10.2⟩
     · exact ⟨t', h9, h10⟩
   cases m with
   | dead => exact h4.elim
-  | wait g tk th => exact ⟨sl h4.1 hia, h4.2⟩
+  | wait g tk th => obtain ⟨⟨st, h5, h6⟩, h4⟩ := h4; exact ⟨⟨st, h5, sl h6 hia⟩, h4⟩
   | turn φ tk th => exact ⟨sl h4.1 hia, h4.2⟩
   | call task =>
     obtain ⟨h5, ⟨t', h6, h7⟩, tk, h8, h9⟩ := h4
@@ -449,10 +464,10 @@ theorem onCancelled_ok (hI : Moves E K I) {P : CW E.C G → store → Prop} {n s
   simp only [upd_upd, p1.1]
   exact h2
 
-theorem std_run (hI : Moves E K I) (hK : KOk.{0} E K) : ∀ L q hs s n oc c p cn hs', (stdS E K I).J L q hs s → StOk E s → Up E.C q → OMove hs n oc (some (c, p, cn)) hs' → ReqOk E.C q oc → L c = none →
+theorem std_run (hI : Moves E K I) (hK : KOk.{0} E K) : ∀ L q hs s n oc c p cn hs', (stdS E K I).J L q hs s → StOk E s → Up E.C q → OMove hs n oc (some (c, p, cn)) hs' → ReqOk E.C q oc → L c = none → (∀ c', oc ≠ some (.cancel c')) →
     (∀ t, hs.thread? c = some t → t.status ≠ .blocked) ∧
     TWP E (stdS E K I) (SX E (stdS E K I)).nc Never Never cn c p (fun _ => Exit E (stdS E K I) c NoP) ⟨stepO E.C q oc, hs', L, false, none⟩ s := by
-  rintro L q hs s n oc c p cn hs' ⟨W, P, rfl, hb, hp, h1⟩ hs0 hu hm hr hl
+  rintro L q hs s n oc c p cn hs' ⟨W, P, rfl, hb, hp, h1⟩ hs0 hu hm hr hl hnc
   have hM := hp.moves hI hb
   have req : ∀ e, oc = some e → e.outer = true → E.C.req W.w e := by
     intro e h2 h3; obtain ⟨w, h4, h5⟩ := hr e h2 h3; cases h4; exact h5
@@ -465,7 +480,7 @@ theorem std_run (hI : Moves E K I) (hK : KOk.{0} E K) : ∀ L q hs s n oc c p cn
     rw [h2, ← bind_ret p]
     exact r_uwp hK (Sem.Le.refl _) (Run.pseudo (n := n) (d := false) rfl hb') hs0 (fun _ h => h.elim) hn h3 fun _ V' hs3 s' h4 r3 _ hs1' => std_exit hb hp r3 h4
   cases hm with
-  | cancel => exact (hM.noCancel _ _ _ h1 (req _ rfl rfl)).elim
+  | cancel => exact (hnc _ rfl).elim
   | importStart h2 h3 =>
     refine ⟨fr, ?_⟩
     exact onStart_ok hI hK hs0 hb hp h1 (ob_of hb.rel h2 (by simp [Dead, h3, SubtaskState.resolved])) h3

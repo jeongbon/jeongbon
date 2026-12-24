@@ -163,7 +163,7 @@ theorem call_moves (hC : Closed E.C) {W : CW E.C (WT G)} {o : Nat} {x0 : Subtask
     obtain ⟨-, -, -, -, h5⟩ := h.ob hx
     rw [h5 u e] at h3
     have := hq.1 u x h3; rw [h4] at this; cases this
-  refine ⟨?_, ?_, fun W' s v o' ⟨st, h⟩ h3 => (hC.err _ _ _ h3).elim, fun W' s c _ => hC.cancel _ _, ?_, .no (fun W' s a b c d _ => hC.ends _ _ _ _ _) ?_⟩
+  refine ⟨?_, ?_, fun W' s v o' ⟨st, h⟩ h3 => (hC.err _ _ _ h3).elim, ?_, .no (fun W' s a b c d _ => hC.ends _ _ _ _ _) ?_⟩
   · rintro W' s sub x ⟨st, h⟩ h3 h4
     obtain rfl := oth h h3 (by rw [h4]; rfl)
     cases h with

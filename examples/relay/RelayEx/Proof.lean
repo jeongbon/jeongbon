@@ -50,6 +50,7 @@ theorem back_wait {vs : List val} {t x o i ws j : Nat} {st : Bool} {s : store} (
   refine ⟨_, by omega, hv, ?_⟩
   unfold React.After
   rw [show (j * 16 + 2) % 16 = 2 by omega, show (j * 16 + 2) / 16 = j by omega]
+  refine ⟨fun h => (by cases h.2.2), fun _ => ?_⟩
   refine ⟨(), ws, [o], 0, by simp [busy, pic, upd], by simp [busy, pic, upd], ?_⟩
   have h := wait_inv (t := t) (st := st) hn hx hm hs
   have e : ({ pic o i ws j 0 (sub x i ws st) with ob := upd (pic o i ws j 0 (sub x i ws st)).ob ws (some (.wset [o] (0 + 1))) } : HV) = pic o i ws j 1 (sub x i ws st) := by hv_same [pic]
@@ -85,9 +86,24 @@ theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) 
     · exact ⟨by rw [h1]; rfl, back_done rfl rfl h4 h1⟩
     · exact ⟨by rw [h1]; rfl, back_wait hn (by omega) h4 h5 h1⟩
 
+/-- 바깥은 취소하지 않고, 줄을 선 호출도 없다 -/
+theorem inv_no (I : Impl) {W : World} {s : store} (h : Inv m W s) : (∀ t, W.V.cq t = false) ∧ ∀ i g r k, (∀ ws, k ≠ .set ws) → W.L i ≠ some ⟨g, r, k⟩ := by
+  useI I, noHost
+  rcases h with ⟨rfl, -⟩ | ⟨t, x, o, i, ws, j, st, s0, h1, h2, h3, h4, h5⟩
+  · exact ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩
+  · have hL : W.L = upd (fun _ => none) (t + 2) (some ⟨(), cs t x, .set ws⟩) := by
+      rcases flight_cases I h1 h3 h4 h5 with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨y, -, rfl, -⟩ <;> rfl
+    have hc : ∀ t, W.V.cq t = false := by
+      rcases flight_cases I h1 h3 h4 h5 with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨y, -, rfl, -⟩ <;> exact fun _ => rfl
+    refine ⟨hc, fun k' g r k hk h6 => ?_⟩
+    rw [hL] at h6
+    simp only [upd] at h6
+    split at h6 <;> cases h6
+    exact hk _ rfl
+
 theorem back_ok (hN : NamesOk Asm.imps names) : CbOk (envOf I M prog tys names) (Kt F m) (Inv m) "[callback][async-lift]run" run := by
   useI I, noHost
-  refine cb_ok ?_
+  refine cb_ok (fun W s h => ⟨(inv_no I h).1, fun i g r => (inv_no I h).2 i g r .cxl (fun _ h => by cases h)⟩) ?_
   rintro W s ⟨⟩ r (⟨rfl, -⟩ | ⟨t, x, o, i, ws, j, st, s0, hn, hx, h3, h4, h5⟩) hr hW
   · exact ⟨fun h => (by cases h), fun ws h => (by cases h)⟩
   have hl : ∀ {k}, W.L (r.task + 2) = some ⟨(), r, k⟩ → r = cs t x ∧ k = .set ws := by
@@ -132,19 +148,18 @@ theorem back_ok (hN : NamesOk Asm.imps names) : CbOk (envOf I M prog tys names) 
     unfold wait busy; dsimp only [cs]; rw [upd_none]; congr 1
     hv_same [pic, rang]
 
-theorem no_ent (nm : String) : EntOk (envOf I M prog tys names) (Kt F m) (Inv m) nm run := by
-  rintro W s g r args (⟨rfl, -⟩ | ⟨t, x, o, i, ws, j, st, s0, h1, h2, h3, h4, h5⟩) h6
-  · cases h6
-  · have hL : W.L = upd (fun _ => none) (t + 2) (some ⟨(), cs t x, .set ws⟩) := by
-      rcases flight_cases I h1 h3 h4 h5 with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨y, -, rfl, -⟩ <;> rfl
-    rw [hL] at h6
-    simp only [upd] at h6
-    split at h6 <;> cases h6
+theorem no_ent (nm : String) : EntOk (envOf I M prog tys names) (Kt F m) (Inv m) nm run ∧ EntCxl (envOf I M prog tys names) (Kt F m) (Inv m) nm run := by
+  useI I, noHost
+  refine ent_none ?_
+  intro W s i g r args h
+  exact (inv_no I h).2 i g r (.enter nm args) (fun _ h => by cases h)
 
 theorem rinv (I : Impl) (hN : NamesOk Asm.imps names) : RInv (envOf I M prog tys names) (Kt F m) (Inv m) where
   moves := moves I
   exps nm e h := by obtain ⟨rfl, rfl⟩ := only h; exact run_ok hN
-  ents nm e h h1 := by obtain ⟨rfl, rfl⟩ := only h; exact no_ent _
+  ents nm e h h1 := by obtain ⟨rfl, rfl⟩ := only h; exact (no_ent _).1
+  cxls nm e h h1 := by obtain ⟨rfl, rfl⟩ := only h; exact (no_ent _).2
+  cancel W s c _ h := (closed.cancel _ _ h).elim
   cbs nm e cb h h1 _ := by obtain ⟨rfl, rfl⟩ := only h; cases h1; exact back_ok hN
 
 end

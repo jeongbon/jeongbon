@@ -36,6 +36,10 @@ theorem rinv (I : Impl) (hN : NamesOk Asm.imps names) : RInv (envOf I M prog tys
   ents nm e h h1 := by
     have h : (if nm = "tick" then some tick else none) = some e := h
     split at h <;> cases h; cases h1
+  cxls nm e h h1 := by
+    have h : (if nm = "tick" then some tick else none) = some e := h
+    split at h <;> cases h; cases h1
+  cancel W s c _ h := (closed.cancel _ _ h).elim
   cbs nm e cb h _ h1 := by
     have h : (if nm = "tick" then some tick else none) = some e := h
     split at h <;> cases h; cases h1

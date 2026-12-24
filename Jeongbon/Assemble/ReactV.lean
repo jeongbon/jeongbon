@@ -60,9 +60,9 @@ theorem sk0_same {x : Nat → Prop} {hs' : HState} (h : hs'.objs = hs.objs) (h1 
   exact ⟨by rw [h]; exact Nat.le_refl _, fun o t _ h2 => thr_obj.mpr ((e o).trans (thr_obj.mp h2)), fun o t _ h2 => .inl (thr_obj.mpr ((e o).symm.trans (thr_obj.mp h2))),
     fun o t _ h2 => ⟨t.numBorrows, tsk_obj.mpr ((e o).trans (tsk_obj.mp h2))⟩, h1⟩
 
-theorem Own.setTk (h : Own b V task me tk th g n ml e hs) (t' : TaskObj) (hb : t'.numBorrows = tk.numBorrows) : Own b V task me t' th g n ml e (hs.setObj task (.task t')) := by
+theorem Own.setTk (h : Own b V task me tk th g n ml e hs) (t' : TaskObj) (hb : t'.numBorrows = tk.numBorrows) (hc : StGo tk.state t'.state := by exact .inl rfl) : Own b V task me t' th g n ml e (hs.setObj task (.task t')) := by
   have hl := obj_lt (tsk_obj.mp h.tsk)
-  refine ⟨h.rel.tsk' (o := task) (t := tk) h.tsk hb, h.ml, h.ex, h.sk.trans (sk0_tsk h.tsk (.inl rfl)), ?_, ?_, h.tab⟩
+  refine ⟨h.rel.tsk' (o := task) (t := tk) h.tsk hb hc, h.ml, h.ex, h.sk.trans (sk0_tsk h.tsk (.inl rfl)), ?_, ?_, h.tab⟩
   · rw [tsk_obj, obj_set _ _ _ _ hl, if_pos rfl]
   · rw [thr_obj, obj_set _ _ _ _ hl, if_neg h.ne.symm]; exact thr_obj.mp h.thr
 
@@ -148,13 +148,13 @@ theorem keep_same {live} {hs' : HState} (h : hs'.objs = hs.objs) : Keep a live h
   exact ⟨by rw [h]; exact Nat.le_refl _, fun u t h => ⟨t, by rw [e]; exact h, rfl, rfl, .inl⟩, fun u t h => .inl ⟨t, by rw [e] at h; exact h⟩⟩
 
 theorem t_tk (h : Own b V task a tk th g n ml e hs) {f : TaskObj → TaskObj} {k : Unit → Prog β} (hb : (f tk).numBorrows = tk.numBorrows)
-    (h1 : ∀ hs', Own b V task a (f tk) th g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) :
+    (h1 : ∀ hs', Own b V task a (f tk) th g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) :
     TWP E S X An Go cn a ((Abi.modTask task f).bind k) Q ⟨q, hs, L, d, none⟩ s := by
   have e : hs.modTask task f = hs.setObj task (.task (f tk)) := by unfold HState.modTask; rw [tsk_obj.mp h.tsk]
   show _ ∧ _ ∧ _
   refine ⟨rfl, ?_, ?_⟩
   · show Keep a _ hs (hs.modTask task f); rw [e]; exact keep_tk h.tsk _
-  · show TWP E S X An Go cn a (k ()) Q ⟨q, hs.modTask task f, L, d, none⟩ s; rw [e]; exact h1 _ (h.setTk _ hb)
+  · show TWP E S X An Go cn a (k ()) Q ⟨q, hs.modTask task f, L, d, none⟩ s; rw [e]; exact h1 _ (h.setTk _ hb hc)
 
 theorem t_th (h : Own b V task a tk th g n ml e hs) {f : ThreadObj → ThreadObj} {k : Unit → Prog β} (hb : (f th).tid = th.tid) (hc : (f th).status = th.status)
     (h1 : ∀ hs', Own b V task a tk (f th) g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) :

@@ -161,6 +161,8 @@ structure HV where
   bp : Int := 0
   /-- 들어가려고 기다리는 호출의 수 -/
   nw : Nat := 0
+  /-- 바깥이 취소를 요청한 적이 있는 태스크인가 -/
+  cq : Nat → Bool := fun _ => false
 
 /-- 스레드나 태스크인가 -/
 def IsTT : Obj → Prop
@@ -173,6 +175,22 @@ def Dead : Obj → Prop
   | .send _ => False
   | _ => True
 
+/-- 태스크의 상태와 취소 요청의 표시 -/
+def CqOk (st : TaskState) (b : Bool) : Prop := (st = .PENDING_CANCEL → b = true) ∧ (st = .INITIAL ∨ st = .STARTED → b = false)
+
+theorem CqOk.end {st : TaskState} {b : Bool} (h : st = .RESOLVED ∨ st = .CANCEL_DELIVERED) : CqOk st b := by
+  rcases h with rfl | rfl <;> exact ⟨by simp, by simp⟩
+
+/-- 도는 스레드가 스스로 바꾸는 상태 -/
+def StGo (st st' : TaskState) : Prop := st' = st ∨ st' = .RESOLVED ∨ st' = .CANCEL_DELIVERED ∨ (st' = .STARTED ∧ st = .INITIAL)
+
+theorem CqOk.go {st st' : TaskState} {b : Bool} (h : CqOk st b) (h1 : StGo st st') : CqOk st' b := by
+  rcases h1 with rfl | rfl | rfl | ⟨rfl, rfl⟩
+  · exact h
+  · exact .end (.inl rfl)
+  · exact .end (.inr rfl)
+  · exact ⟨by simp, fun _ => h.2 (.inl rfl)⟩
+
 structure Rel (V : HV) (hs : HState) : Prop where
   hd : TabOk hs.handles V.hd V.n
   ob : ∀ o x, V.ob o = some x → hs.obj o = some x ∧ ¬ IsTT x
@@ -182,9 +200,11 @@ structure Rel (V : HV) (hs : HState) : Prop where
   ml : hs.mayLeave = true
   bp : hs.backpressure = V.bp
   nw : hs.numWaitingToEnter = V.nw
+  cq : ∀ o t, hs.task? o = some t → CqOk t.state (V.cq o)
+  cqf : ∀ o, hs.objs.length ≤ o → V.cq o = false
 
 theorem Rel.init (d : Bool) : Rel {} (initMach d).hs :=
-  ⟨.init, fun _ _ h => (by cases h), fun o x h => (by simp [initMach, HState.obj] at h), fun o t h => (by simp [initMach, HState.task?, HState.obj] at h), fun _ _ => rfl, rfl, rfl, rfl⟩
+  ⟨.init, fun _ _ h => (by cases h), fun o x h => (by simp [initMach, HState.obj] at h), fun o t h => (by simp [initMach, HState.task?, HState.obj] at h), fun _ _ => rfl, rfl, rfl, rfl, fun o t h => (by simp [initMach, HState.task?, HState.obj] at h), fun _ _ => rfl⟩
 
 /-- `x`가 아닌 스레드와 태스크는 그대로다 (빌린 수만 바뀐다) -/
 structure SK0 (x : Nat → Prop) (hs hs' : HState) : Prop where
@@ -258,7 +278,7 @@ theorem Rel.fresh (h : Rel V hs) {o : Nat} (ho : hs.objs.length ≤ o) : V.ob o 
 theorem Rel.set (h : Rel V hs) {o : Nat} {x : Obj} (ho : V.ob o = some x) {y : Obj} (hy : ¬ IsTT y) : Rel { V with ob := upd V.ob o (some y) } (hs.setObj o y) := by
   obtain ⟨h1, h2⟩ := h.ob o x ho
   have hl := obj_lt h1
-  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simpa [HState.setObj] using hu), h.ml, h.bp, h.nw⟩
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simpa [HState.setObj] using hu), h.ml, h.bp, h.nw, fun u t ht => ?_, fun u hu => h.cqf u (by simpa [HState.setObj] using hu)⟩
   · rw [obj_set _ _ _ _ hl]; simp only [upd] at hz
     split at hz
     · rename_i e; rw [if_pos e]; cases hz; exact ⟨rfl, hy⟩
@@ -271,10 +291,14 @@ theorem Rel.set (h : Rel V hs) {o : Nat} {x : Obj} (ho : V.ob o = some x) {y : O
     split at ht
     · cases ht; exact (hy trivial).elim
     · exact h.nb u t (tsk_obj.mpr ht)
+  · rw [tsk_obj, obj_set _ _ _ _ hl] at ht
+    split at ht
+    · cases ht; exact (hy trivial).elim
+    · exact h.cq u t (tsk_obj.mpr ht)
 
 /-- 죽은 객체를 그림에서 지운다 -/
 theorem Rel.drop (h : Rel V hs) {o : Nat} {x : Obj} (ho : V.ob o = some x) (hx : Dead x) : Rel { V with ob := upd V.ob o none } hs := by
-  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, h.nb, h.nbf, h.ml, h.bp, h.nw⟩
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, h.nb, h.nbf, h.ml, h.bp, h.nw, h.cq, h.cqf⟩
   · simp only [upd] at hz
     split at hz
     · cases hz
@@ -285,7 +309,7 @@ theorem Rel.drop (h : Rel V hs) {o : Nat} {x : Obj} (ho : V.ob o = some x) (hx :
 
 /-- 새 객체 -/
 theorem Rel.new (h : Rel V hs) {x : Obj} (hx : ¬ IsTT x) : Rel { V with ob := upd V.ob hs.objs.length (some x) } (hs.newObj x).2 := by
-  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simp [HState.newObj] at hu; omega), h.ml, h.bp, h.nw⟩
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simp [HState.newObj] at hu; omega), h.ml, h.bp, h.nw, fun u t ht => ?_, fun u hu => h.cqf u (by simp [HState.newObj] at hu; omega)⟩
   · rw [obj_new]; simp only [upd] at hz
     split at hz
     · rename_i e; rw [if_pos e]; cases hz; exact ⟨rfl, hx⟩
@@ -298,10 +322,14 @@ theorem Rel.new (h : Rel V hs) {x : Obj} (hx : ¬ IsTT x) : Rel { V with ob := u
     split at ht
     · cases ht; exact (hx trivial).elim
     · exact h.nb u t (tsk_obj.mpr ht)
+  · rw [tsk_obj, obj_new] at ht
+    split at ht
+    · cases ht; exact (hx trivial).elim
+    · exact h.cq u t (tsk_obj.mpr ht)
 
 /-- 그림에 없는 새 객체 (스레드, 태스크, 잊어도 되는 것) -/
-theorem Rel.hid (h : Rel V hs) {x : Obj} (hx : Dead x) (hn : ∀ t, x = .task t → t.numBorrows = 0) : Rel V (hs.newObj x).2 := by
-  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simp [HState.newObj] at hu; omega), h.ml, h.bp, h.nw⟩
+theorem Rel.hid (h : Rel V hs) {x : Obj} (hx : Dead x) (hn : ∀ t, x = .task t → t.numBorrows = 0 ∧ t.state = .INITIAL) : Rel V (hs.newObj x).2 := by
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simp [HState.newObj] at hu; omega), h.ml, h.bp, h.nw, fun u t ht => ?_, fun u hu => h.cqf u (by simp [HState.newObj] at hu; omega)⟩
   · rw [obj_new, if_neg (Nat.ne_of_lt (h.lt hz))]; exact h.ob u z hz
   · rw [obj_new] at hz
     split at hz
@@ -309,13 +337,17 @@ theorem Rel.hid (h : Rel V hs) {x : Obj} (hx : Dead x) (hn : ∀ t, x = .task t 
     · exact h.dead u z hz
   · rw [tsk_obj, obj_new] at ht
     split at ht
-    · rename_i e; cases ht; rw [hn _ rfl, h.nbf u (by omega)]
+    · rename_i e; cases ht; rw [(hn _ rfl).1, h.nbf u (by omega)]
     · exact h.nb u t (tsk_obj.mpr ht)
+  · rw [tsk_obj, obj_new] at ht
+    split at ht
+    · rename_i e; cases ht; rw [(hn _ rfl).2, h.cqf u (by omega)]; exact ⟨by simp, fun _ => rfl⟩
+    · exact h.cq u t (tsk_obj.mpr ht)
 
 /-- 스레드 객체를 고친다 -/
 theorem Rel.thr (h : Rel V hs) {o : Nat} {t : ThreadObj} (ho : hs.thread? o = some t) (t' : ThreadObj) : Rel V (hs.setObj o (.thread t')) := by
   have hl := obj_lt (thr_obj.mp ho)
-  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simpa [HState.setObj] using hu), h.ml, h.bp, h.nw⟩
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => h.nbf u (by simpa [HState.setObj] using hu), h.ml, h.bp, h.nw, fun u t ht => ?_, fun u hu => h.cqf u (by simpa [HState.setObj] using hu)⟩
   · obtain ⟨h1, h2⟩ := h.ob u z hz
     rw [obj_set _ _ _ _ hl, if_neg]
     · exact ⟨h1, h2⟩
@@ -328,11 +360,15 @@ theorem Rel.thr (h : Rel V hs) {o : Nat} {t : ThreadObj} (ho : hs.thread? o = so
     split at ht
     · cases ht
     · exact h.nb u t (tsk_obj.mpr ht)
+  · rw [tsk_obj, obj_set _ _ _ _ hl] at ht
+    split at ht
+    · cases ht
+    · exact h.cq u t (tsk_obj.mpr ht)
 
 /-- 태스크 객체를 고친다 -/
-theorem Rel.tsk (h : Rel V hs) {o : Nat} {t : TaskObj} (ho : hs.task? o = some t) (t' : TaskObj) : Rel { V with nb := upd V.nb o t'.numBorrows } (hs.setObj o (.task t')) := by
+theorem Rel.tsk (h : Rel V hs) {o : Nat} {t : TaskObj} (ho : hs.task? o = some t) (t' : TaskObj) (hc : StGo t.state t'.state := by exact .inl rfl) : Rel { V with nb := upd V.nb o t'.numBorrows } (hs.setObj o (.task t')) := by
   have hl := obj_lt (tsk_obj.mp ho)
-  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => ?_, h.ml, h.bp, h.nw⟩
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u t ht => ?_, fun u hu => ?_, h.ml, h.bp, h.nw, fun u t ht => ?_, fun u hu => h.cqf u (by simpa [HState.setObj] using hu)⟩
   · obtain ⟨h1, h2⟩ := h.ob u z hz
     rw [obj_set _ _ _ _ hl, if_neg]
     · exact ⟨h1, h2⟩
@@ -348,31 +384,64 @@ theorem Rel.tsk (h : Rel V hs) {o : Nat} {t : TaskObj} (ho : hs.task? o = some t
     · rename_i e; rw [if_neg e]; exact h.nb u t (tsk_obj.mpr ht)
   · have hu : hs.objs.length ≤ u := by simpa [HState.setObj] using hu
     simp only [upd]; rw [if_neg (by omega)]; exact h.nbf u hu
+  · rw [tsk_obj, obj_set _ _ _ _ hl] at ht
+    split at ht
+    · rename_i e; cases ht; rw [e]; exact (h.cq _ _ ho).go hc
+    · exact h.cq u t (tsk_obj.mpr ht)
 
-theorem Rel.tsk' (h : Rel V hs) {o : Nat} {t : TaskObj} (ho : hs.task? o = some t) {t' : TaskObj} (hb : t'.numBorrows = t.numBorrows) : Rel V (hs.setObj o (.task t')) := by
-  have h1 := h.tsk ho t'
+theorem Rel.tsk' (h : Rel V hs) {o : Nat} {t : TaskObj} (ho : hs.task? o = some t) {t' : TaskObj} (hb : t'.numBorrows = t.numBorrows) (hc : StGo t.state t'.state := by exact .inl rfl) : Rel V (hs.setObj o (.task t')) := by
+  have h1 := h.tsk ho t' hc
   have : upd V.nb o t'.numBorrows = V.nb := by
     funext u; simp only [upd]; split
     · rename_i e; subst e; rw [hb]; exact h.nb _ _ ho
     · rfl
   rw [this] at h1; exact h1
 
+/-- 바깥이 취소를 요청한다 -/
+theorem Rel.cancel (h : Rel V hs) {o : Nat} {t : TaskObj} (ho : hs.task? o = some t) :
+    Rel { V with cq := upd V.cq o true } (hs.setObj o (.task { t with state := .PENDING_CANCEL })) := by
+  have hl := obj_lt (tsk_obj.mp ho)
+  have key : ∀ {u x}, (hs.setObj o (.task { t with state := .PENDING_CANCEL })).task? u = some x → (u = o ∧ x = { t with state := .PENDING_CANCEL }) ∨ (u ≠ o ∧ hs.task? u = some x) := by
+    intro u x ht
+    rw [tsk_obj, obj_set _ _ _ _ hl] at ht
+    split at ht
+    · rename_i e; cases ht; exact .inl ⟨e, rfl⟩
+    · rename_i e; exact .inr ⟨e, tsk_obj.mpr ht⟩
+  refine ⟨h.hd, fun u z hz => ?_, fun u z hz => ?_, fun u x ht => ?_, fun u hu => h.nbf u (by simpa [HState.setObj] using hu), h.ml, h.bp, h.nw, fun u x ht => ?_, fun u hu => ?_⟩
+  · obtain ⟨h1, h2⟩ := h.ob u z hz
+    rw [obj_set _ _ _ _ hl, if_neg]
+    · exact ⟨h1, h2⟩
+    · rintro rfl; rw [tsk_obj.mp ho] at h1; cases h1; exact h2 trivial
+  · rw [obj_set _ _ _ _ hl] at hz
+    split at hz
+    · cases hz; exact .inr trivial
+    · exact h.dead u z hz
+  · rcases key ht with ⟨rfl, rfl⟩ | ⟨-, ht⟩
+    · exact h.nb u t ho
+    · exact h.nb u x ht
+  · simp only [upd]
+    rcases key ht with ⟨rfl, rfl⟩ | ⟨e, ht⟩
+    · rw [if_pos rfl]; exact ⟨fun _ => rfl, by simp⟩
+    · rw [if_neg e]; exact h.cq u x ht
+  · have hu : hs.objs.length ≤ u := by simpa [HState.setObj] using hu
+    simp only [upd]; rw [if_neg (by omega)]; exact h.cqf u hu
+
 theorem Rel.hadd (h : Rel V hs) (hn : V.n < TMAX) (o : Nat) : ∃ i t, hs.handles.add o = some (i, t) ∧ 0 < i ∧ i < 2 ^ 28 ∧ V.hd i = none ∧
     Rel { V with hd := upd V.hd i (some o), n := V.n + 1 } { hs with handles := t } := by
   obtain ⟨i, t, h1, h2, h3, h4, h5⟩ := h.hd.add hn o
-  exact ⟨i, t, h1, h2, h3, h4, ⟨h5, h.ob, h.dead, h.nb, h.nbf, h.ml, h.bp, h.nw⟩⟩
+  exact ⟨i, t, h1, h2, h3, h4, ⟨h5, h.ob, h.dead, h.nb, h.nbf, h.ml, h.bp, h.nw, h.cq, h.cqf⟩⟩
 
 theorem Rel.hrem (h : Rel V hs) {i o : Nat} (hi : V.hd i = some o) : ∃ t, hs.handles.remove i = some (o, t) ∧
     Rel { V with hd := upd V.hd i none, n := V.n - 1 } { hs with handles := t } := by
   obtain ⟨t, h1, h2⟩ := h.hd.remove hi
-  exact ⟨t, h1, ⟨h2, h.ob, h.dead, h.nb, h.nbf, h.ml, h.bp, h.nw⟩⟩
+  exact ⟨t, h1, ⟨h2, h.ob, h.dead, h.nb, h.nbf, h.ml, h.bp, h.nw, h.cq, h.cqf⟩⟩
 
 /-- 그림이 보지 않는 칸이 바뀐다 -/
 theorem Rel.same (h : Rel V hs) {hs' : HState} (h1 : hs'.objs = hs.objs) (h2 : hs'.handles = hs.handles) (h3 : hs'.mayLeave = true) (h4 : hs'.backpressure = V.bp) (h5 : hs'.numWaitingToEnter = V.nw) :
     Rel V hs' := by
   have e : ∀ o, hs'.obj o = hs.obj o := fun o => by unfold HState.obj; rw [h1]
-  refine ⟨h2 ▸ h.hd, fun o x hx => by rw [e]; exact h.ob o x hx, fun o x hx => h.dead o x (e o ▸ hx), fun o t ht => h.nb o t ?_, fun o ho => h.nbf o (h1 ▸ ho), h3, h4, h5⟩
-  rw [tsk_obj, e] at ht; exact tsk_obj.mpr ht
+  refine ⟨h2 ▸ h.hd, fun o x hx => by rw [e]; exact h.ob o x hx, fun o x hx => h.dead o x (e o ▸ hx), fun o t ht => h.nb o t ?_, fun o ho => h.nbf o (h1 ▸ ho), h3, h4, h5, fun o t ht => h.cq o t ?_, fun o ho => h.cqf o (h1 ▸ ho)⟩ <;>
+    (rw [tsk_obj, e] at ht; exact tsk_obj.mpr ht)
 
 /-! ## 스레드는 그대로 -/
 

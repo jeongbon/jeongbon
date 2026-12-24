@@ -88,7 +88,7 @@ theorem inner_run (hK : KOk.{u} E K) {l0 : Λ} (hD : DeadL S l0) (hs0 : StOk E s
   have k2 : hs2.task? task = some tk0 := by
     rw [tsk_obj]; simp only [hs2]; rw [obj_new, if_neg l2, obj_new, if_pos rfl]
   have r2 : Rel V { hs2 with mayLeave := true } := by
-    have := (hrel.hid (x := .task tk0) trivial (fun t e => by cases e; rfl)).hid (x := .thread th0) trivial (fun t e => by cases e)
+    have := (hrel.hid (x := .task tk0) trivial (fun t e => by cases e; exact ⟨rfl, rfl⟩)).hid (x := .thread th0) trivial (fun t e => by cases e)
     exact this
   -- 태스크와 스레드를 만든다
   refine ⟨rfl, keep_new (hs := hs) (.task tk0) (by simp), ?_⟩
@@ -122,7 +122,7 @@ theorem inner_run (hK : KOk.{u} E K) {l0 : Λ} (hD : DeadL S l0) (hs0 : StOk E s
   unfold liftBody
   refine t_enter O (.inl hfa) (hn.imp id hT) fun i hs5 hi0 hi O5 => ?_
   simp only [hfa, Bool.false_and, Bool.false_eq_true, if_false] at O5
-  refine t_getTask O5.tsk (t_tk O5 rfl fun hs6 O6 => ?_)
+  refine t_getTask O5.tsk (t_tk O5 rfl (fun hs6 O6 => ?_) (.inr (.inr (.inr ⟨rfl, rfl⟩))))
   refine twp_bind _ (twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ ?_ (vwp_twp (K := K) (T := T) (c0 := { cx := cx0 }) rfl hT _ hs0 (h task)))
   rintro flat w s1 ⟨rfl, hs1', h2⟩
   refine t_tk O6 rfl fun hs7 O7 => ?_
@@ -134,7 +134,7 @@ theorem inner_run (hK : KOk.{u} E K) {l0 : Λ} (hD : DeadL S l0) (hs0 : StOk E s
   show TWP E S (SX E S) _ _ _ me ((taskOnResolve task (some res)).bind _) _ _ s3
   unfold taskOnResolve
   refine twp_bind _ (t_getTask O7.tsk (t_tk O7 rfl fun hs8 O8 => ?_))
-  refine t_tk O8 rfl fun hs9 O9 => ?_
+  refine t_tk O8 rfl (fun hs9 O9 => ?_) (.inr (.inl rfl))
   refine t_pure ?_
   rw [← bind_ret (exitImplicitThread task)]
   refine t_exit O9 rfl rfl (by simp [upd]) fun hsA OA => ?_

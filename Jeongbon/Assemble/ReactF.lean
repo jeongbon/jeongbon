@@ -72,6 +72,10 @@ def TaskRetOk (cn : Canon) (rts : List ValType) (c : Canon) (xs : List (CoreValT
   UWP K cn (CanTrap E W) (· = r.task) (fun res V2 s2 => RetOk E K r res.1 { W with V := V2 } s2 fun W3 s3 => Q [] { r with ret := true } W3 s3)
     (liftFlatValues { c.cx with direction := .lift, scope := r.task } MAX_FLAT_PARAMS r.ex.ft.result xs) W.V s
 
+/-- `task.cancel`: 전해진 취소 요청을 받아들인다 -/
+def TaskCxlOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
+  r.ex.canon.cx.async_ = true ∧ r.ret = false ∧ r.can = true ∧ CxlOk E K r.task W s fun W' s' => Q [] { r with ret := true } W' s'
+
 end
 
 section
@@ -130,7 +134,25 @@ theorem i_ctxSet {i : Nat} (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : 
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   refine i_arg h2 (t_self (w_th hw rfl rfl rfl rfl fun hs1 h4 => ?_))
   exact i_ans (r := { r with sto := if i = 0 then (v, r.sto.2) else (r.sto.1, v) }) hA
-    ⟨tk, { th with storage := if i = 0 then (v, th.storage.2) else (th.storage.1, v) }, _, _, rfl, ⟨ht.callee, ht.ft, ht.canon, ht.args, ht.res, ht.st, ht.thread, ht.task, ht.idx, by dsimp only; rw [ht.sto], ht.run, ht.ready⟩, h4⟩ hs0 h3
+    ⟨tk, { th with storage := if i = 0 then (v, th.storage.2) else (th.storage.1, v) }, _, _, rfl, ⟨ht.callee, ht.ft, ht.canon, ht.args, ht.res, ht.st, ht.thread, ht.task, ht.idx, by dsimp only; rw [ht.sto], ht.run, ht.ready, ht.canc⟩, h4⟩ hs0 h3
+
+theorem i_taskCxl (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : TaskCxlOk E K r W s Q) :
+    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .taskCancel xs) Never wd s := by
+  obtain ⟨a1, a2, a3, a4⟩ := h1
+  have h0 := h
+  obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
+  have et := ht.task
+  have hst := ht.st
+  unfold StR at hst; rw [a2, a3] at hst
+  obtain ⟨task, ex, ret, sto, can⟩ := r
+  dsimp only at *
+  subst et
+  refine twp_bind _ (t_self (t_getThread hw.slt.thr ?_))
+  refine o_ml h0 (w_getTask hw fun k _ _ => ?_)
+  refine trap_if (by dsimp only; rw [ht.canon]; simp [a1]) ?_
+  refine w_cancel hw (by simpa using hst) ht.res a4 fun W' L' hs' s' b1 b2 b3 => ?_
+  exact i_ans (r := ⟨th.task, ex, true, sto, can⟩) (fun rs r' W' s' d' wd' c1 c2 c3 c4 c5 c6 => hA rs r' W' s' d' wd' c1 c2 c3 c4 c5 c6)
+    ⟨{ tk with result := some none, state := .RESOLVED }, th, _, _, rfl, ⟨ht.callee, ht.ft, ht.canon, ht.args, ht.res, by unfold StR; simp, ht.thread, rfl, ht.idx, ht.sto, ht.run, ht.ready, ht.canc⟩, b3⟩ b2 b1
 
 theorem i_taskRet (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) {rts : List ValType} {c : Canon} (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : TaskRetOk E K cn rts c xs r W s Q) :
     TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.taskReturn rts c) xs) Never wd s := by
@@ -138,7 +160,7 @@ theorem i_taskRet (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) {rts : L
   have h0 := h
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have et := ht.task
-  obtain ⟨task, ex, ret, sto⟩ := r
+  obtain ⟨task, ex, ret, sto, can⟩ := r
   dsimp only at *
   subst et
   refine twp_bind _ (t_self (t_getThread hw.slt.thr ?_))
@@ -147,8 +169,8 @@ theorem i_taskRet (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) {rts : L
   refine trap_if (by simp [a1]) (trap_if (by simp [a2]) (trap_if (by simp [a3, a4]) ?_))
   refine w_uwp hK hX hw hs0 a5 a6 fun res V2 hs2 s2 h2 h3 h4 => ?_
   dsimp only
-  refine o_return (r := ⟨th.task, ex, ret, sto⟩) (W := { W with V := V2 }) h3 ht h2 fun W3 s3 wd3 h5 h6 h7 => ?_
-  exact i_ans (r := ⟨th.task, ex, true, sto⟩) hA h7 h6 h5
+  refine o_return (r := ⟨th.task, ex, ret, sto, can⟩) (W := { W with V := V2 }) h3 ht h2 fun W3 s3 wd3 h5 h6 h7 => ?_
+  exact i_ans (r := ⟨th.task, ex, true, sto, can⟩) hA h7 h6 h5
 
 theorem i_resDrop (hK : KOk.{0} E K) {rt : Nat} {repT : ValType} {dtor : Option String} (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : ResDropOk E K rt repT dtor xs r W s Q) :
     TWP E (stdS E K I) (SX E (stdS E K I)).nc An Go cn (r.task + 2) (builtin (.resourceDrop rt repT dtor) xs) Never wd s := by
@@ -228,8 +250,9 @@ theorem o_wait (h : On E K r W d wd) (hs0 : StOk E s) {R : CW E.C (WT G) → sto
     TWP E (stdS E K I) X An Go cn (r.task + 2) ((waitUntil rdy).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   obtain ⟨ha, g, h2, h3⟩ := h1
-  exact w_wait hw hs0 ht.ready ht.run (by rw [ht.ft]; exact ha) h2 fun W' L' hs' s' d' a1 a2 a3 a4 a5 a6 =>
-    hk _ s' _ hs' L' d' (h3 W' s' a1 a3) a2 a4 a5 ⟨tk, th, _, _, rfl, ht, a6⟩
+  exact w_wait hw hs0 ht.ready ht.run (by rw [ht.ft]; exact ha) ht.thread h2 fun W' L' hs' s' d' st a1 a2 a3 b1 a4 a5 a6 =>
+    hk _ s' _ hs' L' d' (h3 W' s' a1 a3) a2 (a4.resolve_right (by rintro ⟨h4, -⟩; have := ht.st; unfold StR at this; rw [h4] at this; split at this <;> (try split at this) <;> simp at this)) a5
+      ⟨{ tk with state := st }, th, _, _, rfl, ⟨ht.callee, ht.ft, ht.canon, ht.args, ht.res, ht.st.wait b1, ht.thread, ht.task, ht.idx, ht.sto, ht.run, ht.ready, ht.canc⟩, a6⟩
 
 theorem resolved_ob (h : On E K r W d ⟨q, hs, L, d, none⟩) {o : Nat} {x : SubtaskObj} (h1 : W.V.ob o = some (.subtask x)) (h2 : hs.subtaskResolved o = true) : x.state.resolved = true := by
   obtain ⟨tk, th, hs', L', e, ht, hw⟩ := h

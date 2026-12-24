@@ -1393,19 +1393,20 @@ inductive Behavior where
 
 #### 성분 증명의 층 (진행 상황, 2026-12-24)
 
-`Jeongbon/Assemble/React*.lean`. 아래는 빌드되고 `sorry`가 없다. 아직 `Jeongbon.lean`에 넣지 않았고 감사와 전체 재검증도 하지 않았다.
+`Jeongbon/Assemble/React*.lean`. 본보기는 `examples/meter`(상태와 동기 import)와 `examples/relay`(비동기 import를 기다리는 콜백)이다.
 
-- 엔진: `Sys.Rq`, `BackW`, `BackT`, `SysOk.blk` (깨어난 스레드는 바깥 차례인 스레드가 없음을 안다).
-- `ReactS/L`: 표준 불변식 `stdS I`, 바깥이 하는 일 `Moves`(import의 시작, 반환, 취소 수락), 기다림 `w_wait`, 줄 서서 들어가기 `w_enterA`(`HV.bp`, `HV.nw`).
-- `ReactC/E`: export의 의무 `ExpOk`, `EntOk`(줄 섰던 호출), `CbOk`(콜백). `RInv`에서 `react_gw`가 `RProof.start`를 준다.
-- `ReactF/G/H`: import의 의무 `ImpOk`와 규칙 `imp_run`. import를 더하려면 의무 하나, 보조정리 `i_*` 하나, `ImpOk`와 `i_all`의 줄 하나씩을 더한다.
+- 엔진 `Sched*`: `Sys.Rq`, `BackW`, `BackT`, `SysOk.blk` (깨어난 스레드는 바깥 차례인 스레드가 없음을 안다).
+- `ReactS/L`: 표준 불변식 `stdS I`, 바깥이 하는 일 `Moves`, 기다림 `w_wait`, 줄 서서 들어가기 `w_enterA`(`HV.bp`, `HV.nw`).
+- `ReactC/E`: 의무 `ExpOk`(export), `EntOk`(줄 섰던 호출), `CbOk`(콜백), `EntCxl`(줄 선 채 취소), `RInv.cancel`(취소 요청). 이들을 모은 `RInv`에서 `react_gw`가 `RProof.start`를 준다.
+- `ReactF/G/H/J`: import의 의무 `ImpOk`와 규칙 `imp_run`. import를 더하려면 의무 하나, 보조정리 `i_*` 하나, `ImpOk`와 `i_all`의 줄 하나씩을 더한다. `ReactJ`가 스트림과 퓨처이다. 쓰는 쪽은 `UWP`(표를 보는 `look`, 바꾸는 `act`)와 `u_*` 규칙으로 말한다.
+- `ReactP/Q/R`: 쓰는 쪽의 규칙. `moves_quiet`(나가 있는 호출이 없을 때), `moves_flight`(하나가 나가 있을 때), `moves_cover`(경우를 나눌 때), `exp_one`, `exp_cb`, `cb_ok`, `cb_all`.
+- `Tool/Co.lean`: `jb_co`(import를 부르는 함수의 계약), `jb_co_link`, `jb_co_module`, 전술 `co_*`.
 
-남은 것:
+**취소.** 바깥이 export를 취소하면 `HV.cq`가 켜진다. 그다음 콜백은 사건 대신 `TASK_CANCELLED`를 받고(`Pend`, `CS.can`), 성분은 `task.cancel`이나 `task.return`으로 끝낸다. 취소를 허락하지 않는 명세(`Closed`)는 `cb_ok`와 `ent_none`으로 이 의무를 한 줄에 버린다. 허락하는 명세는 `cb_all`을 쓴다.
 
-1. `imp_run`을 쓰는 코어 증명에서 `CoreC`를 얻는 길, `Moves`를 만드는 보조정리, `CoreOk`에서 `KOk`.
-2. 예제 둘: 상태와 import와 자원이 있는 동기 성분, 비동기 import를 기다리는 콜백 성분.
-3. `ImpOk`가 아직 `False`인 import: `task.cancel`, 스트림과 퓨처, 스레드(`thread.yield` 말고). 바깥의 export 취소와 스트림 끝도 `Moves.noCancel`, `noEnds`, `noSend`로 막혀 있다.
-4. `Jeongbon.lean`에 새 모듈을 넣고 감사한 뒤 모든 예제를 다시 검증한다.
+신뢰 대상 `RSpec.allow`는 바깥이 `.call`과 `.cancel`을 성분의 스레드가 하나도 돌고 있지 않을 때만 보낸다고 적는다. Component Model에서 성분에 들어가는 길은 이 둘뿐이고, 둘 다 돌고 있는 스레드가 멈춘 뒤에 온다.
+
+**남의 버퍼.** 스트림의 값을 옮길 때 상대 버퍼의 메모리는 그 버퍼 주인의 `realloc`으로 잡는다(`reallocBy`).
 
 ### 8.13 기능을 더하는 법
 
