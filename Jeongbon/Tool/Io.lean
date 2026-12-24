@@ -1,6 +1,7 @@
 import Jeongbon.Tool.Export
 import Jeongbon.Elab.Host
 import Jeongbon.Lib.Wasi
+import Jeongbon.Lib.WasiSys
 import Jeongbon.Assemble.ImpVerify
 
 /-!
@@ -21,20 +22,63 @@ namespace Jeongbon.Tool
 open Lean Elab Command Meta Term Tactic
 open Jeongbon.Wasm Jeongbon.Rules Jeongbon.Lib Jeongbon.Logic Jeongbon.Assemble
 
-/-- 바깥 함수 하나: 항목 이름, 온 이름, 계약, 인자 타입(`i`는 i32, `l`은 i64), 결과가 있는가 -/
+/-- 바깥 함수 하나: 항목 이름, 온 이름, 계약, 인자 타입(`i`는 i32, `l`은 i64), 결과가 있는가.
+`thms`는 표(`table`, `sysTable`)마다 다른 계약을 차례로 맞춰 본다. `multi`는 버퍼가 여럿일 때의 계약이며 `c_<이름>_n`이 된다. -/
 structure HostThm where
   item : String
   full : String
-  thm : Name
+  thms : List Name
+  multi : List Name
   params : String
   res : Bool
 
 def hostThms : List HostThm :=
-  [("fd_write", ``Lib.Wasi.fdWrite1, "iiii", true), ("fd_read", ``Lib.Wasi.fdRead1, "iiii", true),
-    ("random_get", ``Lib.Wasi.randomGet1, "ii", true), ("clock_time_get", ``Lib.Wasi.clockTimeGet1, "ili", true),
-    ("args_sizes_get", ``Lib.Wasi.sizesGet1, "ii", true), ("args_get", ``Lib.Wasi.listGet1, "ii", true),
-    ("environ_sizes_get", ``Lib.Wasi.sizesGet1, "ii", true), ("environ_get", ``Lib.Wasi.listGet1, "ii", true),
-    ("proc_exit", ``Lib.Wasi.procExit1, "i", false)].map fun (n, t, ps, r) => ⟨n, "wasi_snapshot_preview1." ++ n, t, ps, r⟩
+  [("fd_write", [``Lib.Wasi.fdWrite1, ``Lib.Wasi.fdWriteAny1], [``Lib.Wasi.fdWriteAnyN], "iiii", true),
+    ("fd_read", [``Lib.Wasi.fdRead1, ``Lib.Wasi.fdReadAny1], [``Lib.Wasi.fdReadAnyN], "iiii", true),
+    ("random_get", [``Lib.Wasi.randomGet1, ``Lib.Wasi.random1], [], "ii", true),
+    ("clock_time_get", [``Lib.Wasi.clockTimeGet1, ``Lib.Wasi.clockTime1], [], "ili", true),
+    ("args_sizes_get", [``Lib.Wasi.sizesGet1], [], "ii", true),
+    ("environ_sizes_get", [``Lib.Wasi.sizesGet1], [], "ii", true),
+    ("args_get", [``Lib.Wasi.listGet1], [], "ii", true),
+    ("environ_get", [``Lib.Wasi.listGet1], [], "ii", true),
+    ("fd_advise", [``Lib.Wasi.fdAdvise1], [], "illi", true),
+    ("fd_allocate", [``Lib.Wasi.fdAllocate1], [], "ill", true),
+    ("fd_close", [``Lib.Wasi.fdClose1], [], "i", true),
+    ("fd_datasync", [``Lib.Wasi.fdDatasync1], [], "i", true),
+    ("fd_sync", [``Lib.Wasi.fdSync1], [], "i", true),
+    ("fd_fdstat_set_flags", [``Lib.Wasi.fdFdstatSetFlags1], [], "ii", true),
+    ("fd_fdstat_set_rights", [``Lib.Wasi.fdFdstatSetRights1], [], "ill", true),
+    ("fd_filestat_set_size", [``Lib.Wasi.fdFilestatSetSize1], [], "il", true),
+    ("fd_filestat_set_times", [``Lib.Wasi.fdFilestatSetTimes1], [], "illi", true),
+    ("fd_renumber", [``Lib.Wasi.fdRenumber1], [], "ii", true),
+    ("proc_raise", [``Lib.Wasi.procRaise1], [], "i", true),
+    ("sched_yield", [``Lib.Wasi.schedYield1], [], "", true),
+    ("sock_shutdown", [``Lib.Wasi.sockShutdown1], [], "ii", true),
+    ("path_create_directory", [``Lib.Wasi.pathCreateDirectory1], [], "iii", true),
+    ("path_remove_directory", [``Lib.Wasi.pathRemoveDirectory1], [], "iii", true),
+    ("path_unlink_file", [``Lib.Wasi.pathUnlinkFile1], [], "iii", true),
+    ("path_filestat_set_times", [``Lib.Wasi.pathFilestatSetTimes1], [], "iiiilli", true),
+    ("path_link", [``Lib.Wasi.pathLink1], [], "iiiiiii", true),
+    ("path_rename", [``Lib.Wasi.pathRename1], [], "iiiiii", true),
+    ("path_symlink", [``Lib.Wasi.pathSymlink1], [], "iiiii", true),
+    ("clock_res_get", [``Lib.Wasi.clockResGet1], [], "ii", true),
+    ("fd_seek", [``Lib.Wasi.fdSeek1], [], "ilii", true),
+    ("fd_tell", [``Lib.Wasi.fdTell1], [], "ii", true),
+    ("path_open", [``Lib.Wasi.pathOpen1], [], "iiiiillii", true),
+    ("sock_accept", [``Lib.Wasi.sockAccept1], [], "iii", true),
+    ("fd_fdstat_get", [``Lib.Wasi.fdFdstatGet1], [], "ii", true),
+    ("fd_filestat_get", [``Lib.Wasi.fdFilestatGet1], [], "ii", true),
+    ("path_filestat_get", [``Lib.Wasi.pathFilestatGet1], [], "iiiii", true),
+    ("fd_prestat_get", [``Lib.Wasi.fdPrestatGet1], [], "ii", true),
+    ("fd_prestat_dir_name", [``Lib.Wasi.fdPrestatDirName1], [], "iii", true),
+    ("fd_readdir", [``Lib.Wasi.fdReaddir1], [], "iiili", true),
+    ("path_readlink", [``Lib.Wasi.pathReadlink1], [], "iiiiii", true),
+    ("fd_pwrite", [``Lib.Wasi.fdPwrite1], [``Lib.Wasi.fdPwriteN], "iiili", true),
+    ("sock_send", [``Lib.Wasi.sockSend1], [``Lib.Wasi.sockSendN], "iiiii", true),
+    ("fd_pread", [``Lib.Wasi.fdPread1], [``Lib.Wasi.fdPreadN], "iiili", true),
+    ("sock_recv", [``Lib.Wasi.sockRecv1], [], "iiiiii", true),
+    ("poll_oneoff", [``Lib.Wasi.pollOneoff1], [], "iiii", true),
+    ("proc_exit", [``Lib.Wasi.procExit1], [], "i", false)].map fun (n, t, u, ps, r) => ⟨n, "wasi_snapshot_preview1." ++ n, t, u, ps, r⟩
 
 /-- 등록된 계약: 이름, 깊이, 번호 가정의 수, 부르는 함수들 -/
 structure IoInfo where
@@ -104,11 +148,19 @@ elab_rules : command
         let ts ← h.params.toList.mapM fun c => if c == 'l' then `(valtype.I64) else `(valtype.I32)
         let rs ← if h.res then `([valtype.I32]) else `([])
         hyps := hyps.push (← `(bracketedBinder| ($C : IsHost $names $fs $m $aj $(quote h.full) [$(ts.toArray),*] $rs)))
-        let hn := id s!"_hn{j}"; let hh := id s!"_hh{j}"; let hm := id s!"_hm{j}"; let t := mkIdent h.thm
+        let hn := id s!"_hn{j}"; let hh := id s!"_hh{j}"; let hm := id s!"_hm{j}"
         pre := pre.push (← `(tactic| obtain ⟨$hn, ⟨_, _, $hh⟩, $hm⟩ := $C))
-        pre := pre.push (← `(tactic| first
-          | have $C := $t (S := $prog) (I := $I) (T := $T) (hW := rfl) (hnm := $hn) (hf := rfl) (hF := $hh) (hm := $hm)
-          | have $C := $t (S := $prog) (I := $I) (T := $T) (hW := rfl) (hnm := $hn) (hf := rfl) (hF := $hh)))
+        let have1 := fun (D : Ident) (ts : List Name) => do
+          let mut alts : Array (TSyntax `Lean.Parser.Tactic.tacticSeq) := #[]
+          for t in ts do
+            let t := mkIdent t
+            alts := alts.push (← `(tacticSeq| have $D := $t (S := $prog) (I := $I) (T := $T) (hW := rfl) (hnm := $hn) (hf := rfl) (hF := $hh) (hm := $hm)))
+            alts := alts.push (← `(tacticSeq| have $D := $t (S := $prog) (I := $I) (T := $T) (hW := rfl) (hnm := $hn) (hf := rfl) (hF := $hh)))
+          `(tactic| (first $[| $alts]*))
+        unless h.multi.isEmpty do
+          let D := id s!"c_{s}_n"
+          pre := pre.push (← `(tactic| (try ($(← have1 D h.multi):tactic; dsimp only at $D:ident))))
+        pre := pre.push (← have1 C h.thms)
         pre := pre.push (← `(tactic| dsimp only at $C:ident))
       else
         let C := id s!"c_{nm}"
@@ -144,6 +196,7 @@ elab_rules : command
       ← `(tactic| jb_open $args),
       ← `(tactic| unfold callFrame $(mkIdent (n ++ `body)) at *),
       ← `(tactic| (try unfold i32c Jeongbon.Wasm.Wasi.i32v at *)),
+      ← `(tactic| (try unfold Jeongbon.Lib.Wasi.i64v at *)),
       ← `(tactic| simp only [$hmod:ident] at *), simpEqs,
       ← `(tactic| ($tac))]
     let ab ← if nCal == 0 then pure #[] else pure #[← `(bracketedBinder| {$as* : addr})]

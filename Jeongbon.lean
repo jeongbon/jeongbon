@@ -50,6 +50,7 @@ import Jeongbon.Check.Relaxed
 import Jeongbon.Check.RelaxedLitmus
 import Jeongbon.Check.AbiRun
 import Jeongbon.Check.AbiDiff
+import Jeongbon.Check.WasiSys
 import Jeongbon.Decode.SndMod
 import Jeongbon.Trusted.Vocab
 import Jeongbon.Logic.Assemble
@@ -196,6 +197,7 @@ import Jeongbon.Elab.Par
 import Jeongbon.Trusted.Abi.Comp
 import Jeongbon.Trusted.Wasm.Imp
 import Jeongbon.Trusted.Wasm.Wasi
+import Jeongbon.Trusted.Wasm.WasiSys
 import Jeongbon.Logic.Host
 import Jeongbon.Logic.Resolve
 import Jeongbon.Logic.Tail
@@ -245,6 +247,7 @@ import Jeongbon.Lib.Abi
 import Jeongbon.Lib.Inv
 import Jeongbon.Lib.Txt
 import Jeongbon.Lib.Wasi
+import Jeongbon.Lib.WasiSys
 import Jeongbon.Tool.Export
 import Jeongbon.Tool.Io
 import Jeongbon.Tool.Fn

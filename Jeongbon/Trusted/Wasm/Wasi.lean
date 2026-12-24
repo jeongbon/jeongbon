@@ -1,4 +1,5 @@
 import Jeongbon.Trusted.Wasm.Imp
+import Jeongbon.Trusted.Wasm.WasiOp
 
 /-!
 # 표준 어휘: WASI preview1 (신뢰 대상)
@@ -42,6 +43,12 @@ structure World where
   rnd : List Nat := []
   /-- 지금까지 읽은 시계: 시계 번호와 나노초 (최근 것이 앞) -/
   times : List (Nat × Nat) := []
+  /-- 지금까지 끝난 부름 모두, 차례대로. `sysTable`(`WasiSys.lean`)의 함수들만 여기에 적힌다. -/
+  sys : List Sys := []
+  /-- 아직 표준 입력(0), 출력(1), 오류(2)임이 확실한 파일 번호들: (번호, 무엇) -/
+  std : List (Nat × Nat) := [(0, 0), (1, 1), (2, 2)]
+  /-- 모듈이 열어서 아직 열려 있음이 확실한 파일 번호들 -/
+  fds : List Nat := []
 
 /-! ## 바깥이 읽어서 아는 것 -/
 
@@ -270,7 +277,7 @@ def procExit (ok : World → Nat → Prop) : HostFn World where
 
 /-! ## 표 -/
 
-/-- 바깥이 내놓는 WASI 함수들. `exit`는 `proc_exit`로 끝내도 되는 때(적지 않으면 쓸 수 없다). -/
+/-- 바깥이 내놓는 WASI 함수들. 파일, 폴더, `poll_oneoff`, 소켓까지 쓰는 모듈은 `sysTable`(`WasiSys.lean`)을 쓴다. `exit`는 `proc_exit`로 끝내도 되는 때(적지 않으면 쓸 수 없다). -/
 def table (exit : World → Nat → Prop := fun _ _ => False) : List (String × HostFn World) := [
   ("wasi_snapshot_preview1.fd_write", fdWrite),
   ("wasi_snapshot_preview1.fd_read", fdRead.host),
