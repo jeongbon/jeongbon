@@ -63,7 +63,30 @@ elab "co_imp " h:ident : tactic => do
     evalTactic (← `(tactic| hw_stepk (co_k) ($h _ $r (by co_same) (by co_same) $W $d ?_)))
     evalTactic (← `(tactic| (try refine ⟨by first | assumption | io_mem, $on, _, rfl, ?_⟩)))
     evalTactic (← `(tactic| intro hSt))
-    evalTactic (← `(tactic| dsimp only [ImpOk, impCanon, List.reverse_nil, List.reverse_cons, List.nil_append, List.cons_append]))
+    evalTactic (← `(tactic| dsimp only [ImpOk, impCanon, uval, List.reverse_nil, List.reverse_cons, List.nil_append, List.cons_append]))
+
+/-- 그림 둘이 같다: `hv_same [펼칠 정의, …]` -/
+macro "hv_same" "[" ds:ident,* "]" : tactic => `(tactic| (
+  apply hv_ext <;> (try intro k) <;> (try simp only [$[$ds:ident],*]) <;> first
+    | done
+    | rfl
+    | (simp only [upd]; (repeat' split) <;> first | rfl | (subst_vars; first | rfl | contradiction | (simp_all; done)) | (simp_all; done))))
+
+/-- 지금 세상을 읽기 좋은 식으로 바꾼다: `co_world W`(정의로 같을 때), `co_world W using [펼칠 정의, …]`(그림을 견주어) -/
+syntax "co_world " term (" using " "[" ident,* "]")? : tactic
+elab_rules : tactic
+  | `(tactic| co_world $w $[using [$ds,*]]?) => withMainContext do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let some o := t.find? fun e => e.isAppOf ``On && e.getAppNumArgs ≥ 4 && !(e.getArg! (e.getAppNumArgs - 3)).hasLooseBVars && !(e.getArg! (e.getAppNumArgs - 3)).isFVar | throwError "co_world: 세상이 보이지 않는다"
+  let cur := o.getArg! (o.getAppNumArgs - 3)
+  let new ← Term.elabTermEnsuringType w (← inferType cur)
+  Term.synthesizeSyntheticMVarsNoPostponing
+  let c ← Term.exprToSyntax cur; let n ← Term.exprToSyntax (← instantiateMVars new)
+  match ds with
+  | none => evalTactic (← `(tactic| rw [show $c = $n from rfl]))
+  | some ds =>
+    let ds := ds.getElems
+    evalTactic (← `(tactic| rw [show $c = $n from by simp only [$[$ds:ident],*]; congr 1; hv_same [$[$ds],*]]))
 
 /-- import의 답을 받아 돌아온다 -/
 macro "co_back" : tactic => `(tactic| (
@@ -72,12 +95,6 @@ macro "co_back" : tactic => `(tactic| (
   (first | (have e1 := carr1 hc1; subst e1) | (have e1 := carr0 hc1; subst e1) | (cases ‹∀ vs, CarriesAll _ vs → vs = _› _ hc1) | skip)
   (try dsimp only [one, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, i32c] at *)
   hw_flat))
-
-/-- 그림 둘이 같다 -/
-macro "hv_same" : tactic => `(tactic| (
-  apply hv_ext <;> (try intro k) <;> (try dsimp only) <;> first
-    | rfl
-    | (simp only [upd]; (repeat' split) <;> simp_all <;> done)))
 
 /-- 함수 끝 -/
 elab "co_end" : tactic => do
@@ -286,7 +303,7 @@ elab "jb_co_link " ns:ident : command => do
         exact $(mkIdent (c.name ++ `ok)) $(mkIdent (nsN ++ `Fn ++ `Index ++ .mkSimple (last c.name))) $args*))
   for (nm, k) in exs do
     elabCommand (← `(command|
-      theorem $(rid (.mkSimple s!"at_{nm}")) ($I : Impl) ($nms : Nat → Option String) : FnAt $E $(quote nm) $(quote k) (($tys).getD $(quote k) ([], [])).1 (($tys).getD $(quote k) ([], [])).2 :=
+      theorem $(rid (.mkSimple s!"at_{nm.map fun c => if c.isAlphanum then c else '_'}")) ($I : Impl) ($nms : Nat → Option String) : FnAt $E $(quote nm) $(quote k) (($tys).getD $(quote k) ([], [])).1 (($tys).getD $(quote k) ([], [])).2 :=
         .of (F := $F) (mi := $m) rfl rfl (by kernel_rfl) (by kernel_rfl) rfl))
 
 /-- 최종 정리. `<Ns>.kok`, `<Ns>.rinv`, `<Ns>.init_ok`에서 -/

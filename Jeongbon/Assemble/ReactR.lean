@@ -382,6 +382,22 @@ theorem exp_cb (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e 
   rw [if_neg (by rw [h2.1]; simp), h3]
   exact h.rs rs hrs
 
+/-- 상태마다 그것을 품는 좁은 묶음이 바깥 일에 견디면 전체가 견딘다 -/
+theorem moves_cover {φ : CW E.C (WT G) → store → Prop} (h : ∀ W s, φ W s → ∃ ψ, Moves E K ψ ∧ ψ W s ∧ ∀ W s, ψ W s → φ W s) : Moves E K φ where
+  start W s sub x h1 h2 h3 := by
+    obtain ⟨ψ, g1, g2, g3⟩ := h W s h1
+    obtain ⟨a, b⟩ := g1.start W s sub x g2 h2 h3
+    exact ⟨a, b.mono fun _ _ _ ⟨x', c1, c2, c3⟩ => ⟨x', c1, c2, g3 _ _ c3⟩⟩
+  ret W s sub x rs h1 h2 h3 h4 h5 := by
+    obtain ⟨ψ, g1, g2, g3⟩ := h W s h1
+    obtain ⟨a, b⟩ := g1.ret W s sub x rs g2 h2 h3 h4 h5
+    exact ⟨a, b.mono fun _ _ _ ⟨x', c1, c2⟩ => ⟨x', c1, g3 _ _ c2⟩⟩
+  errctx W s v o h1 h2 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.errctx W s v o g2 h2)
+  noCancel W s c h1 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g1.noCancel W s c g2
+  noEnds W s a b c d h1 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g1.noEnds W s a b c d g2
+  cancelled W s sub x h1 h2 h3 h4 h5 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.cancelled W s sub x g2 h2 h3 h4 h5)
+  noSend W s o e h1 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g1.noSend W s o e g2
+
 theorem take_mono {V : HV} {T : Prop} {tk : Nat → Prop} {o : Nat} {Q Q' : Nat × Nat × Nat → HV → Prop} (h : ∀ ev V', Q ev V' → Q' ev V') (h1 : TakeEv V T tk o Q) : TakeEv V T tk o Q' := by
   unfold TakeEv at *
   cases h2 : V.ob o with
@@ -404,6 +420,18 @@ theorem take_mono {V : HV} {T : Prop} {tk : Nat → Prop} {o : Nat} {Q Q' : Nat 
         | _ => exact h1
     | send => exact h1
     | _ => trivial
+
+/-- 시작했다는 사건 -/
+theorem take_sub {V : HV} {T : Prop} {tk : Nat → Prop} {o i : Nat} {x : SubtaskObj} {Q : Nat × Nat × Nat → HV → Prop} (h1 : V.ob o = some (.subtask x)) (h2 : x.w.pending = some (.subtask i)) (h3 : x.state.resolved = false)
+    (h : Q (EventCode.SUBTASK, i, x.state.toNat) { V with ob := upd V.ob o (some (.subtask { x with w := { x.w with pending := none } })) }) : TakeEv V T tk o Q := by
+  unfold TakeEv; rw [h1]; dsimp only; rw [h2]; dsimp only; rw [h3]; exact h
+
+/-- 답이 왔다는 사건 (빌려준 것이 없을 때) -/
+theorem take_ret {V : HV} {T : Prop} {tk : Nat → Prop} {o i : Nat} {x : SubtaskObj} {Q : Nat × Nat × Nat → HV → Prop} (h1 : V.ob o = some (.subtask x)) (h2 : x.w.pending = some (.subtask i)) (h3 : x.state.resolved = true) (h4 : x.lenders = some [])
+    (h : Q (EventCode.SUBTASK, i, x.state.toNat) { V with ob := upd V.ob o (some (.subtask { x with w := { x.w with pending := none }, lenders := none })) }) : TakeEv V T tk o Q := by
+  unfold TakeEv; rw [h1]; dsimp only; rw [h2]; dsimp only; rw [h3]
+  refine ⟨{ x with w := { x.w with pending := none } }, [], by simp only [upd, if_true], h4, by simp, ?_⟩
+  rw [List.foldl_nil]; dsimp only; rw [upd_upd]; exact h
 
 theorem cb_ok {cb : String} {e : Export}
     (h : ∀ W s g r, I W s → r.ex = e → W.ex = none →
@@ -435,6 +463,12 @@ theorem cb_ok {cb : String} {e : Export}
 
 /-! ## 내장 함수 -/
 
+/-- 비동기 호출의 답: 상태와 핸들 -/
+theorem code_eq {a i : Nat} (h : a < 16) : a ||| i <<< 4 = i * 16 + a := by
+  rw [Nat.or_comm, Nat.shiftLeft_eq, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt (i := 4) h]
+
+theorem code_or {a i : Nat} (h : a < 16) : i * 16 ||| a = i * 16 + a := by
+  rw [← code_eq h, Nat.or_comm, Nat.shiftLeft_eq]
 theorem carr0 {vs : List val} (h : CarriesAll [] vs) : vs = [] := List.eq_nil_of_length_eq_zero h.1.symm
 theorem carr1 {x : Nat} {vs : List val} (h : CarriesAll [(.i32, x)] vs) : vs = [i32c x] := by
   obtain ⟨h1, h2⟩ := h
@@ -447,6 +481,9 @@ variable {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G}
 theorem ws_new (hn : W.V.n < TMAX) (h : ∀ o i, W.V.ob o = none → 0 < i → i < 2 ^ 28 → W.V.hd i = none →
       Q [(.i32, i)] r { W with V := { W.V with hd := upd W.V.hd i (some o), n := W.V.n + 1, ob := upd W.V.ob o (some (.wset [] 0)) } } s) : WsNewOk E r W s Q :=
   fun o h1 => ⟨.inr hn, fun i h2 h3 h4 => h o i h1 h2 h3 h4⟩
+
+theorem ctx_set0 {t : CoreValType} {v : Nat} (h : Q [] { r with sto := (v, r.sto.2) } W s) : CtxSetOk E 0 [(t, v)] r W s Q := ⟨t, v, rfl, h⟩
+theorem ctx_get0 {t : CoreValType} (h : Q [(t, r.sto.1)] r W s) : CtxGetOk E t 0 r W s Q := h
 
 /-- 묶음에 없던 하위 호출을 묶음에 넣는다 -/
 theorem join_set {t t' : CoreValType} {i si o ws n : Nat} {x : SubtaskObj} {es : List Nat} (h1 : W.V.hd i = some o) (h2 : W.V.ob o = some (.subtask x)) (h3 : x.w.wset = none ∧ x.w.hasSyncWaiter = false)
@@ -486,6 +523,11 @@ theorem ws_drop {t : CoreValType} {i ws : Nat} (h1 : W.V.hd i = some ws) (h2 : W
 
 end
 
+end
+
+theorem upd_none {α : Type} (n : Nat) (a : Option α) : upd (upd (fun _ => none) n a) n none = fun _ => none := by
+  funext k; simp only [upd]; split <;> rfl
+
 /-- 그림이 같다: `apply hv_ext` 뒤 `upd`를 펼친다 -/
 theorem hv_ext {V V' : HV} (h1 : ∀ i, V.hd i = V'.hd i) (h2 : V.n = V'.n) (h3 : ∀ o, V.ob o = V'.ob o) (h4 : ∀ o, V.nb o = V'.nb o) (h5 : V.bp = V'.bp) (h6 : V.nw = V'.nw) : V = V' := by
   obtain ⟨a, b, c, d, e, f⟩ := V
@@ -495,5 +537,4 @@ theorem hv_ext {V V' : HV} (h1 : ∀ i, V.hd i = V'.hd i) (h2 : V.n = V'.n) (h3 
   obtain rfl : d = d' := funext h4
   dsimp only at h2 h5 h6; subst h2 h5 h6; rfl
 
-end
 end Jeongbon.Assemble.React
