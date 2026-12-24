@@ -37,9 +37,9 @@ structure ConcProof where
   tysOk : tysB m tys = true
   depth : 1 ≤ S.depth
   start : store.wf (cS m) → frame.wf (cF m) →
-    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = (cS m).FUNCS ∧ Base («$sof» z)) ∧ r.hold = [] ∧
+    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = (cS m).FUNCS ∧ Base («$sof» z)) ∧ r.hold = [] ∧ r.debt = [] ∧
       Splits K busy Ys (hp r.π («$sof» z)) (tokG r.tok, r.g))
-    none ⟨πall (cS m), fun _ => none, some S.init, g0, .idle, []⟩ (.«%;%» (cS m) (cF m)) (startInstrs (startOf m))
+    none ⟨πall (cS m), fun _ => none, some S.init, g0, .idle, [], []⟩ (.«%;%» (cS m) (cF m)) (startInstrs (startOf m))
   exports : ∀ nm ∈ S.names, ∃ fa t1 t2, expB (cM m).EXPORTS nm fa = true ∧ tys[fa]? = some (t1, t2) ∧
     ∀ s args cb f0 yy, store.wf s → s.FUNCS = (cS m).FUNCS → Base s → S.req nm args → ArgsOk s args t1 → frame.wf f0 → typeuse.wf yy →
       TW S I K busy True (CPost S U) none (callR S U Ys cb nm args) (.«%;%» s f0) (args.map val.to_instr ++ [.«REF.FUNC_ADDR» fa, .CALL_REF yy])

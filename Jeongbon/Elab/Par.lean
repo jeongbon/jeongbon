@@ -5,8 +5,8 @@ import Jeongbon.Lib.Mem
 /-!
 # 스레드 증명 엘라보레이터 (무신뢰, design.md 8.6)
 
-- `tw_go`: 다음 원자 명령(또는 함수 끝)까지 순차 실행기로 간다. 남는 목표는 `TW … [FRAME …]`이거나 함수 끝의 조건이다.
-- 문맥에 있어야 하는 것: 메모리 번호 `m.MEMS[0]? = some a`, 공유 `Shr S a`, 길이 `(smbytes S m x0).length = …`.
+- `tw_go`: 다음 원자 명령(또는 함수 끝)까지 순차 실행기로 간다. 남는 목표는 `TW … (plug E [FRAME …])`이거나 함수 끝의 조건이다.
+- 문맥에 있어야 하는 것: 껍질의 크기 `Fits E dp S.depth`, 바깥 프레임 `frame.wf f0`, 메모리 번호 `m.MEMS[0]? = some a`, 공유 `Shr S a`, 길이 `(smbytes S m x0).length = …`.
   쓰기를 지난 저장소에서는 저절로 옮겨진다.
 -/
 
@@ -159,18 +159,18 @@ theorem virt_facts {S S' : store} {mi : moduleinst} {a : Nat} (hm : mi.MEMS[0]? 
   rw [e1, e2]; exact (virt_len hV a).symm
 
 section
-variable {S : ConcSpec} {U : Type} [RA U] {kp : Prop} {c : Option Cls} {r : TR S.A U} {S0 S1 : store} {f : frame} {x : idx} {a : Nat}
+variable {S : ConcSpec} {U : Type} [RA U] {kp : Prop} {c : Option Cls} {r : TR S.A U} {S0 S1 : store} {f : frame} {x : idx} {a dp : Nat}
 
 theorem acc_rt {ea n : Nat} {w : Bool} (hx : f.MODULE.MEMS[uval x]? = some a) (h : ∀ k, ea ≤ k → k < ea + n → r.π (a, k) = some 1) :
-    (Rt S kp r c S0).down.acc (.mem (maddr f x) (some ea) n w) := by
+    (Rd S kp r c S0 dp).down.acc (.mem (maddr f x) (some ea) n w) := by
   have : maddr f x = some a := by unfold maddr; rw [uNval_uval]; exact hx
   rw [this]
   exact .inr fun k h1 h2 _ => ⟨1, h k h1 h2, fun _ => rfl⟩
 
 theorem keep_rt {f' : frame} {ea : Nat} {bs : List byte} (hx : f.MODULE.MEMS[uval x]? = some a) (hsh : Shr S1 a) :
-    Keep (Rt S kp r c S0).down (.«%;%» S1 f) (.«%;%» (smemSet S1 f.MODULE x ea bs) f') := .inr (.of_virt (virt_smemSet hx hsh))
+    Keep (Rd S kp r c S0 dp).down (.«%;%» S1 f) (.«%;%» (smemSet S1 f.MODULE x ea bs) f') := .inr (.of_virt (virt_smemSet hx hsh))
 
-theorem mayWrite_rt (hx : f.MODULE.MEMS[uval x]? = some a) : MayWrite (Rt S kp r c S0).down f.MODULE x (Shr · a) :=
+theorem mayWrite_rt (hx : f.MODULE.MEMS[uval x]? = some a) : MayWrite (Rd S kp r c S0 dp).down f.MODULE x (Shr · a) :=
   ⟨fun _ _ _ h => .of_virt (virt_smemSet hx h), fun _ _ _ h => shr_smemSet.2 h⟩
 
 end
@@ -220,7 +220,8 @@ open Lean Meta Elab Tactic in
 def twRedex : TacticM (List Expr × List Expr × Name × Expr × Expr × Expr × Expr × Nat) := do
   let t ← instantiateMVars (← (← getMainGoal).getType)
   unless t.getAppFn.isConstOf ``TW do throwError "tw: TW 목표가 아님"
-  let some (vs, i) ← redexOf t.appArg! | throwError "tw: 다음 명령이 없음"
+  let l := t.appArg!
+  let some (vs, i) ← redexOf (if l.isAppOfArity ``plug 2 then l.appArg! else l) | throwError "tw: 다음 명령이 없음"
   let some n := i.getAppFn.constName? | throwError "tw: 명령 아님"
   let a := i.getAppArgs
   let nb : Nat := if n == ``instr.«ATOMIC.STORE» then 2 else if n == ``instr.«ATOMIC.CMPXCHG» then 3 else if n == ``instr.«ATOMIC.LOAD» then 1 else 2
@@ -247,14 +248,15 @@ macro_rules
       | decide
       | (intro _; rfl)
       | (constructor <;> first | decide | (simp; done) | (simp; omega) | omega)
-      | (intros; refine Nat.le_trans ?_ ‹1000 ≤ ConcSpec.depth _›; simp [sdepth]; done)
+      | (intros; refine Fits.dep (by assumption) _ ?_; simp [sdepth]; done)
+      | (intros; simp [sdepth]; done)
       | tw_pi
-      | (intro _i _h; simp [callR, TR.lock, TR.unlock, rng, inY] at _h ⊢; done)
-      | (intro _i _h; simp [callR, TR.lock, TR.unlock, rng, inY] at _h ⊢; omega)
-      | (intro _a _k _q _h; simp [callR, TR.lock, TR.unlock, rng] at _h; done)
-      | (intro _a _k _q _h; (try simp only [shr_smemSet]); simp [callR, TR.lock, TR.unlock, rng] at _h; obtain ⟨⟨_e, _⟩, _⟩ := _h; subst _e; assumption)
+      | (intro _i _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; done)
+      | (intro _i _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; omega)
+      | (intro _a _k _q _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng] at _h; done)
+      | (intro _a _k _q _h; (try simp only [shr_smemSet]); simp [callR, TR.lock, TR.unlock, TR.owe, rng] at _h; obtain ⟨⟨_e, _⟩, _⟩ := _h; subst _e; assumption)
       | (intros; rfl)
-      | (simp [callR, TR.lock, TR.unlock]; done)
+      | (simp [callR, TR.lock, TR.unlock, TR.owe]; done)
       | (intro _ _h; simp only [rng_iff] at _h; simp [*]; omega)
       | wpe_side
       | (simp (disch := wpe_mem) only [wpe_ld]; first | done | rfl)
@@ -277,30 +279,52 @@ macro "tw_focus" : tactic => `(tactic| (
   simp only [focus, focusAt, instrVal?, Option.map_some, List.nil_append, List.cons_append]
   rfl))
 
+/-- 빚 표시를 정리한다 -/
+macro "tw_debt" : tactic => `(tactic| (
+  (try simp only [exists_false, and_false])
+  (try rw [pay_nil rfl])
+  (try rw [due_neg not_false])))
+
 open Lean Meta Elab Tactic in
-/-- 락 얻기. 남는 목표: 얻은 뒤, 실패해서 머리로 돌아오는 순차 구간. -/
-elab "tw_lock " L:term : tactic => withMainContext do
-  evalTactic (← `(tactic| wpe_flat))
+/-- 락 단어의 원자 명령을 값 꼴(`AtV`)로 바꾼 증명: 규칙 하나에 넣을 항 -/
+def twAtV : TacticM Term := withMainContext do
   let (v0, vs, n, t, so, x, ao, k) ← twRedex
-  unless n == ``instr.«ATOMIC.CMPXCHG» do throwError "tw_lock: 비교 교환이 아님"
   let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) v0)
-  let num (e : Expr) : MetaM Expr := do
-    let c ← whnf (← whnf e).appArg!
-    return c.appArg!
-  let m ← Term.exprToSyntax (← num vs[0]!)
-  let v ← Term.exprToSyntax (← num vs[2]!)
+  let nums ← vs.mapM fun e => do Term.exprToSyntax (← whnf (← whnf e).appArg!).appArg!
   let t ← Term.exprToSyntax t
   let x ← Term.exprToSyntax x
   let ao ← Term.exprToSyntax ao
   let so ← Term.exprToSyntax so
   let k := Syntax.mkNumLit (toString k)
-  evalTactic (← `(tactic| (
-    apply tw_lock_cas (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $m) (v := $v) $L
+  if n == ``instr.«ATOMIC.CMPXCHG» then
+    `(atV_cas_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (e := $(nums[1]!)) (v := $(nums[2]!))
+      (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk' ?he ?hv)
+  else if n == ``instr.«ATOMIC.RMW» then
+    `(atV_rmw_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!))
+      (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk' ?hv)
+  else if n == ``instr.«ATOMIC.LOAD» then
+    `(atV_load_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!))
+      (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk')
+  else throwError "tw: 값을 읽는 원자 명령이 아님"
+
+/-- 락 규칙의 부수 조건을 닫는다 -/
+macro "tw_lock_side" : tactic => `(tactic| (
     case hfo => tw_focus
     case hk' => exact fun _ => rfl
     all_goals (try dsimp only [uval])
-    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, kn0]; rfl)
-    any_goals (tw_is_side; tw_side)
+    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
+    any_goals (tw_is_side; tw_side)))
+
+open Lean Meta Elab Tactic in
+/-- 락 얻기: 원자 명령 하나(비교 교환이나 맞바꾸기)를 될 때까지 되풀이하는 루프. 남는 목표: 얻은 뒤, 실패해서 머리로 돌아오는 순차 구간. -/
+elab "tw_lock " L:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let v ← twAtV
+  evalTactic (← `(tactic| (
+    apply tw_lock_word $L $v ?hv0 ?hvw (by assumption) (by assumption) (by assumption) ?hx ?hkn ?hsh ?hb ?πy ?πs ?πD ?hho ?htok ?hdb ?hDin ?hd0 ?hd ?ok ?no
+    case hv0 => simp
+    case hvw => intro w hw; simp [hw]
+    tw_lock_side
     any_goals (tw_flat))))
 
 theorem frame_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : frame.wf f := by cases h; assumption
@@ -315,7 +339,7 @@ open Lean Meta Elab Tactic in
 def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext do
   evalTactic (← `(tactic| wpe_flat))
   let (v0, vs, n, t, so, x, ao, k) ← twRedex
-  unless n == ``instr.«ATOMIC.STORE» do throwError "tw_unlock: 원자 쓰기가 아님"
+  unless n == ``instr.«ATOMIC.STORE» || n == ``instr.«ATOMIC.RMW» do throwError "tw_unlock: 원자 쓰기도 맞바꾸기도 아님"
   let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) v0)
   let m ← Term.exprToSyntax (← whnf (← whnf vs[0]!).appArg!).appArg!
   let t ← Term.exprToSyntax t
@@ -326,28 +350,31 @@ def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext
   let lin ← match ret with
     | some vs => `(lin_ret (vs := $vs) ?_ ?_)
     | none => `(.inl ⟨rfl, rfl⟩)
+  let rule ← if n == ``instr.«ATOMIC.STORE» then
+      `(tactic| apply tw_unlock_store (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $m) (s' := $a') $L (by assumption) (by assumption) (by assumption))
+    else `(tactic| apply tw_unlock_xchg (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $m) (s' := $a') $L (by assumption) (by assumption) (by assumption))
   evalTactic (← `(tactic| (
-    apply tw_unlock_store (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $m) (s' := $a') $L
+    $rule:tactic
     case hfo => tw_focus
-    case hk' => rfl
+    case hk' => first | rfl | exact fun _ => rfl
     all_goals (try dsimp only [uval])
-    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, kn0]; rfl)
+    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl)
     case htok => rfl
     case' hlin => refine $lin
     any_goals (tw_is_side; tw_side)
-    any_goals (tw_flat))))
+    any_goals (tw_debt; tw_flat))))
 
 elab "tw_unlock " L:term " to " a:term : tactic => twUnlock L a none
 elab "tw_unlock " L:term " to " a:term " ret " vs:term : tactic => twUnlock L a (some vs)
 
 theorem tw_reframe {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
-    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
-    (hz : state.wf (.«%;%» S0 f)) (h : state.wf (.«%;%» S1 f) → TW S I K busy kp Φ c r (.«%;%» S1 f0) [.«FRAME_%{%}%» n f b]) :
-    state.wf (.«%;%» S1 f0) → TW S I K busy kp Φ c r (.«%;%» S1 f0) [.«FRAME_%{%}%» n f b] :=
+    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store} {E : List Lay}
+    (hz : state.wf (.«%;%» S0 f)) (h : state.wf (.«%;%» S1 f) → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b])) :
+    state.wf (.«%;%» S1 f0) → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b]) :=
   fun h1 => h (.«%;%» (store_of_wf h1) (frame_of_wf hz))
 
-theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) : WfL [.«FRAME_%{%}%» n f b] := by
-  simp only [WfL, List.mem_singleton, forall_eq]; exact .«FRAME_%{%}%» (frame_of_wf hz) hb
+theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} {E : List Lay} {dp D : Nat} (hE : Fits E dp D) (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) :
+    WfL (plug E [.«FRAME_%{%}%» n f b]) := plug_wf hE.wf (wfL_one' (.«FRAME_%{%}%» (frame_of_wf hz) hb))
 
 open Lean Meta Elab Tactic in
 /-- 자기 것(아직 아무와도 나누지 않은 바이트)에 하는 원자 명령: 보통 읽기·쓰기처럼 센다.
@@ -364,9 +391,9 @@ elab "tw_own_step" : tactic => withMainContext do
   let so ← Term.exprToSyntax so
   let k := Syntax.mkNumLit (toString k)
   let fin ← `(tactic| (
-    case hfo => tw_focus
+    case hfo => apply focus_plug (Fits.wf (by assumption)); tw_focus
     all_goals (try dsimp only [uval])
-    any_goals (tw_is_side; first | (refine wfl_frame (by assumption) ?_; wpe_side) | tw_side)
+    any_goals (tw_is_side; first | (refine wfl_frame (by assumption) (by assumption) ?_; wpe_side) | tw_side)
     any_goals (tw_flat)
     any_goals (first | (refine tw_reframe (by assumption) ?_) | (intro _he; refine tw_reframe (by assumption) ?_) | skip)))
   if n == ``instr.«ATOMIC.CMPXCHG» then
@@ -374,16 +401,16 @@ elab "tw_own_step" : tactic => withMainContext do
   else if n == ``instr.«ATOMIC.STORE» then
     evalTactic (← `(tactic| apply tw_own_store (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!)) (store_of_wf (by assumption))))
   else if n == ``instr.«MEMORY.ATOMIC.NOTIFY» then
-    evalTactic (← `(tactic| apply tw_wake (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (kk := $(nums[1]!))))
+    evalTactic (← `(tactic| apply tw_wake (pay := none) (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (kk := $(nums[1]!))))
   else throwError "tw_own_step: 규칙이 없는 명령 {n}"
   evalTactic fin
 
 
 theorem land_end' {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
-    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {r : TR S.A U} {f0 : frame} {n : Nat} {b : List instr} {S0 : store} {z : state}
-    (S1 : store) (vs : List val) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
-    (hQ : store.wf S1 → Φ r (.«%;%» S1 f0) (vs.map val.to_instr)) : Land S I K busy kp Φ none r f0 n S0 z b :=
-  land_end hf0 h fun S' ws ⟨h1, h2⟩ h3 => by subst h1; subst h2; exact hQ h3
+    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 : frame} {E : List Lay} {dp n : Nat} {b : List instr} {S0 : store} {z : state}
+    (S1 : store) (vs : List val) (hE : Fits E dp S.depth) (h1 : 1 ≤ dp) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
+    (hQ : store.wf S1 → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E (vs.map val.to_instr))) : Land S I K busy kp Φ c r f0 E n S0 z b :=
+  land_end hE h1 hf0 h fun S' ws ⟨h1, h2⟩ h3 _ => by subst h1; subst h2; exact hQ h3
 
 open Lean Meta Elab Tactic in
 /-- 앞 구간에서 연 구현 인스턴스를 지운다. 남겨 두면 다음 구간의 것과 섞인다. -/
@@ -427,15 +454,15 @@ elab "tw_end" : tactic => withMainContext do
   let vl ← Term.exprToSyntax (← mkListLit (mkConst ``val) (vs.extract (vs.size - n) vs.size).toList)
   let S1 ← Term.exprToSyntax S1
   evalTactic (← `(tactic| (
-    refine land_end' $S1 $vl (by assumption) ?_ ?_
+    refine land_end' $S1 $vl (by assumption) (by decide) (by assumption) ?_ ?_
     · wpe_fnend
       all_goals first | wpe_side | exact ⟨rfl, rfl⟩
     intro _hw
-    first | (refine ⟨.«%;%» _hw (by assumption), rfl, _, rfl, .inl ?_⟩; rfl) | skip)))
+    first | (refine tw_done ⟨.«%;%» _hw (by assumption), rfl, rfl, _, rfl, .inl ?_⟩; rfl) | skip)))
 
 /-- 다음 원자 명령이나 함수 끝까지 -/
 macro "tw_go" : tactic => `(tactic| (
-  refine tw_run (by assumption) (frame_of_wf (by assumption)) (by tw_side) ?_
+  refine tw_run (by assumption) (by assumption) (frame_of_wf (by assumption)) (by simp [sdepth]) ?_
   tw_open
   wpe))
 

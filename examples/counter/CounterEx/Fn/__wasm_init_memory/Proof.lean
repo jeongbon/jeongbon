@@ -11,10 +11,10 @@ theorem thread {I : Impl} {K busy} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 = 
     (hsh : Shr S 0) (hlen : (smbytes S m x0).length = 131072) (h0 : sld32 S m x0 65544 = 0)
     {Φ : TR counter.A Unit → state → List instr → Prop} {kn st}
     (hΦ : ∀ S', store.wf S' → S'.FUNCS = S.FUNCS → Shr S' 0 → (smbytes S' m x0).length = 131072 →
-      sld32 S' m x0 65536 = 0 → sld32 S' m x0 65540 = 0 → Φ ⟨πall S, kn, some counter.init, RA.unit, st, []⟩ (.«%;%» S' f0) []) :
-    TW counter I K busy False Φ none ⟨πall S, kn, some counter.init, RA.unit, st, []⟩ (.«%;%» S f0)
-      [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]] := by
-  have hdep : 1000 ≤ counter.depth := Nat.le_refl _
+      sld32 S' m x0 65536 = 0 → sld32 S' m x0 65540 = 0 → Φ ⟨πall S, kn, some counter.init, RA.unit, st, [], []⟩ (.«%;%» S' f0) []) :
+    TW counter I K busy False Φ none ⟨πall S, kn, some counter.init, RA.unit, st, [], []⟩ (.«%;%» S f0)
+      (plug [] [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
+  have hE : Fits [] 1000 counter.depth := .nil (Nat.le_refl _)
   unfold body; simp only [hm0]
   tw_go
   tw_land
@@ -31,6 +31,7 @@ theorem thread {I : Impl} {K busy} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 = 
   intro j hj
   tw_go
   tw_end
+  refine tw_done ?_
   rw [show filB 0 8 = leb 8 0 from rfl]
   refine hΦ _ (store_of_wf (by assumption)) ?_ (by simpa using hsh) (by simpa only [len_smemSet'] using hlen) ?_ ?_
   · simp only [smemSet_FUNCS]
