@@ -356,7 +356,17 @@ macro "wpe_bound0" : tactic => `(tactic| first
   | (wpe_has_b01; simp only [b01]; split <;> omega)
   | fail "wpe_bound")
 
-macro "wpe_bound" : tactic => `(tactic| first
+theorem max_lt'' {a b c : Nat} (h : a < c) (h' : b < c) : max a b < c := Nat.max_lt.mpr ⟨h, h'⟩
+
+/-- 목표가 `max a b < c`일 때만 통과 -/
+elab "wpe_is_max" : tactic => withMainContext do
+  let t ← instantiateMVars (← getMainTarget)
+  unless t.isAppOfArity ``LT.lt 4 && (t.getArg! 2).isAppOf ``Max.max do throwError "wpe: max 아님"
+
+syntax "wpe_bound" : tactic
+macro_rules
+  | `(tactic| wpe_bound) => `(tactic| first
+  | (wpe_is_max; with_reducible apply max_lt''; (focus wpe_bound); wpe_bound)
   | wpe_bound0
   | (with_reducible apply mul_lt64 <;> wpe_bound0))
 
@@ -1174,6 +1184,38 @@ macro "wpe_cvtop_s" : tactic => `(tactic| (
   case hr => (simp only [wpe_set]; exact Eq.refl _)
   case hok => wpe_oklt))
 
+/-- 2^32를 한 번 넘는 덧셈 (음수에서 시작하는 카운터가 만드는 주소) -/
+theorem i32_add_wrap [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»] [«$R_idot.Impl»] [«$R_idot_add.Impl»] [«$R_iq15mulr.Impl»]
+    [«$R_trunc_u.Impl»] [«$R_trunc_s.Impl»] [«$R_swizzle.Impl»] [«$R_laneselect.Impl»] [«$relaxed_trunc_R».Impl] [«$hostcall.Impl»] {a b c : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32) (h : a + b = c + 4294967296) (h1 : c < 4294967296) :
+    «$binop_» .I32 binop_.inst0.ADD (uN.«%» a) (uN.«%» b) = some [uN.«%» c] := by
+  rw [i32_add ha hb, show (a + b) % 2 ^ 32 = c by omega]
+
+/-- 덧셈의 항들과 리터럴의 합 -/
+partial def addParts (e : Expr) : MetaM (Array Expr × Nat) := do
+  if let some n ← (evalNat e).run then return (#[], n)
+  match e.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, a, b]) => do
+    let (x, m) ← addParts a
+    let (y, n) ← addParts b
+    return (x ++ y, m + n)
+  | _ => return (#[e], 0)
+
+/-- 리터럴의 합이 2^32 이상인 덧셈: 넘친 만큼을 바로 뺀다. 나머지로 남겨 두면 `omega`가 풀지 못한다. -/
+elab "wpe_wrap" : tactic => withMainContext do
+  let some (_, l, _) := (← instantiateMVars (← getMainTarget)).eq? | throwError "wpe_wrap"
+  let as := l.getAppArgs
+  unless as.size ≥ 2 && as[as.size - 1]!.isAppOf ``uN.«%» && as[as.size - 2]!.isAppOf ``uN.«%» do throwError "wpe_wrap"
+  let (x, m) ← addParts as[as.size - 2]!.appArg!
+  let (y, n) ← addParts as[as.size - 1]!.appArg!
+  unless 4294967296 ≤ m + n && m + n < 8589934592 do throwError "wpe_wrap"
+  let mut c := none
+  for t in x ++ y do
+    c := some (← match c with | none => pure t | some c' => mkAppM ``HAdd.hAdd #[c', t])
+  let k := mkNatLit (m + n - 4294967296)
+  let r ← match c with | none => pure k | some c' => if m + n == 4294967296 then pure c' else mkAppM ``HAdd.hAdd #[c', k]
+  let cs ← Term.exprToSyntax r
+  evalTactic (← `(tactic| (with_reducible refine i32_add_wrap (c := $cs) ?_ ?_ ?_ ?_) <;> omega))
+
 macro "wpe_binop_1" : tactic => `(tactic| (
   refine wp_binop_e (c1 := ?c1) (c2 := ?c2) (rs := ?rs) ?hops ?_ ?_ ?_ ?_ ?hr ?_ ?_ ?_
   case hops => wpe_ops
@@ -1183,6 +1225,7 @@ macro "wpe_binop_1" : tactic => `(tactic| (
     | ((with_reducible refine i32_sub_le ?_ ?_) <;> wpe_bound)
     | (with_reducible refine i32_add_lit (c := ?c) ?hc ?h; (case hc => wpe_lit); (case h => omega))
     | ((with_reducible refine i32_add_lt ?_); omega)
+    | wpe_wrap
     | wpe_sem))
 
 macro "wpe_testop" : tactic => `(tactic| (
@@ -1863,6 +1906,9 @@ structure AutoLoop where
   k : Nat
   /-- 처음 값 목표 -/
   h0 : MVarId
+  /-- 메모리 루프(`Lib/ArrInfer.lean`): 불변식이 `보이는 부분 ∧ ?inv`이고, 미지수의 첫 성분이 저장소인가 -/
+  mem : Bool := false
+  hasX : Bool := false
 deriving Inhabited
 
 initialize autoLoops : DeclMap (Array AutoLoop) ← IO.mkRef {}
@@ -1925,8 +1971,13 @@ def postHyp0 (nm : Name) : TacticM Unit := withMainContext do
 불변식이 정해진 뒤 `cleanExpr`가 벗긴다. -/
 @[irreducible] def Hid (P : Prop) : Prop := P
 
+/-- 상태에서 정해지지 않은 `Nat` 성분을 `v`로 채운다 -/
+def fillGhost (x v : Expr) : MetaM Unit := do
+  for m in ← getMVars x do
+    if (← whnfR (← inferType (mkMVar m))).isConstOf ``Nat then m.assign v
+
 /-- 절단점 `c : Cut α`로 루프 머리를 자른다. 맞지 않으면 false. -/
-def applyCut (c α : Expr) (auto : Option (MVarId × MVarId × Nat × Nat)) : TacticM Bool := do
+def applyCut (c α : Expr) (auto : Option (MVarId × MVarId × Nat × Nat)) (mem : Option Bool := none) : TacticM Bool := do
   let saved ← saveState
   let ok ← try
       let x0 ← mkTupleMVar α
@@ -1937,6 +1988,8 @@ def applyCut (c α : Expr) (auto : Option (MVarId × MVarId × Nat × Nat)) : Ta
           let z ← normZ (t.getArg! (t.getAppNumArgs - 2))
           let z' ← normZ (← mkAppM ``Cut.Z #[c, x0])
           unless ← withReducible (isDefEq z' z) do throwError "모양"
+      -- 메모리 루프의 유령 성분(돈 횟수)은 상태에 없다: 0에서 시작한다
+      if mem.isSome then fillGhost x0 (mkNatLit 0)
       let c ← instantiateMVars c
       if auto.isNone && c.hasExprMVar then throwError "wpe: 힌트의 바깥 변수를 정하지 못함"
       let cs ← Term.exprToSyntax c
@@ -1962,7 +2015,22 @@ def applyCut (c α : Expr) (auto : Option (MVarId × MVarId × Nat × Nat)) : Ta
       evalTactic (← `(tactic| (try simp only [wpe_unfold] at $(mkIdent `_cinv):ident)))
       postHyp0 `_cinv
       evalTactic (← `(tactic| all_goals (try wpe_facts)))
-    if auto.isSome then
+    if mem.isSome then
+      -- `보이는 부분 ∧ ?inv`: 보이는 부분은 바로 쓰고, 미지수는 가린다
+      let g ← getMainGoal
+      replaceMainGoal [← g.withContext do
+        let d ← getLocalDeclFromUserName `_cinv
+        let some (a, b) := (← instantiateMVars d.type).and? | throwError "wpe: 보이는 부분 없음"
+        let h := mkFVar d.fvarId
+        let g ← g.assert `_cunk (mkApp (mkConst ``Hid) b) (mkApp3 (mkConst ``And.right) a b h)
+        let (_, g) ← g.intro `_cunk
+        let g ← g.assert `_cvis a (mkApp3 (mkConst ``And.left) a b h)
+        let (_, g) ← g.intro `_cvis
+        g.clear d.fvarId]
+      evalTactic (← `(tactic| (try simp only [wpe_unfold] at $(mkIdent `_cvis):ident)))
+      postHyp0 `_cvis
+      evalTactic (← `(tactic| all_goals (try wpe_facts)))
+    else if auto.isSome then
       let g ← getMainGoal
       replaceMainGoal [← g.withContext do
         let d ← getLocalDeclFromUserName `_cinv
@@ -1979,7 +2047,7 @@ def applyCut (c α : Expr) (auto : Option (MVarId × MVarId × Nat × Nat)) : Ta
     rest := rest'
     if let some (iv, mu, n, k) := auto then
       let some h0 := rest.head? | throwError "wpe: h0 없음"
-      autoLoops.modify' #[] (·.push { inv := iv, mu := mu, n := n, k := k, h0 := h0 })
+      autoLoops.modify' #[] (·.push { inv := iv, mu := mu, n := n, k := k, h0 := h0, mem := mem.isSome, hasX := mem == some true })
     setGoals (body ++ rest)
     return true
   catch e =>
@@ -2046,6 +2114,11 @@ def autoCut (k : Nat) : TacticM Bool := withMainContext do
   let c ← mkAppM ``Cut.mk #[zf, iv, mu]
   applyCut c α (some (iv.mvarId!, mu.mvarId!, n, k))
 
+/-- 메모리를 읽고 쓰는 루프의 자동 절단점 (`Lib/ArrInfer.lean`이 정한다) -/
+syntax "wpe_memcut" : tactic
+macro_rules
+  | `(tactic| wpe_memcut) => `(tactic| fail "wpe_memcut")
+
 register_option wpe.infer : Bool := { defValue := true, descr := "힌트 없는 루프의 불변식을 추론" }
 
 elab "wpe_loop" : tactic => do
@@ -2072,6 +2145,14 @@ elab "wpe_loop" : tactic => do
         let c ← forallTelescope (← instantiateForall ty #[y]) fun _ b => pure b
         let z' ← normZ (← Core.betaReduce (c.getArg! (c.getAppNumArgs - 2)))
         unless ← withReducible (isDefEq z' z) do throwError "모양"
+      -- 유령 성분은 하나 늘린다. 지금 값은 감소 조건 `μ y < T - q`의 `q`
+      if (← instantiateMVars y).hasExprMVar then
+        let q? ← forallTelescope (← instantiateForall ty #[y]) fun xs _ => do
+          for x in xs do
+            let t ← whnfR (← instantiateMVars (← inferType x))
+            if t.isAppOfArity ``LT.lt 4 && t.appArg!.isAppOfArity ``HSub.hSub 6 then return some t.appArg!.appArg!
+          return none
+        if let some q := q? then fillGhost y (← mkAppM ``HAdd.hAdd #[q, mkNatLit 1])
       let gs ← g.apply (mkApp (mkFVar d.fvarId) (← instantiateMVars y))
       setGoals gs
       evalTactic (← `(tactic| all_goals (try dsimp only [Cut.inv, Cut.μ, Cut.Z])))
@@ -2094,6 +2175,11 @@ elab "wpe_loop" : tactic => do
     if ← applyCut c α none then return
   -- 자동 절단점
   if (← getBoolOption `wpe.infer true) then
+    let saved ← saveState
+    try
+      evalTactic (← `(tactic| wpe_memcut))
+      return
+    catch _ => restoreState saved
     if ← autoCut (k?.getD 0) then return
   evalTactic (← `(tactic| wpe_hint_request))
 

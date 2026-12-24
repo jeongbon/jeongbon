@@ -514,7 +514,7 @@ elab_rules : tactic
     autoLoops.set' #[]
     -- 되돌려진 시도의 기록은 버린다
     let mctx ← getMCtx
-    let als := als.filter fun al => (mctx.findDecl? al.inv).isSome && (mctx.findDecl? al.h0).isSome
+    let als := als.filter fun al => !al.mem && (mctx.findDecl? al.inv).isSome && (mctx.findDecl? al.h0).isSome
     if tr then vlog s!"solve: 기록 {als.size}"
     let goals ← getGoals
     -- 분류

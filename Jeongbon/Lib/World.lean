@@ -259,6 +259,7 @@ macro "wpe_rng" : tactic => `(tactic| first
 macro "wpe_mrng" : tactic => `(tactic| first
   | omega
   | ((simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop]); done)
+  | ((simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop]); omega)
   | ((try simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop] at *); omega))
 
 /-- 겉모양만 다른 셈이 든 등식: 바깥부터 조금씩 벗겨 omega로 -/

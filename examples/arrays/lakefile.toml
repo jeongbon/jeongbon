@@ -1,0 +1,9 @@
+name = "arrays"
+defaultTargets = ["ArraysEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "ArraysEx"

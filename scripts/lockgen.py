@@ -35,7 +35,9 @@ def main():
     data = open(src, "rb").read()
     lines = []
     for c in chunks(data):
-        lines.append(f"  ⟨{int.from_bytes(c, 'little')}, {len(c)}⟩")
+        # 긴 청크는 16진수로: 십진수는 파이썬의 자릿수 한도에 걸리고 읽기도 느리다
+        n = int.from_bytes(c, "little")
+        lines.append(f"  ⟨{hex(n) if len(c) > 1500 else n}, {len(c)}⟩")
     body = ",\n".join(lines)
     text = (
         "-- 자동 생성: scripts/lockgen.py. 고치지 않는다.\n"

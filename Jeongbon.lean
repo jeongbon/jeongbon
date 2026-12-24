@@ -126,6 +126,8 @@ import Jeongbon.Lib.RawVec
 import Jeongbon.Lib.Slice
 import Jeongbon.Lib.Sort
 import Jeongbon.Lib.Vec
+import Jeongbon.Lib.Arr
+import Jeongbon.Lib.ArrInfer
 import Jeongbon.Lib.World
 import Jeongbon.Logic.Depth
 import Jeongbon.Rules.Attr
