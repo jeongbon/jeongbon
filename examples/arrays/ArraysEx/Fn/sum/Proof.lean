@@ -3,7 +3,6 @@ import ArraysEx.Fn.sum.Deps
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
 
-set_option arr.trace true in
 jb_fn ArraysEx.Fn.sum
   requires args = [] ∧ MemS fs m S 1114112
   ensures vs = [i32c ((wds S m 1048860 1000).sum % 2 ^ 32)] ∧ MemS fs m S' 1114112 ∧

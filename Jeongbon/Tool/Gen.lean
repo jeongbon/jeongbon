@@ -364,6 +364,38 @@ partial def reaches (calls : Array (List Nat)) (nImp a b : Nat) : Bool := Id.run
       todo := y :: todo
   return false
 
+/-- 끝나지 않는 함수: 몸통이 제자리 루프뿐이거나, 돌아오는 길 없이 그런 함수를 부르고 끝난다 (`panic = loop {}`) -/
+partial def divs (fs : List func) (texts : Array String) (nImp : Nat) : Array Bool := Id.run do
+  let mut d : Array Bool := fs.toArray.map fun _ => false
+  let mut go := true
+  while go do
+    go := false
+    for (f, i) in fs.zipIdx do
+      if d[i]! then continue
+      let .FUNC _ _ body := f
+      let last := (body.reverse.dropWhile fun | .UNREACHABLE => true | _ => false).head?
+      let r := match last with
+        | some (.LOOP _ [.BR (.«%» 0)]) => true
+        | some (.CALL (.«%» k)) => k ≥ nImp && d.getD (k - nImp) false
+        | _ => false
+      if r && !((texts[i]!.splitOn "instr.RETURN").length > 1) then d := d.set! i true; go := true
+  return d
+
+/-- 불리면 안 되는 함수: 끝나지 않는 함수와, 그것을 거쳐야만 닿는 함수 (패닉 문구를 만드는 함수들).
+닿는 코드가 표나 참조로 함수를 부르면 무엇이 불릴지 여기서는 알 수 없으므로 끝나지 않는 함수만 고른다. -/
+def deads (fs : List func) (texts : Array String) (nImp : Nat) (roots : List Nat) (calls : Array (List Nat)) : Array Bool := Id.run do
+  let d := divs fs texts nImp
+  if !d.any id then return d
+  let mut seen : Array Bool := fs.toArray.map fun _ => false
+  let mut todo := roots
+  while !todo.isEmpty do
+    let k := todo.head!; todo := todo.tail!
+    if k < nImp || seen.getD (k - nImp) true || d[k - nImp]! then continue
+    seen := seen.set! (k - nImp) true
+    if ["CALL_INDIRECT", "CALL_REF", "REF.FUNC"].any fun w => (texts[k - nImp]!.splitOn w).length > 1 then return d
+    todo := calls[k - nImp]! ++ todo
+  return seen.map (!·)
+
 def valPat (t : valtype) (x : String) : String × String × String :=
   match t with
   | .I32 => (s!"i32c {x}", s!"({x} : Nat)", s!"{x} < 2 ^ 32")
@@ -491,6 +523,9 @@ def scaffold (nsN : Name) (outDir : System.FilePath) (nImp : Nat) (names : Array
   unless libs.isEmpty do
     for i in [0:fs.length] do
       keys := keys.push (bodyKey (← IO.FS.readFile (outDir / "Fn" / names[nImp + i]! / "Body.lean"))).1
+  let texts ← fs.toArray.zipIdx.mapM fun (_, i) => do return ← IO.FS.readFile (outDir / "Fn" / names[nImp + i]! / "Body.lean")
+  let start := match M with | .MODULE _ _ _ _ _ _ _ _ _ (some (.START (.«%» k))) _ => [k] | _ => []
+  let dead := deads fs texts nImp (start ++ (exportList M).map (·.2)) calls
   let layP := outDir / "Layout.lean"
   let lay0 ← if layout?.isSome && (← layP.pathExists) then layoutKey <$> IO.FS.readFile layP else pure ""
   -- 자리가 다른 모듈로 옮길 수 있는 증명: 함수와 바로 부르는 함수들의 글에 정적 주소가 없다
@@ -550,6 +585,11 @@ def scaffold (nsN : Name) (outDir : System.FilePath) (nImp : Nat) (names : Array
       let (w, w', L) := if layout?.isSome then
           (" ∧ World H fs m S L G", " ∧ World H fs m S' L G", " (L : List (Nat × Nat))")
         else (" ∧ S.FUNCS = fs", " ∧ S'.FUNCS = fs", "")
+      if dead[i]! then
+        IO.FS.writeFile pf (s!"import {x}.Deps\n\n/-! # `{nm}`: 불리지 않는다 (끝나지 않는 패닉이거나 그 안에서만 쓰인다) -/\n\nnamespace {nsN}\n" ++
+          s!"open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib\n\n" ++
+          s!"jb_fn {x}{bs}\n  requires False\n  ensures True\n\nend {nsN}\n")
+        continue
       IO.FS.writeFile pf (s!"import {x}.Deps\n\n/-! # `{nm}`: 계약을 채운다 -/\n\nnamespace {nsN}\n" ++
         s!"open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib\n\n" ++
         s!"jb_fn {x}{bs}{L} may_trap\n  requires args = [{args}]{w}{rng}\n" ++
@@ -630,7 +670,7 @@ elab "#jb_gen " path:str ns:ident out:str : command => do
     let p := outDir / "Fn" / nm / "Body.lean"
     if ← writeIfChanged p txt then written := written + 1
     let lst (sp : String) := toString ((norm.getD sp #[]).toList)
-    index := index.push s!"/-- `{raw}` (함수 {fi}) -/\ndef {nm} : Ix := Ix.ofLists {lst "f"} {lst "g"} {lst "t"} {lst "tab"} {lst "mem"} {lst "elem"} {lst "data"} {lst "tag"}"
+    index := index.push s!"/-- `{raw}` (함수 {fi}) -/\ndef «{nm}» : Ix := Ix.ofLists {lst "f"} {lst "g"} {lst "t"} {lst "tab"} {lst "mem"} {lst "elem"} {lst "data"} {lst "tag"}"
   let idx :=
     s!"-- 자동 생성: Jeongbon.Tool.Gen(#jb_gen). 고치지 않는다.\nimport Jeongbon.Tool.Ix\n\n" ++
     s!"/-! 함수마다 실제 번호 (조립 모듈만 import한다) -/\n\nnamespace {nsN}.Fn.Index\nopen Jeongbon.Tool\n\n" ++

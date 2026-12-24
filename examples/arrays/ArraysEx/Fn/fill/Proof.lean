@@ -3,7 +3,6 @@ import ArraysEx.Fn.fill.Deps
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
 
-set_option arr.trace true in
 jb_fn ArraysEx.Fn.fill (v : Nat)
   requires args = [i32c v] ∧ MemS fs m S 1114112 ∧ v < 2 ^ 32
   ensures vs = [] ∧ MemS fs m S' 1114112 ∧

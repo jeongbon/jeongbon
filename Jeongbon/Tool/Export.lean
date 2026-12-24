@@ -30,6 +30,9 @@ partial def splitHyps (g : MVarId) : MetaM MVarId := do
   | some g => splitHyps g
   | none => return g
 
+/-- 변수의 등식을 모두 없앤다. `subst_vars`와 달리 양쪽을 셈하지 않는다 (긴 배열의 읽기를 펴지 않는다). -/
+elab "jb_substs" : tactic => do replaceMainGoal [← splitHyps (← getMainGoal)]
+
 /-- 정의를 펴서 ∧나 등식이 나올 때까지 머리만 줄인다 -/
 def headForm (t : Expr) : MetaM Expr := do
   let mut t ← instantiateMVars t
@@ -281,7 +284,7 @@ elab_rules : tactic
     replaceMainGoal [g]
     evalTactic (← `(tactic| (
       jb_guards
-      all_goals (try subst_vars)
+      all_goals (try jb_substs)
       all_goals focus
       jb_frame
       refine ⟨?_, ?_⟩

@@ -134,7 +134,7 @@ elab "jb_frame" : tactic => do
         vecs := vecs.push (d.userName, t.getArg! 3); worlds := worlds.push (d.userName, true, t.getArg! 3)
       else if f.isConstOf ``World then worlds := worlds.push (d.userName, false, t.getArg! 3)
       else if let some (_, a, _) := t.eq? then
-        if a.isAppOf ``txt || a.isAppOf ``sld || a.isAppOf ``sld32 then reads := reads.push (d.userName, a.getAppFn.constName!)
+        if a.isAppOf ``txt || a.isAppOf ``wds || a.isAppOf ``sld || a.isAppOf ``sld32 then reads := reads.push (d.userName, a.getAppFn.constName!)
     return (effs, vecs, worlds, reads)
   for d in ← withMainContext getLCtx do
     if d.isImplementationDetail then continue
@@ -162,6 +162,7 @@ elab "jb_frame" : tactic => do
       let side ← `(tactic| (intro _i _hi; (try dsimp only); repeat' (with_reducible apply And.intro)
                             all_goals first | with_reducible exact True.intro | omega | exact Kept.low (by omega) (by omega) (by omega)))
       let t ← if c == ``txt then `(tactic| have := (Eff.txt $e (by omega) (by $side:tactic)).trans $r)
+        else if c == ``wds then `(tactic| have := (Eff.wds $e (by omega) (by $side:tactic)).trans $r)
         else if c == ``sld32 then `(tactic| have := (Eff.ld $e _ (by omega) (by $side:tactic)).trans $r)
         else `(tactic| have := (Eff.ldk $e _ _ (by omega) (by $side:tactic)).trans $r)
       try? s!"read {r}" (evalTactic t)

@@ -1,12 +1,12 @@
 import ArraysEx.Fn.core_fmt_Formatter_pad_integral.Deps
 
-/-! # `core_fmt_Formatter_pad_integral`: 계약을 채운다 -/
+/-! # `core_fmt_Formatter_pad_integral`: 불리지 않는다 (끝나지 않는 패닉이거나 그 안에서만 쓰인다) -/
 
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
 
-jb_fn ArraysEx.Fn.core_fmt_Formatter_pad_integral (a0 : Nat) (a1 : Nat) (a2 : Nat) (a3 : Nat) (a4 : Nat) (a5 : Nat) may_trap
-  requires args = [i32c a0, i32c a1, i32c a2, i32c a3, i32c a4, i32c a5] ∧ S.FUNCS = fs ∧ a0 < 2 ^ 32 ∧ a1 < 2 ^ 32 ∧ a2 < 2 ^ 32 ∧ a3 < 2 ^ 32 ∧ a4 < 2 ^ 32 ∧ a5 < 2 ^ 32
-  ensures vs.length = 1 ∧ S'.FUNCS = fs
+jb_fn ArraysEx.Fn.core_fmt_Formatter_pad_integral (a0 : Nat) (a1 : Nat) (a2 : Nat) (a3 : Nat) (a4 : Nat) (a5 : Nat)
+  requires False
+  ensures True
 
 end ArraysEx

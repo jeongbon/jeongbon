@@ -3,7 +3,6 @@ import ArraysEx.Fn.prefix.Deps
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
 
-set_option arr.trace true in
 jb_fn ArraysEx.Fn.prefix
   requires args = [] ∧ MemS fs m S 1114112
   ensures vs = [] ∧ MemS fs m S' 1114112 ∧
