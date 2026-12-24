@@ -7,6 +7,6 @@ import Jeongbon.Tool.Fn
 namespace UpperEx
 open Jeongbon.Wasm Jeongbon.Rules Jeongbon.Lib Jeongbon.Elab
 
-def Mem (m : moduleinst) (S : store) : Prop := sgval S m x0 = some (i32c 1048576) ∧ mlen S m = 1114112
+@[wpe_unfold] def Mem (m : moduleinst) (S : store) : Prop := MemOk S m x0 ∧ sgval S m x0 = some (i32c 1048576) ∧ mlen S m = 1114112
 
 end UpperEx

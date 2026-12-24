@@ -559,14 +559,19 @@ elab "wpe_prop" : tactic => withMainContext do
 theorem addZ (a : Nat) : a + 0 = a := by omega
 theorem zeroAdd (a : Nat) : 0 + a = a := by omega
 
-/-- 주소의 상수 모으기: `(a + 4) + 4` → `a + 8` -/
-dsimproc_decl wpeAddLit ((_ + _ : Nat) + _) := fun e => do
+theorem addLit (a j k n : Nat) (h : Nat.beq (j + k) n = true) : a + j + k = a + n := by rw [Nat.add_assoc, Nat.eq_of_beq_eq_true h]
+
+/-- 주소의 상수 모으기: `(a + 4) + 4` → `a + 8`. 증명 항을 남긴다: 정의상 비교에 맡기면 커널이 큰 상수를 하나씩 센다. -/
+simproc_decl wpeAddLit ((_ + _ : Nat) + _) := fun e => do
   unless e.isAppOfArity ``HAdd.hAdd 6 do return .continue
   let some k := e.appArg!.nat? | return .continue
   let l := e.appFn!.appArg!
   unless l.isAppOfArity ``HAdd.hAdd 6 do return .continue
   let some j := l.appArg!.nat? | return .continue
-  return .visit (← mkAppM ``HAdd.hAdd #[l.appFn!.appArg!, mkNatLit (j + k)])
+  let a := l.appFn!.appArg!
+  let r ← mkAppM ``HAdd.hAdd #[a, mkNatLit (j + k)]
+  let pf := mkApp5 (mkConst ``addLit) a l.appArg! e.appArg! (mkNatLit (j + k)) (mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true))
+  return .visit { expr := r, proof? := some (← mkExpectedTypeHint pf (← mkEq e r)) }
 
 /-! 정의를 펼 때마다 주소도 `바닥 + 상수` 꼴로 맞춘다 -/
 attribute [wpe_unfold_proc] wpeAddLit

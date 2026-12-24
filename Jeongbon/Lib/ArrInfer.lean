@@ -403,8 +403,9 @@ partial def subterms (p : Expr → Bool) (e : Expr) (acc : Array Expr) : Array E
   | .letE _ t v b _ => subterms p b (subterms p v (subterms p t acc))
   | _ => acc
 
-def isWds (e : Expr) : Bool := e.isAppOfArity ``wds 4
-def isLd (e : Expr) : Bool := e.isAppOfArity ``sld32 4
+def isWds (e : Expr) : Bool := e.isAppOfArity ``wds 4 || e.isAppOfArity ``txt 4
+/-- 배열 한 칸의 바이트 수 -/
+def cellOf (e : Expr) : Nat := if e.isAppOf ``txt then 1 else 4
 
 deriving instance Inhabited for Lin
 
@@ -413,19 +414,21 @@ structure Grp where
   L : Lin
   lo : Int
   hi : Int
+  /-- 한 칸의 바이트 수 -/
+  sz : Nat := 4
 deriving Inhabited
 
 /-- 같은 배열의 칸인가: 한 바퀴의 걸음 안에 들거나 이어져 있다 -/
-def addGrp (gs : Array Grp) (l : Lin) (n : Nat) (stride : Lin → Int := fun _ => 0) : Array Grp := Id.run do
+def addGrp (gs : Array Grp) (l : Lin) (n : Nat) (stride : Lin → Int := fun _ => 0) (sz : Nat := 4) : Array Grp := Id.run do
   let base := { l with c := 0 }
   for i in [0:gs.size] do
     let d := gs[i]!.L.add (base.scale (-1))
     let w := (stride base).natAbs
     let lo := min gs[i]!.lo l.c
     let hi := max gs[i]!.hi (l.c + n)
-    if d.terms.isEmpty && (hi - lo ≤ w || (l.c ≤ gs[i]!.hi && gs[i]!.lo ≤ l.c + n)) then
+    if gs[i]!.sz == sz && d.terms.isEmpty && (hi - lo ≤ w || (l.c ≤ gs[i]!.hi && gs[i]!.lo ≤ l.c + n)) then
       return gs.set! i { gs[i]! with lo := min gs[i]!.lo l.c, hi := max gs[i]!.hi (l.c + n) }
-  return gs.push { L := base, lo := l.c, hi := l.c + n }
+  return gs.push { L := base, lo := l.c, hi := l.c + n, sz }
 
 structure MemLoop where
   al : AutoLoop
@@ -455,7 +458,7 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
   -- 쓰기와 읽기의 무리
   let mut ws : Array Grp := #[]
   let stride (l : Lin) : Int := l.coeff q
-  let mut lds : Array (Expr × Lin) := #[]
+  let mut lds : Array (Expr × Lin × Nat) := #[]
   let mut known := true
   for (g, args) in ml.cons do
     if X?.isSome then
@@ -475,10 +478,10 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
         for a in subterms isLd t #[] do
           if a.hasLooseBVars then continue
           let l ← linOf a.appArg!
-          if l.coeff q != 0 && !(acc.any (·.1 == a.appArg!)) then acc := acc.push (a.appArg!, l)
+          if l.coeff q != 0 && !(acc.any fun (e, _, k) => e == a.appArg! && k == ldSize a) then acc := acc.push (a.appArg!, l, ldSize a)
       return acc
   let mut rs : Array Grp := #[]
-  for (_, l) in lds do rs := addGrp rs l 4 stride
+  for (_, l, k) in lds do rs := addGrp rs l k stride k
   -- 쓴 자리 밖은 처음 그대로
   let dir (g : Grp) : Int := ((g.L.terms.find? fun (e, _) => isPar e).map (·.2)).getD 0
   if let (some X, some S0) := (X?, S0?) then
@@ -499,25 +502,27 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
           let as := sm.getAppArgs
           cs := cs.push (← mkAppM ``Eff #[as[as.size - 4]!, S0, X, P])
   -- 처리한 칸 수: 무리의 주소와 배열의 처음 `p`의 차이 / 4
-  let progress (g : Grp) (p : Expr) : MetaM (Option (Expr × Bool)) := do
+  let progress (g : Grp) (p : Expr) (u : Nat) : MetaM (Option (Expr × Bool)) := do
     let k : Int := dir g
     if k == 0 then return none
     let l := ({ g.L with c := if k > 0 then g.lo else g.lo - k } : Lin).add ((← linOf p).scale (-1))
     unless l.terms.all (isPar ·.1) || l.terms.any (isPar ·.1) do return none
     -- 배열의 처음과 견줄 수 있어야 한다: 매개변수 아닌 항은 모두 없어진다
     unless (← atInit l).terms.isEmpty || l.terms.all (isPar ·.1) do return none
-    match l.div? 4 with
+    match l.div? u with
     | some l => return some (← linExpr l, decide (0 < k))
     | none => return none
   -- 목록 `A`에서 읽은 만큼
   let readOf (A : Expr) : MetaM (Option (Expr × Bool)) := do
+    let u := cellOf A
     for g in rs do
-      if let some r ← progress g (A.getArg! 2) then
+      if g.sz != u then continue
+      if let some r ← progress g (A.getArg! 2) u then
         -- 배열 안에서 시작하는가 (앞뒤로 견주어 0 이상, 길이 안)
         let i ← atInit (({ g.L with c := g.lo } : Lin).add ((← linOf (A.getArg! 2)).scale (-1)))
         if i.isConst && 0 ≤ i.c then
           if let some n ← (evalNat (A.getArg! 3)).run then
-            unless i.c < 4 * n do continue
+            unless i.c < u * n do continue
           return some r
     return none
   let take (A e : Expr) : MetaM Expr := mkAppM ``List.take #[e, A]
@@ -542,26 +547,27 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
     let some X := X? | continue
     let m := a.getArg! 1
     let p := a.getArg! 2
+    let up := if a.isAppOf ``txt then ``UptoB else ``Upto
     for g in ws do
       let i ← atInit (({ g.L with c := g.lo } : Lin).add ((← linOf p).scale (-1)))
       unless i.isConst && 0 ≤ i.c do continue
-      if let some n ← (evalNat (a.getArg! 3)).run then unless i.c < 4 * n do continue
-      let some (e, up) ← progress g p | continue
-      if up then
+      if let some n ← (evalNat (a.getArg! 3)).run then unless i.c < cellOf a * n do continue
+      let some (e, inc) ← progress g p (cellOf a) | continue
+      if inc then
         let mut F1 := F
         while F1.isAppOfArity ``HAppend.hAppend 6 do F1 := F1.appFn!.appArg!
         let F' ← prog F1
         -- `앞 ++ 뒤`는 앞이 자라는 목록이면 자란 만큼만 말한다
-        unless F1 != F && F'.isSome do cs := push cs (← mkAppM ``Upto #[X, m, p, F, e])
+        unless F1 != F && F'.isSome do cs := push cs (← mkAppM up #[X, m, p, F, e])
         if let some F' := F' then
-          if consider F' then cs := push cs (← mkAppM ``Upto #[X, m, p, F', e])
+          if consider F' then cs := push cs (← mkAppM up #[X, m, p, F', e])
   -- 누적 변수
   let mut es : Array Expr := #[]
   for g in rs do
     let i ← atInit g.L
     if i.isConst || g.L.terms.any (·.1 == q) then
       let k := g.L.coeff q
-      if k % 4 == 0 && k != 0 then es := push es (← mkMul (natLit (k.natAbs / 4)) q)
+      if k % g.sz == 0 && k != 0 then es := push es (← mkMul (natLit (k.natAbs / g.sz)) q)
   let isNat (e : Expr) : MetaM Bool := do try return (← whnfR (← inferType e)).isConstOf ``Nat catch _ => return false
   let mut Ts : Array Expr := #[]
   for lf in leaves do
@@ -745,66 +751,80 @@ elab "arr_solve" : tactic => do
   let ppOf (ml : MemLoop) : TacticM (Array String) := do
     let some (g, _) := ml.cons[0]? | return #[]
     g.withContext do ml.cands.mapM fun p => do return (toString (← ppExpr p)).replace "\n" " "
+  let full := mls
+  let start ← saveState
+  let mut warm := false
   if ← path.pathExists then
+    warm := true
     let ls ← IO.FS.lines path
     for i in [0:mls.size] do
       let ss ← ppOf mls[i]!
       let keep := (mls[i]!.cands.zip ss).filter (fun (_, t) => ls.contains s!"{i}\t{t}") |>.map (·.1)
       unless keep.isEmpty do mls := mls.set! i { mls[i]! with cands := keep }
-  -- 후디니
-  let mut done := false
-  let mut round := 0
-  while !done && round < 12 do
-    round := round + 1
-    let saved ← saveState
-    for ml in mls do
-      if ml.params.isEmpty then continue
-      let li : LoopInfo := { al := ml.al, params := ml.params }
-      assignInv li ml.cands
-    let mut fails : Array (Nat × Nat) := #[]
-    for i in [0:mls.size] do
-      let ml := mls[i]!
-      for (g, _) in ml.h0.toArray ++ ml.cons do
-        let g ← openUnk g
-        if ml.cands.isEmpty then
-          g.assign (mkConst ``True.intro)
-          continue
-        -- 연언을 후보마다
-        let mut cur := g
-        let n := ml.cands.size
-        for j in [0:n] do
-          let this ← if j + 1 == n then pure cur else do
-            let t ← instantiateMVars (← cur.getType)
-            -- 왼쪽으로 겹친 연언: 마지막 것부터 떼어 낸다
-            let some (a, b) := t.and? | throwError "arr_solve: 연언"
-            let (ga, gb) ← cur.withContext do
-              let ga ← mkFreshExprSyntheticOpaqueMVar a
-              let gb ← mkFreshExprSyntheticOpaqueMVar b
-              cur.assign (mkApp4 (mkConst ``And.intro) a b ga gb)
-              return (ga.mvarId!, gb.mvarId!)
-            cur := ga
-            pure gb
-          let idx := n - 1 - j
-          if fails.contains (i, idx) then continue
-          unless ← tryLeaf this do
-            fails := fails.push (i, idx)
-            if tr then vlog s!"arr_solve: 버림 {← this.withContext do ppExpr (← this.getType)}"
-    if fails.isEmpty then done := true
-    else
-      saved.restore
+  let mut rest : List MVarId := []
+  let mut again := true
+  while again do
+    again := false
+    -- 후디니
+    let mut done := false
+    let mut round := 0
+    while !done && round < 12 do
+      round := round + 1
+      let saved ← saveState
+      for ml in mls do
+        if ml.params.isEmpty then continue
+        let li : LoopInfo := { al := ml.al, params := ml.params }
+        assignInv li ml.cands
+      let mut fails : Array (Nat × Nat) := #[]
       for i in [0:mls.size] do
         let ml := mls[i]!
-        let keep := (ml.cands.zipIdx.filter fun (_, j) => !fails.contains (i, j)).map (·.1)
-        mls := mls.set! i { ml with cands := keep }
-  if tr then
-    for ml in mls do vlog s!"arr_solve: 남은 후보 {← ppOf ml}"
-  let mut rest := []
-  for g in vcs do
-    if ← g.isAssigned then continue
-    let g ← openUnk g
-    setGoals [g]
-    evalTactic (← `(tactic| (wpe_cases; all_goals arr_fin)))
-    rest := rest ++ (← getGoals)
+        for (g, _) in ml.h0.toArray ++ ml.cons do
+          let g ← openUnk g
+          if ml.cands.isEmpty then
+            g.assign (mkConst ``True.intro)
+            continue
+          -- 연언을 후보마다
+          let mut cur := g
+          let n := ml.cands.size
+          for j in [0:n] do
+            let this ← if j + 1 == n then pure cur else do
+              let t ← instantiateMVars (← cur.getType)
+              -- 왼쪽으로 겹친 연언: 마지막 것부터 떼어 낸다
+              let some (a, b) := t.and? | throwError "arr_solve: 연언"
+              let (ga, gb) ← cur.withContext do
+                let ga ← mkFreshExprSyntheticOpaqueMVar a
+                let gb ← mkFreshExprSyntheticOpaqueMVar b
+                cur.assign (mkApp4 (mkConst ``And.intro) a b ga gb)
+                return (ga.mvarId!, gb.mvarId!)
+              cur := ga
+              pure gb
+            let idx := n - 1 - j
+            if fails.contains (i, idx) then continue
+            unless ← tryLeaf this do
+              fails := fails.push (i, idx)
+              if tr then vlog s!"arr_solve: 버림 {← this.withContext do ppExpr (← this.getType)}"
+      if fails.isEmpty then done := true
+      else
+        saved.restore
+        for i in [0:mls.size] do
+          let ml := mls[i]!
+          let keep := (ml.cands.zipIdx.filter fun (_, j) => !fails.contains (i, j)).map (·.1)
+          mls := mls.set! i { ml with cands := keep }
+    if tr then
+      for ml in mls do vlog s!"arr_solve: 남은 후보 {← ppOf ml}"
+    rest := []
+    for g in vcs do
+      if ← g.isAssigned then continue
+      let g ← openUnk g
+      setGoals [g]
+      evalTactic (← `(tactic| (wpe_cases; all_goals arr_fin)))
+      rest := rest ++ (← getGoals)
+    -- 캐시에서 고른 후보로 안 되면 처음부터 다시 한다
+    if warm && !rest.isEmpty then
+      if tr then vlog "arr_solve: 캐시 실패, 처음부터"
+      warm := false; again := true
+      start.restore
+      mls := full
   if rest.isEmpty then
     let mut out := ""
     for i in [0:mls.size] do

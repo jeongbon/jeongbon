@@ -137,6 +137,15 @@ where
     | .mdata _ b => go b a
     | _ => a
 
+/-- 메모리 한 칸의 읽기: 단어 `sld32 S m x a`와 바이트 `sld 1 S m x a`. 둘 다 마지막 인자가 주소이다. -/
+def isLd (e : Expr) : Bool := e.isAppOfArity ``sld32 4 || (e.isAppOfArity ``sld 5 && ((e.getArg! 0).nat? == some 1 || (e.getArg! 0).rawNatLit? == some 1))
+/-- 읽은 저장소 -/
+def ldStore (e : Expr) : Expr := if e.isAppOfArity ``sld 5 then e.getArg! 1 else e.getArg! 0
+/-- 한 칸의 바이트 수 -/
+def ldSize (e : Expr) : Nat := if e.isAppOfArity ``sld 5 then 1 else 4
+/-- 식 안의 읽기들 -/
+def ldTerms (e : Expr) : Array Expr := termsOf ``sld32 4 e ++ (termsOf ``sld 5 e).filter isLd
+
 /-- 틀: 호출 뒤 저장소의 읽기(`sld32`·`wds`)를, 그 호출이 건드리지 않은 자리면 호출 앞의 읽기로 고쳐 쓴다.
 그런 다음 셈이 같은 주소를 한 모양으로 맞춘다. 바뀐 것이 없으면 실패한다. -/
 elab "wpe_frame" : tactic => do
@@ -149,19 +158,20 @@ elab "wpe_frame" : tactic => do
     let ts ← withMainContext do
       let t ← instantiateMVars (← getMainTarget)
       let ea := (← instantiateMVars (← h.getType)).getAppArgs
-      return ((termsOf ``sld32 4 t).map (·, true) ++ (termsOf ``wds 4 t).map (·, false)).filter fun (x, _) => ea.contains (x.getArg! 0)
+      return ((ldTerms t).map (·, true) ++ (termsOf ``wds 4 t).map (·, false)).filter fun (x, one) => ea.contains (if one then ldStore x else x.getArg! 0)
     for (x, one) in ts do
       let saved ← saveState
       try
         withMainContext do
           let hs ← Term.exprToSyntax (mkFVar h)
           let xs ← Term.exprToSyntax x
-          if one then evalTactic (← `(tactic| rw [show $xs = _ from Eff.ld $hs _ (by wpe_mrng) (by wpe_addr)]))
+          if one && ldSize x == 1 then evalTactic (← `(tactic| rw [show $xs = _ from Eff.ldk $hs _ _ (by wpe_mrng) (by wpe_addr)]))
+          else if one then evalTactic (← `(tactic| rw [show $xs = _ from Eff.ld $hs _ (by wpe_mrng) (by wpe_addr)]))
           else evalTactic (← `(tactic| rw [show $xs = _ from Eff.wds $hs (by wpe_mrng) (by wpe_addr)]))
         any := true
       catch _ => restoreState saved
       if (← getUnsolvedGoals).isEmpty then return
-  let ts ← withMainContext do return termsOf ``sld32 4 (← instantiateMVars (← getMainTarget))
+  let ts ← withMainContext do return ldTerms (← instantiateMVars (← getMainTarget))
   for i in [0:ts.size] do
     for j in [i+1:ts.size] do
       let (x, y) := (ts[i]!, ts[j]!)
