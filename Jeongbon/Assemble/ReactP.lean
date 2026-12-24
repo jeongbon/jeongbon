@@ -102,12 +102,12 @@ theorem imp_con (hK : KOk.{0} E K) (r0 : CS) {cn : Canon} {T : Prop} {a k n : Na
     (hnm : E.names a = some nm) (hi : E.C.iface.imports nm = some im) (hF : E.F[a]? = some fi) (hH : HostFacts fi a t1 t2)
     (hw : (∀ t ∈ t1, valtype.wf t) ∧ (∀ t ∈ t2, valtype.wf t)) (hk : t1.length = k) (hn : t2.length = n) (hkn : k < 2 ^ 32 ∧ n < 2 ^ 32)
     (r : CS) (hr : r.task = r0.task) (_ : r.ex = r0.ex) (W : CW E.C (WT G)) (d : Bool) (Q : List val → CS → CW E.C (WT G) → store → Prop) :
-    HCon E.I (hostOf E (stdS E K I) (SX E (stdS E K I)) (r0.task + 2) cn T) E.names T 0 a k n
+    HImp E.I (hostOf E (stdS E K I) (SX E (stdS E K I)) (r0.task + 2) cn T) E.names T 0 a k n
       (fun wd s args => s.FUNCS = E.F ∧ On E K r W d wd ∧ ∃ xs, args.mapM valNat = some xs ∧
         (StOk E s → ImpOk E K I im (impCanon im cn) xs r W s fun rs r' W' s' => (T → CanTrap E W') ∧ ∀ vs, CarriesAll rs vs → vs.length = n → Q vs r' W' s'))
       (fun _ _ _ wd' s' vs => s'.FUNCS = E.F ∧ ∃ r' W' d', (d' = true → d = true) ∧ On E K r' W' d' wd' ∧ r'.task = r.task ∧ r'.ex = r.ex ∧ Q vs r' W' s') := by
   subst hn
-  refine hcon_run (t1 := t1) (t2 := t2) hnm hH.wf hH.code hH.exp hw.1 hw.2 hk hkn.1 hkn.2 (fun _ s _ h => h.1 ▸ hF) ?_
+  refine himp_run (t1 := t1) (t2 := t2) hnm hH.wf hH.code hH.exp hw.1 hw.2 hk hkn.1 hkn.2 (fun _ s _ h => h.1 ▸ hF) ?_
   rintro wd s args ⟨-, h2, xs, h3, h4⟩ -
   rw [← hr]
   refine imp_run hK h2 hi h3 h4 ?_

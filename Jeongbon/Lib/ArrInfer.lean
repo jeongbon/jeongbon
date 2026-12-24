@@ -454,7 +454,10 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
       | none => r := r.add { terms := [(e, k)] }
     return r
   let mut cs : Array Expr := #[]
-  let push (cs : Array Expr) (e : Expr) : Array Expr := if cs.contains e then cs else cs.push e
+  -- `2^32`와 `4294967296`은 같은 후보다
+  let plain (e : Expr) : Expr := e.replace fun a =>
+    if a.isAppOfArity ``HPow.hPow 6 && a.appArg!.nat? == some 32 && a.appFn!.appArg!.nat? == some 2 then some (natLit 4294967296) else none
+  let push (cs : Array Expr) (e : Expr) : Array Expr := let e' := plain e; if cs.any (plain · == e') then cs else cs.push e
   -- 쓰기와 읽기의 무리
   let mut ws : Array Grp := #[]
   let stride (l : Lin) : Int := l.coeff q
@@ -508,10 +511,19 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
     let l := ({ g.L with c := if k > 0 then g.lo else g.lo - k } : Lin).add ((← linOf p).scale (-1))
     unless l.terms.all (isPar ·.1) || l.terms.any (isPar ·.1) do return none
     -- 배열의 처음과 견줄 수 있어야 한다: 매개변수 아닌 항은 모두 없어진다
-    unless (← atInit l).terms.isEmpty || l.terms.all (isPar ·.1) do return none
-    match l.div? u with
-    | some l => return some (← linExpr l, decide (0 < k))
-    | none => return none
+    if (← atInit l).terms.isEmpty || l.terms.all (isPar ·.1) then
+      match l.div? u with
+      | some l => return some (← linExpr l, decide (0 < k))
+      | none => return none
+    -- 배열 중간에서 시작하는 루프 (펼친 루프 다음의 나머지 루프): 시작 자리가 바깥 변수로 정해진다.
+    -- 배열의 처음이 주소에서 모두 지워지고, 남은 시작 자리는 `칸 크기`로 나눈 몫으로 적는다.
+    let lp ← linOf p
+    if lp.isConst && lp.c == 0 then return none
+    unless 0 < k && lp.terms.all (fun (e, _) => l.coeff e == 0) && 0 ≤ l.c && l.c < 4096 && l.c % u == 0 do return none
+    unless l.terms.all (fun (e, c) => 0 < c && (!isPar e || c % u == 0)) do return none
+    let start : Lin := { terms := l.terms.filter (!isPar ·.1) }
+    let move : Lin := { terms := (l.terms.filter (isPar ·.1)).map fun (e, c) => (e, c / u), c := l.c / u }
+    return some (← mkAdd (← mkDiv (← linExpr start) (natLit u)) (← linExpr move), true)
   -- 목록 `A`에서 읽은 만큼
   let readOf (A : Expr) : MetaM (Option (Expr × Bool)) := do
     let u := cellOf A
@@ -520,9 +532,9 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
       if let some r ← progress g (A.getArg! 2) u then
         -- 배열 안에서 시작하는가 (앞뒤로 견주어 0 이상, 길이 안)
         let i ← atInit (({ g.L with c := g.lo } : Lin).add ((← linOf (A.getArg! 2)).scale (-1)))
-        if i.isConst && 0 ≤ i.c then
+        if !i.isConst || 0 ≤ i.c then
           if let some n ← (evalNat (A.getArg! 3)).run then
-            unless i.c < u * n do continue
+            unless !i.isConst || i.c < u * n do continue
           return some r
     return none
   let take (A e : Expr) : MetaM Expr := mkAppM ``List.take #[e, A]
@@ -686,6 +698,18 @@ def tryLeaf (g : MVarId) : TacticM Bool := do
       return true)
     (fun _ => return false)
   vcBudget.set' sb
+  if ok then return true
+  s.restore
+  -- 앞의 갈래들이 합쳐진 자리: 갈래마다 본다
+  let joined ← g.withContext do
+    return (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.getAppFn.isConstOf ``JoinFact)
+  unless joined do return false
+  let ok ← tryCatchRuntimeEx (do
+      setGoals [g]
+      evalTacStr (← `(tactic| (wpe_cases; all_goals (arr_fin; done))))
+      return true)
+    (fun _ => return false)
+  vcBudget.set' sb
   unless ok do s.restore
   return ok
 
@@ -734,7 +758,7 @@ elab "arr_solve" : tactic => do
   for g in vcs do
     let t ← cleanExpr (← g.getType)
     let r ← g.withContext do Simp.Result.expr <$> (do
-      let thms ← (← getSimpExtension? `wpe_unfold).get!.getTheorems
+      let thms ← (← (← getSimpExtension? `wpe_unfold).get!.getTheorems).addConst ``wsum_eq
       return (← simp t (← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems))).1)
     leaves := leavesOf r leaves
   for i in [0:mls.size] do

@@ -1195,6 +1195,12 @@ theorem i32_add_wrap [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R
     «$binop_» .I32 binop_.inst0.ADD (uN.«%» a) (uN.«%» b) = some [uN.«%» c] := by
   rw [i32_add ha hb, show (a + b) % 2 ^ 32 = c by omega]
 
+/-- 뺐던 것을 도로 더한다 -/
+theorem i32_add_cancel [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»] [«$R_idot.Impl»] [«$R_idot_add.Impl»] [«$R_iq15mulr.Impl»]
+    [«$R_trunc_u.Impl»] [«$R_trunc_s.Impl»] [«$R_swizzle.Impl»] [«$R_laneselect.Impl»] [«$relaxed_trunc_R».Impl] [«$hostcall.Impl»] {a k : Nat} (h : k ≤ a) (ha : a < 4294967296) :
+    «$binop_» .I32 binop_.inst0.ADD (uN.«%» (a - k)) (uN.«%» k) = some [uN.«%» a] := by
+  rw [i32_add (by omega) (by omega), show (a - k + k) % 2 ^ 32 = a by omega]
+
 /-- 덧셈의 항들과 리터럴의 합 -/
 partial def addParts (e : Expr) : MetaM (Array Expr × Nat) := do
   if let some n ← (evalNat e).run then return (#[], n)
@@ -1228,6 +1234,7 @@ macro "wpe_binop_1" : tactic => `(tactic| (
     | (with_reducible refine i32_sub_lit (c := ?c) ?hc ?hk ?h; (case hc => wpe_lit); (case hk => decide); (case h => omega))
     | (simp (disch := wpe_bound) only [wpe_peep]; first | done | exact Eq.refl _)
     | ((with_reducible refine i32_sub_le ?_ ?_) <;> wpe_bound)
+    | ((with_reducible refine i32_add_cancel ?_ ?_) <;> omega)
     | (with_reducible refine i32_add_lit (c := ?c) ?hc ?h; (case hc => wpe_lit); (case h => omega))
     | ((with_reducible refine i32_add_lt ?_); omega)
     | wpe_wrap
@@ -1339,6 +1346,9 @@ theorem sel_max' {a b : Nat} {inst : Decidable (a < b)} : @ite Nat (a < b) inst 
 theorem sel_min {a b : Nat} {inst : Decidable (a < b)} : @ite Nat (a < b) inst a b = min a b := by split <;> omega
 theorem sel_min' {a b : Nat} {inst : Decidable (a > b)} : @ite Nat (a > b) inst b a = min a b := by split <;> omega
 
+theorem sel_dec {a : Nat} (h : 1 ≤ a) (h1 : a < 4294967296) : (a + 4294967295) % 2 ^ 32 = a - 1 := by omega
+theorem sel_dec' {a : Nat} (h : 1 ≤ a) (h1 : a < 4294967296) : (a + 4294967295) % 4294967296 = a - 1 := by omega
+
 macro "wpe_select" : tactic => `(tactic| (
   first
     | (refine wp_select_i32_e (p := ?p) (q := ?q) (n := ?n) ?hops ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_; (case hops => wpe_ops))
@@ -1346,7 +1356,9 @@ macro "wpe_select" : tactic => `(tactic| (
     | (refine wp_select_n_e (t := ?t) (p := ?p) (q := ?q) (n := ?n) ?hops ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?hk; (case hops => wpe_ops); (case' hk => intro _hw))
     | (refine wp_select_v_e (p := ?p) (q := ?q) (n := ?n) ?hops ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?hk; (case hops => wpe_ops); (case' hk => intro _hw))
     | (refine wp_select_r_e (p := ?p) (q := ?q) (n := ?n) ?hops ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?hk; (case hops => wpe_ops); (case' hk => intro _hw))
-  all_goals (try simp only [b01_ne_zero, sel_max, sel_max', sel_min, sel_min'])))
+  all_goals (try simp only [b01_ne_zero, sel_max, sel_max', sel_min, sel_min'])
+  -- 어느 쪽인지 문맥이 정하면 고른다 (`min (n - 1) 63 + 1`은 `n`이 된다)
+  all_goals (try simp (disch := omega) only [sel_dec, sel_dec', Nat.min_eq_left, Nat.min_eq_right, Nat.max_eq_left, Nat.max_eq_right])))
 
 syntax "wpe_label_live" : tactic
 

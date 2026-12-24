@@ -23,7 +23,7 @@ def findStops : TacticM (Array Expr) := withMainContext do
     if d.isImplementationDetail then continue
     let ty ← instantiateMVars d.type
     let (_, _, c) ← forallMetaTelescope ty
-    if c.isAppOf ``HCon then as := as.push (c.getArg! 5)
+    if c.isAppOf ``HCon || c.isAppOf ``HImp then as := as.push (c.getArg! 5)
   let mut xs := #[]
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
@@ -51,7 +51,10 @@ macro "hw_in" : tactic => `(tactic| (refine hw_run ?_; tw_open; hw_wpe_in; all_g
 /-- 함수 끝 -/
 macro "hw_end" : tactic => `(tactic| (refine hw_done ?_; wpe_flat; wpe_fnend; all_goals (try wpe_side)))
 
-/-- `hw_ever` 안에서의 함수 끝: `h`는 그 규칙이 준 `Φ → Ψ` -/
+/-- `hw_stream`의 머리에서 바깥을 부르기 전에 함수가 끝난다 -/
+macro "hw_end_now" : tactic => `(tactic| (refine hw_done (.inl ?_); wpe_flat; wpe_fnend; all_goals (try wpe_side)))
+
+/-- `hw_ever`, `hw_stream` 안에서의 함수 끝: `h`는 그 규칙이 준 `Φ → Ψ` -/
 macro "hw_end_by " h:term : tactic => `(tactic| (refine hw_done ($h _ _ _ ?_); wpe_flat; wpe_fnend; all_goals (try wpe_side)))
 
 theorem wf_label {n : n} {c b : List instr} (hc : WfL c) (hb : WfL b) : instr.wf (.«LABEL_%{%}%» n c b) := .«LABEL_%{%}%» hc hb
@@ -99,8 +102,13 @@ def hwStep (h : Term) (kont : TSyntax `tactic) : TacticM Unit := withMainContext
   let vs ← vs.mapM fun e => toVal e
   let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``val) (vs.take (vs.length - k)))
   let as ← Term.exprToSyntax (← mkListLit (mkConst ``val) (vs.drop (vs.length - k)))
+  -- 바깥 함수를 바로 부르는 계약(`HImp`)이면, `hw_stream`의 머리(`Grd`)에서는 바깥에 닿았음을 적어 둔다
+  let app ← if hC.isAppOf ``HImp then
+      if (t.getArg! 4).getAppFn.isConstOf ``Grd then `(tactic| apply hw_callG (V0 := $v0) (args := $as) $h)
+      else `(tactic| apply hw_call (V0 := $v0) (args := $as) (HImp.con (m' := 0) $h))
+    else `(tactic| apply hw_call (V0 := $v0) (args := $as) $h)
   evalTactic (← `(tactic| (
-    apply hw_call (V0 := $v0) (args := $as) $h
+    $app:tactic
     case hlen => rfl
     case hfo => tw_focus
     case hn => simp [noHandler]

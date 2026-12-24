@@ -218,22 +218,36 @@ theorem hcon_of_body {m : Nat} {a : addr} {k n : Nat} {Pre : S.W → store → L
   exact wp_call_ref (R := Ft T d) (.«%;%» hS hfo) hW hargs hrest hyy (by simpa [«$s», «$store»] using hfa w s args hpre) hF.hfiw hF.hcode hF.hexp hF.ht1 hF.ht2 hF.hts hF.hx
     hF.hbody (hl.trans hk.symm) hF.h1 hF.h2 hF.hds hf hF.hflat hd1 (.done (by simpa using key))
 
+/-- 바깥 함수 하나를 바로 부르는 계약. `HCon`과 달리 부르는 자리에서 반드시 바깥에 닿는다는 것까지 말한다 (`hw_stream`에 쓴다).
+`T`와 `m`은 `HCon`과 자리를 맞추려고 둔다. -/
+def HImp (_ : Impl) (S : HostT.{u}) (names : Nat → Option String) (_ : Prop) (_ : Nat) (a : addr) (k n : Nat) (Pre : S.W → store → List val → Prop)
+    (Post : S.W → store → List val → S.W → store → List val → Prop) : Prop :=
+  ∀ (w : S.W) (s : store) (args : List val), args.length = k → Pre w s args → store.wf s → (∀ v ∈ args, val.wf v) →
+  ∀ (X : S.W → state → List instr → Prop) (fo : frame) (W : List val) (rest : List instr) (yy : typeuse),
+    frame.wf fo → typeuse.wf yy → (∀ v ∈ W, val.wf v) → WfL rest →
+    (∀ w' s' vs, Post w s args w' s' vs → store.wf s' → (∀ v ∈ vs, val.wf v) → vs.length = n → X w' (.«%;%» s' fo) (W.map val.to_instr ++ vs.map val.to_instr ++ rest)) →
+    HostAt S names X w (.«%;%» s fo) ((W ++ args).map val.to_instr ++ [.«REF.FUNC_ADDR» a, .CALL_REF yy] ++ rest)
+
+theorem HImp.con {m m' : Nat} {a : addr} {k n : Nat} {Pre : S.W → store → List val → Prop} {Post : S.W → store → List val → S.W → store → List val → Prop}
+    (h : HImp I S names T m a k n Pre Post) : HCon I S names T m' a k n Pre Post :=
+  fun w s args hl hp hs ha _ _ fo W rest yy _ hfo hyy hW hr hk => hw_host (h w s args hl hp hs ha _ fo W rest yy hfo hyy hW hr hk)
+
 /-- 바깥 함수의 계약: `run`이 사후조건을 준다 -/
-theorem hcon_run {a : addr} {nm : String} {t1 t2 : List valtype} {fi : funcinst} {k n : Nat} {Pre : S.W → store → List val → Prop}
+theorem himp_run {a : addr} {nm : String} {t1 t2 : List valtype} {fi : funcinst} {k n : Nat} {Pre : S.W → store → List val → Prop}
     {Post : S.W → store → List val → S.W → store → List val → Prop} (hnm : names a = some nm) (hfiw : funcinst.wf fi)
     (hcode : fi.CODE = ._HOSTFUNC (toString a)) (hexp : Expand fi.TYPE (.«FUNC%->%» (list.«%» t1) (list.«%» t2)))
     (hw1 : ∀ t ∈ t1, valtype.wf t) (hw2 : ∀ t ∈ t2, valtype.wf t) (hk : t1.length = k)
     (h1 : k < 2 ^ 32) (h2 : t2.length < 2 ^ 32) (hfa : ∀ w s args, Pre w s args → s.FUNCS[a]? = some fi)
     (h : ∀ w s args, Pre w s args → store.wf s → S.run nm t1 t2 args w s (fun w' s' vs => Post w s args w' s' vs ∧ store.wf s' ∧ (∀ v ∈ vs, val.wf v) ∧ vs.length = n)) :
-    HCon I S names T 0 a k n Pre Post := by
-  intro w s args hl hpre hS hargs d Φ fo W rest yy hd hfo hyy hW hrest hpost
+    HImp I S names T 0 a k n Pre Post := by
+  intro w s args hl hpre hS hargs X fo W rest yy hfo hyy hW hrest hpost
   have hr := h w s args hpre hS
   subst hk
   have hwl : WfL ((W ++ args).map val.to_instr ++ [.«REF.FUNC_ADDR» a, .CALL_REF yy] ++ rest) := by
     refine wfL_append.mpr ⟨wfL_append.mpr ⟨wfL_vals ?_, ?_⟩, hrest⟩
     · intro v hv; rcases List.mem_append.mp hv with h | h; exact hW v h; exact hargs v h
     · intro v hv; simp at hv; rcases hv with rfl | rfl; exact .«REF.FUNC_ADDR»; exact .CALL_REF hyy
-  refine hw_host ⟨s, fo, a, fi, nm, t1, t2, args, fun r => W.map val.to_instr ++ r ++ rest, rfl, ⟨⟨fo, W, yy, fun x => x ++ rest, ?_, rfl⟩, hfo, hwl, hfiw, hcode, hexp, hw1, hw2, hl, h1, h2⟩,
+  refine ⟨s, fo, a, fi, nm, t1, t2, args, fun r => W.map val.to_instr ++ r ++ rest, rfl, ⟨⟨fo, W, yy, fun x => x ++ rest, ?_, rfl⟩, hfo, hwl, hfiw, hcode, hexp, hw1, hw2, hl, h1, h2⟩,
     hS, hfa w s args hpre, hnm, S.mono (fun w' s' vs h3 => hpost _ _ _ h3.1 h3.2.1 h3.2.2.1 h3.2.2.2) hr⟩
   unfold focus
   rw [show (W ++ args).map val.to_instr ++ [.«REF.FUNC_ADDR» a, .CALL_REF yy] ++ rest =
@@ -241,6 +255,14 @@ theorem hcon_run {a : addr} {nm : String} {t1 t2 : List valtype} {fi : funcinst}
   rcases focusAt_nv (F := fo) (acc := [] ++ ((W ++ args).map val.to_instr ++ [.«REF.FUNC_ADDR» a])) (i := .CALL_REF yy) (r := rest) rfl with ⟨_, _, _, _, _, _, h, -⟩ | ⟨-, h⟩
   · cases h
   · rw [h]; rfl
+
+theorem hcon_run {a : addr} {nm : String} {t1 t2 : List valtype} {fi : funcinst} {k n : Nat} {Pre : S.W → store → List val → Prop}
+    {Post : S.W → store → List val → S.W → store → List val → Prop} (hnm : names a = some nm) (hfiw : funcinst.wf fi)
+    (hcode : fi.CODE = ._HOSTFUNC (toString a)) (hexp : Expand fi.TYPE (.«FUNC%->%» (list.«%» t1) (list.«%» t2)))
+    (hw1 : ∀ t ∈ t1, valtype.wf t) (hw2 : ∀ t ∈ t2, valtype.wf t) (hk : t1.length = k)
+    (h1 : k < 2 ^ 32) (h2 : t2.length < 2 ^ 32) (hfa : ∀ w s args, Pre w s args → s.FUNCS[a]? = some fi)
+    (h : ∀ w s args, Pre w s args → store.wf s → S.run nm t1 t2 args w s (fun w' s' vs => Post w s args w' s' vs ∧ store.wf s' ∧ (∀ v ∈ vs, val.wf v) ∧ vs.length = n)) :
+    HCon I S names T 0 a k n Pre Post := (himp_run hnm hfiw hcode hexp hw1 hw2 hk h1 h2 hfa h).con
 
 /-- `HostFn`으로 약속한 바깥 함수의 계약 -/
 theorem hcon_host {S : ImpSpec} {a : addr} {nm : String} {f : HostFn S.W} {fi : funcinst} {k n : Nat} {Pre : S.W → store → List val → Prop}
@@ -315,6 +337,93 @@ theorem hw_call {F g : frame} {l : List instr} {V0 args : List val} {x : idx} {K
     rw [← c4]
     exact hk w' s' vs p1 (.«%;%» p2 hF) p3 p4
 
+/-! ## 바깥에 닿았음을 아는 목표 -/
+
+/-- `HW … (Grd Φ Ψ)`: 바깥을 한 번 부르기 전이다. 그대로 끝나면 `Φ`, 바깥을 부르고 나면 `HW … Ψ`로 이어 간다. -/
+def Grd (I : Impl) (S : HostT.{u}) (names : Nat → Option String) (R : Foot) (Φ Ψ : S.W → state → List instr → Prop) (w : S.W) (z : state) (l : List instr) : Prop :=
+  Φ w z l ∨ HostAt S names (HW I S names R Ψ) w z l
+
+theorem hw_bind {R : Foot} {Φ Ψ : S.W → state → List instr → Prop} (hk : ∀ w z l, Φ w z l → HW I S names R Ψ w z l) {z : state} {l : List instr} (h : HW I S names R Φ w z l) : HW I S names R Ψ w z l := by
+  refine HW.coind (fun w z l => HW I S names R Φ w z l) (fun w z l h => wpa_bind (fun z l h1 => ?_) h.unfold) h
+  rcases h1 with h1 | h1
+  · exact (hk _ _ _ h1).unfold.mono fun _ _ _ h => .inr h
+  · exact wpa_done (.inr (h1.mono fun _ _ _ h => .inl h))
+
+theorem atHost_ctx (I : Impl) {F g : frame} {K : List instr → List instr} {d : Nat} (hc : Ctx F g K d) : ∀ {b : List instr} {fa fi t1 t2 args K1}, frame.wf F → AtHost g b fa fi t1 t2 args K1 →
+    AtHost F (K b) fa fi t1 t2 args (fun r => K (K1 r)) := by
+  useI I, noHost
+  induction hc with
+  | hole => intro _ _ _ _ _ _ _ _ h; exact h
+  | @label F g K0 d V rest n c h1 h2 h3 h4 _ ih =>
+    intro b _ _ _ _ _ _ hF h
+    have h := ih hF h
+    exact h.layer (j := .«LABEL_%{%}%» n c (K0 b)) hF rfl rfl h1 (wfL_append.mpr ⟨wfL_append.mpr ⟨h2, wf_one (.«LABEL_%{%}%» h4 h.wfl)⟩, h3⟩)
+  | @frame F f g K0 d V rest n h1 h2 h3 h4 _ ih =>
+    intro b _ _ _ _ _ _ hF h
+    have h := ih h4 h
+    exact h.layer (j := .«FRAME_%{%}%» n f (K0 b)) hF rfl rfl h1 (wfL_append.mpr ⟨wfL_append.mpr ⟨h2, wf_one (.«FRAME_%{%}%» h4 h.wfl)⟩, h3⟩)
+
+theorem hostAt_ctx (I : Impl) {F g : frame} {K : List instr → List instr} {d : Nat} (hc : Ctx F g K d) (hF : frame.wf F) {X : S.W → state → List instr → Prop} {s : store} {l : List instr}
+    (h : HostAt S names (fun w z l => ∃ s, z = .«%;%» s g ∧ X w (.«%;%» s F) (K l)) w (.«%;%» s g) l) : HostAt S names X w (.«%;%» s F) (K l) := by
+  obtain ⟨s, g', fa, fi, nm, t1, t2, args, K1, e, a1, a2, a3, a4, a7⟩ := h
+  injection e with e1 e2; subst e1; subst e2
+  refine ⟨s, F, fa, fi, nm, t1, t2, args, _, rfl, atHost_ctx I hc hF a1, a2, a3, a4, S.mono ?_ a7⟩
+  rintro w' s' vs ⟨s1, e, h⟩
+  injection e with e1; subst e1; exact h
+
+/-- `hw_call`의 짝: 바깥 함수를 바로 부르면 그 뒤로는 바깥에 닿은 것이다 -/
+theorem hw_callG {F g : frame} {l : List instr} {V0 args : List val} {x : idx} {K : List instr → List instr} {s : store} {a : addr} {fi : funcinst} {m k n D : Nat} {Ψ : S.W → state → List instr → Prop}
+    {Pre : S.W → store → List val → Prop} {Post : S.W → store → List val → S.W → store → List val → Prop}
+    (hC : HImp I S names T m a k n Pre Post) (hfo : focus F l = some (g, (V0 ++ args).map val.to_instr, .CALL x, K)) (hn : noHandler l = true)
+    (hz : state.wf (.«%;%» s F)) (hl : WfL l) (hx : g.MODULE.FUNCS[uval x]? = some a) (hfi : s.FUNCS[a]? = some fi) (hlen : args.length = k)
+    (hpre : Pre w s args) (hd : sdepth l + m ≤ D ∨ T)
+    (hk : ∀ w' s' vs, Post w s args w' s' vs → state.wf (.«%;%» s' F) → (∀ v ∈ vs, val.wf v) → vs.length = n →
+      HW I S names (Ft T D) Ψ w' (.«%;%» s' F) (K (V0.map val.to_instr ++ vs.map val.to_instr))) :
+    HW I S names (Ft T D) (Grd I S names (Ft T D) Φ Ψ) w (.«%;%» s F) l := by
+  have hS : store.wf s := by cases hz; assumption
+  have hF : frame.wf F := by cases hz; assumption
+  obtain ⟨h1, h2, h3, h4, h5⟩ : AllVal ((V0 ++ args).map val.to_instr) ∧ WfL ((V0 ++ args).map val.to_instr) ∧ instr.wf (.CALL x) ∧ isValI (.CALL x) = false ∧ frame.wf g := by
+    useI I, noHost
+    obtain ⟨h1, h2, h3, h4, h5, -⟩ := one_focus hS hF hl hfo (by intro G b; simp [inner])
+    exact ⟨h1, h2, h3, h4, h5⟩
+  have hv := wfL_vals_inv h2
+  obtain ⟨C, r, d, c1, c2, c3, c4, c5⟩ := ctx_of_focusAt l hfo (by intro _ h; cases h) (by intro _ h; cases h) hl hn
+  rw [List.nil_append] at c3
+  rw [c3]
+  have hxw : idx.wf x := by cases h3; assumption
+  have hfiw : funcinst.wf fi := by useI I, noHost; exact store_func_wf hS hfi
+  have hyy : typeuse.wf (deftype.to_typeuse fi.TYPE) := typeuse_wf_of hfiw
+  refine hw_ctx c1 (Ψ := fun w' s' l' => w' = w ∧ s' = s ∧ l' = (V0 ++ args).map val.to_instr ++ [.«REF.FUNC_ADDR» a, .CALL_REF (deftype.to_typeuse fi.TYPE)] ++ r)
+    hF (hd.imp (fun h => by omega) id) ?_ ?_
+  · refine hw_run ?_
+    unfold WPA
+    useI I, noHost
+    have hzg : state.wf (.«%;%» s g) := .«%;%» hS h5
+    have hr : WfL [instr.«REF.FUNC_ADDR» a, .CALL_REF (deftype.to_typeuse fi.TYPE)] := by
+      simp only [WfL, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+      exact ⟨.«REF.FUNC_ADDR», .CALL_REF hyy⟩
+    refine wp_ops_e (V := (V0 ++ args).map val.to_instr) (ops := []) (k := 0) (by simp) rfl hzg h1 h2 c2 rfl (by simp) (by simp) h3 ?_ ?_
+    · refine ⟨.«%;%» s g, _, «Base.CALL.sound» (.r_call (a := a) ?_ hzg hxw ?_ ?_ ?_ hzg ?_ hr), hzg, hr⟩
+      · simp [«$s», «$store», hfi, bind, Option.bind]
+      · have := (List.getElem?_eq_some_iff.mp hfi).1; simp [«$s», «$store», this]
+      · have := (List.getElem?_eq_some_iff.mp hx).1; cases x; simp [uval] at this; simp [«$f», «$frame», this]
+      · cases x; simp [uval] at hx; simp [«$f», «$frame», hx, bind, Option.bind]
+      · simp [cfgL, instr.wf.CALL hxw]
+    · intro V2 z' l'' hb
+      obtain ⟨a', fi', rfl, rfl, e1, e2, rfl⟩ := base_call hb
+      refine ⟨rfl, fun _ => ⟨keep_refl _, .done (hw_done ⟨s, rfl, rfl, rfl, ?_⟩)⟩⟩
+      obtain rfl : a' = a := Option.some.inj ((show g.MODULE.FUNCS[uval x]? = some a' from e1).symm.trans hx)
+      obtain rfl : fi' = fi := Option.some.inj ((show s.FUNCS[a']? = some fi' from e2).symm.trans hfi)
+      have e : List.take (V0.length + args.length) (V0.map val.to_instr ++ args.map val.to_instr) = V0.map val.to_instr ++ args.map val.to_instr :=
+        List.take_of_length_le (by simp)
+      simp [e]
+  · rintro w' s' _ ⟨rfl, rfl, rfl⟩
+    refine hw_done (.inr (hostAt_ctx I c1 hF (hC _ _ args hlen hpre hS (fun v h => hv v (by simp [h])) _ g V0 r (deftype.to_typeuse fi.TYPE) h5 hyy (fun v h => hv v (by simp [h])) c2 ?_)))
+    intro w' s' vs p1 p2 p3 p4
+    refine ⟨s', rfl, ?_⟩
+    rw [← c4]
+    exact hk w' s' vs p1 (.«%;%» p2 hF) p3 p4
+
 /-- 바깥을 부르는 루프: 머리에서 불변식 `P a w s ls`(`a`는 요약, `ls`는 지역 변수)를 세우고 `μ a`로 귀납한다 -/
 theorem hw_loop {R : Foot} {α : Type} (P : α → S.W → store → List (Option val) → Prop) (μ : α → Nat) {m : moduleinst} {l : List instr} {s : store} {ls : List (Option val)}
     (a : α) (hz : state.wf (.«%;%» s ⟨ls, m⟩)) (h0 : P a w s ls)
@@ -364,6 +473,30 @@ theorem hw_ever {R : Foot} (P : S.W → store → List (Option val) → Prop) {m
     · exact (hne rfl).elim
     · exact wpa_done (.inr (up _ _ _ h1))
   · exact wpa_done (.inr (up _ _ _ h1))
+
+/-- 끝나지 않아도 되는 루프, 세상이 그대로여도 되는 꼴: 머리에서 `Grd`로 시작해 바깥을 한 번 부른 뒤에야 귀납 가정을 쓸 수 있다. -/
+theorem hw_stream {R : Foot} (P : S.W → store → List (Option val) → Prop) {m : moduleinst} {l : List instr} {s : store} {ls : List (Option val)}
+    (hz : state.wf (.«%;%» s ⟨ls, m⟩)) (h0 : P w s ls)
+    (h : ∀ Ψ : S.W → state → List instr → Prop, (∀ w z l, Φ w z l → Ψ w z l) → ∀ w s ls, P w s ls → state.wf (.«%;%» s ⟨ls, m⟩) →
+      (∀ w' s' ls', P w' s' ls' → state.wf (.«%;%» s' ⟨ls', m⟩) → HW I S names R Ψ w' (.«%;%» s' ⟨ls', m⟩) l) →
+      HW I S names R (Grd I S names R Φ Ψ) w (.«%;%» s ⟨ls, m⟩) l) :
+    HW I S names R Φ w (.«%;%» s ⟨ls, m⟩) l := by
+  let Q : S.W → state → List instr → Prop := fun w' z l' => Φ w' z l' ∨ ∃ s' ls', z = .«%;%» s' ⟨ls', m⟩ ∧ l' = l ∧ P w' s' ls' ∧ state.wf z
+  have go : ∀ w s ls, P w s ls → state.wf (.«%;%» s ⟨ls, m⟩) → HW I S names R (Grd I S names R Φ Q) w (.«%;%» s ⟨ls, m⟩) l := fun w s ls hp hz =>
+    h Q (fun _ _ _ h => .inl h) w s ls hp hz fun w' s' ls' hp' hz' => hw_done (.inr ⟨s', ls', rfl, rfl, hp', hz'⟩)
+  have up : ∀ {w z l'}, HW I S names R (Grd I S names R Φ Q) w z l' → HW I S names R Q w z l' :=
+    fun h => hw_bind (fun _ _ _ h => h.elim (fun h => hw_done (.inl h)) hw_host) h
+  refine HW.coind (fun w z l' => HW I S names R Q w z l') ?_ (up (go w s ls h0 hz))
+  intro w z l' hq
+  refine wpa_bind ?_ hq.unfold
+  rintro z l' ((h1 | ⟨s', ls', rfl, rfl, hp, hz'⟩) | h1)
+  · exact wpa_done (.inl h1)
+  · refine wpa_bind ?_ (go w s' ls' hp hz').unfold
+    rintro z l' ((h1 | h1) | h1)
+    · exact wpa_done (.inl h1)
+    · exact wpa_done (.inr (h1.mono fun _ _ _ h => .inl h))
+    · exact wpa_done (.inr (h1.mono fun _ _ _ h => .inl (up h)))
+  · exact wpa_done (.inr (h1.mono fun _ _ _ h => .inl h))
 end
 
 end Jeongbon.Assemble

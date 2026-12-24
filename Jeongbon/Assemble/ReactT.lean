@@ -31,7 +31,7 @@ structure Led where
 /-- 명세가 스트림 (`o`, `e`)의 일을 적는 방식: 스트림이 살아 있는 동안 명세의 상태는 `st`에 `Led`를 넣은 것이다 -/
 structure Src (C : RSpec) (o e : Nat) (st : Led → C.W) : Prop where
   write : ∀ d b vs, C.next (st ⟨d, none, false, b⟩) (.write e vs) = st ⟨d, some vs, false, b⟩
-  copied : ∀ d vs b c p, C.ok (st ⟨d, some vs, false, b⟩) (.copied e c p []) ∧ C.next (st ⟨d, some vs, false, b⟩) (.copied e c p []) = st ⟨d ++ vs.take (p / 16), none, false, b⟩
+  copied : ∀ d vs b c p, p / 16 ≤ vs.length → C.ok (st ⟨d, some vs, false, b⟩) (.copied e c p []) ∧ C.next (st ⟨d, some vs, false, b⟩) (.copied e c p []) = st ⟨d ++ vs.take (p / 16), none, false, b⟩
   cancel : ∀ d vs b, C.next (st ⟨d, some vs, false, b⟩) (.cancelCopy e) = st ⟨d, some vs, false, b⟩
   drop : ∀ d b, C.next (st ⟨d, none, false, b⟩) (.dropEnd e) = st ⟨d, none, true, b⟩
   seen : ∀ d c p, C.ok (st ⟨d, none, true, false⟩) (.copied o c p []) ∧ C.next (st ⟨d, none, true, false⟩) (.copied o c p []) = st ⟨d, none, true, true⟩
@@ -449,7 +449,7 @@ theorem pay_n {a i : Nat} (h : a < 16) : (a ||| i <<< 4) / 16 = i := by
 
 /-- 바깥이 쓰는 끝의 사건을 받는다 -/
 theorem take_wr {l : Led} {got : List Val} (hw : WrS t o wr l (rcv ++ got)) (hp : wr.w.pending.isSome = true) (hr : RdS t R e bf rd l got) (hM : Mm got s) :
-    ∃ d vs b, l = ⟨d, some vs, false, b⟩ ∧ UWP K cn T tk (fun r V' s' => r.2.2 = [] ∧ PipeV t R V o e bf rcv Mm ⟨d ++ vs.take (r.2.1 / 16), none, false, b⟩ V' s') (outTake e) (two V o e rd wr) s := by
+    ∃ d vs b, l = ⟨d, some vs, false, b⟩ ∧ UWP K cn T tk (fun r V' s' => r.2.2 = [] ∧ r.2.1 / 16 ≤ vs.length ∧ PipeV t R V o e bf rcv Mm ⟨d ++ vs.take (r.2.1 / 16), none, false, b⟩ V' s') (outTake e) (two V o e rd wr) s := by
   generalize hc : rcv ++ got = c at hw
   cases hw with
   | idle => cases hp
@@ -461,7 +461,11 @@ theorem take_wr {l : Led} {got : List Val} (hw : WrS t o wr l (rcv ++ got)) (hp 
     refine t_endE (t_modE ?_)
     refine u_takeEnd two_e (by unfold End.taken; rfl) ?_
     rw [two_se]
-    refine .ret ⟨rfl, rd, _, got, ?_, hr.led rfl rfl, rfl, hM⟩
+    have hp2 : ∀ a < 16, (a ||| p <<< 4) / 16 ≤ vs.length := fun a h => by rw [pay_n h]; exact h2
+    refine .ret ⟨rfl, ?_, rd, _, got, ?_, hr.led rfl rfl, rfl, hM⟩
+    · rcases h1 with rfl | rfl
+      · exact hp2 0 (by decide)
+      · exact hp2 2 (by decide)
     rcases h1 with rfl | rfl
     · show WrS t o _ ⟨d ++ vs.take ((0 ||| p <<< 4) / 16), _, _, _⟩ _
       rw [pay_n (a := 0) (by decide), hc]; exact .idle
@@ -600,8 +604,8 @@ theorem pipe_ends {E : Env0} {K : Contracts} {G : Type} {st : Led → E.C.W} {t 
       rw [two_e] at h1; cases h1
       obtain ⟨d, vs, b, rfl, h⟩ := take_wr (K := K) (cn := defaultCanon) (T := E.C.ok (st l) .trap) (tk := fun _ => False) (V := Wb.V) hw h3 hr hM
       refine h.mono ?_
-      rintro ⟨c, p, g⟩ V' s' ⟨rfl, h⟩
-      exact ⟨(hS.copied _ _ _ _ _).1, _, V', h, by dsimp only; rw [(hS.copied _ _ _ _ _).2]⟩
+      rintro ⟨c, p, g⟩ V' s' ⟨rfl, hl, h⟩
+      exact ⟨(hS.copied _ _ _ _ _ hl).1, _, V', h, by dsimp only; rw [(hS.copied _ _ _ _ _ hl).2]⟩
     · rw [two_ne hu hu'] at h1; rw [hq _ _ hu hu' h1] at h2; cases h2
 
 /-- 진행 중인 import가 없으면 바깥 차례 전체가 `Pipe`를 지킨다 -/
@@ -805,6 +809,29 @@ theorem pipe_read (h0 : E.mi.MEMS[0]? = some 0) (hne : o ≠ e) (hS : Src E.C o 
   refine ⟨hrm _, (read_prog h0 hne hbq ho hfin hcc hws hh hz h1 h2 h3 hP hM hD).mono ?_⟩
   rintro _ V' s' ⟨rfl, h⟩
   exact ⟨_, pipe_moves (Wb := Wb) (st := st) (rcv := rcv) hne (by rw [hpm]; rintro ⟨⟩) hS (by rintro _ ⟨⟩; exact hD) ht hrm hq hq1, ⟨l, V', h, rfl⟩, fun W2 s2 h => pipe_fin hne ho hsw h hk hw⟩
+
+/-- **동기로 부른 `stream.read`**: 기다리는 동안의 불변식 `I`를 세울 수 있고(`hin`), 깨어나면 같은 그림을 되찾는다(`hout`) -/
+theorem pipe_read_wait (h0 : E.mi.MEMS[0]? = some 0) (hne : o ≠ e) (hS : Src E.C o e st) (ht : ∀ n, PlainTs (List.replicate n t) = true) (hbq : ValType.beqOpt (some t) (some t) = true) (hrm : ∀ l, Wb.nt < TMAX ∨ E.C.ok (st l) .trap)
+    (hq : ∀ u x, u ≠ o → u ≠ e → Wb.V.ob u = some (.send x) → x.outside = false) (hq1 : ∀ u x, Wb.V.ob u = some (.subtask x) → x.state.resolved = true)
+    (ho : R.own = true) (hfin : R.fin = false) (hcc : R.cc = false) (hsw : R.sw = false) (hpm : R.pm = false) {c : Canon} (has : c.cx.async_ = false) (hws : R.ws = none) {i ptr n : Nat} {a b d : CoreValType} (hh : Wb.V.hd i = some o)
+    (hz : c.cx.mem = 0) (h1 : n ≤ TABLE_MAX_LENGTH) (h2 : ptr = alignTo ptr (alignment { c.cx with direction := .lower } t)) (h3 : ptr + n * elemSize { c.cx with direction := .lower } t ≤ mlen s E.mi)
+    {M0 : List Val → store → Prop} {l : Led} {V : HV} (hP : PipeV t R Wb.V o e none rcv M0 l V s) (hM : Mm [] s) (hD : Dst K t ⟨c, { c.cx with direction := .lower }, ptr, n⟩ Mm)
+    (hea : r.ex.ft.async_ = true) (hL : Wb.L (r.task + 2) = none) (g : G)
+    (hin : ∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L (r.task + 2) (some ⟨g, r, .core⟩) } o e (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv Mm W s → I W s)
+    (hout : ∀ W s, I W s → W.L (r.task + 2) = some ⟨g, r, .core⟩ → Pipe st t { R with sw := true } { Wb with L := upd Wb.L (r.task + 2) (some ⟨g, r, .core⟩) } o e (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv Mm W s)
+    (hk : Cont Q st t R o e n rcv Mm r Wb) :
+    CopyOk E K I cn true true (some t) c [(a, i), (b, ptr), (d, n)] r { Wb with w := st l, V := V } s Q := by
+  refine pipe_read h0 hne hS ht hbq hrm hq hq1 ho hfin hcc hsw hpm (.inl hws) hh hz h1 h2 h3 hP hM hD hk ?_
+  dsimp only
+  rw [if_neg (by rw [has]; decide)]
+  refine ⟨hea, g, hin, fun W s h4 h5 => ⟨_, hout W s h4 h5, ?_⟩⟩
+  have e1 : upd (upd Wb.L (r.task + 2) (some ⟨g, r, .core⟩)) (r.task + 2) none = Wb.L := by
+    funext j; simp only [upd]; split
+    · rename_i h; rw [h, hL]
+    · rfl
+  dsimp only
+  rw [e1]
+  exact hk
 
 /-- **`stream.drop-readable`**: 닫힘을 본 뒤 -/
 theorem pipe_drop (hne : o ≠ e) (hS : Src E.C o e st) (ht : ∀ n, PlainTs (List.replicate n t) = true) (hbq : ValType.beqOpt (some t) (some t) = true) (hrm : ∀ l, Wb.nt < TMAX ∨ E.C.ok (st l) .trap)

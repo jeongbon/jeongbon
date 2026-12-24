@@ -1,0 +1,9 @@
+name = "total"
+defaultTargets = ["TotalEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "TotalEx"

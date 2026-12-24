@@ -233,6 +233,10 @@ elab "arr_mods" : tactic => do
         out := out ++ (← getGoals)
     setGoals out
 
+/-- 비트 마스크를 나머지와 내림으로 (`&&&`가 없으면 하는 일이 없다) -/
+elab "arr_masks" : tactic => do
+  try Jeongbon.Elab.maskStep catch _ => pure ()
+
 /-- 주소·범위 부수 조건 -/
 macro "arr_side" : tactic => `(tactic| first
   | omega
@@ -793,7 +797,8 @@ theorem pow64 : 2 ^ 64 = 18446744073709551616 := by decide
 
 macro "arr_fin" : tactic => `(tactic| wpe_deep (
   (try simp only [pow32, pow64, -Nat.reducePow])
-  (try simp only [wpe_unfold])
+  (try simp only [wpe_unfold, wsum_eq])
+  arr_masks
   arr_mods
   all_goals (try wpe_safe (arr_base))
   all_goals repeat' with_reducible apply And.intro
