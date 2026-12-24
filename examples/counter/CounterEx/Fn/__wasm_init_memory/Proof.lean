@@ -13,8 +13,8 @@ theorem thread {I : Impl} {K busy} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 = 
     (hΦ : ∀ S', store.wf S' → S'.FUNCS = S.FUNCS → Shr S' 0 → (smbytes S' m x0).length = 131072 →
       sld32 S' m x0 65536 = 0 → sld32 S' m x0 65540 = 0 → Φ ⟨πall S, kn, some counter.init, RA.unit, st, [], []⟩ (.«%;%» S' f0) []) :
     TW counter I K busy False Φ none ⟨πall S, kn, some counter.init, RA.unit, st, [], []⟩ (.«%;%» S f0)
-      (plug [] [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
-  have hE : Fits [] 1000 counter.depth := .nil (Nat.le_refl _)
+      (plug .nil [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
+  have hE : Fits .nil 1000 counter.depth := .nil (Nat.le_refl _)
   unfold body; simp only [hm0]
   tw_go
   tw_land

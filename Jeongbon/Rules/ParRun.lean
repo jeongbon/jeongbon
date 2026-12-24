@@ -17,19 +17,19 @@ set_option linter.unusedSectionVars false
 section
 variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
   {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
-  {E : List Lay} {dp : Nat}
+  {E : Cx} {dp : Nat}
 
 /-- 스레드 구간의 발자국, 쌓을 수 있는 깊이는 `dp` -/
 abbrev Rd (S : ConcSpec) {U : Type} [RA U] (kp : Prop) (r : TR S.A U) (c : Option Cls) (S0 : store) (dp : Nat) : Foot := { Rt S kp r c S0 with dep := dp }
 
-/-- 껍질 `E` 안에서 목록 `l`을 순차로 돈다 -/
+/-- 자리 `E` 안에서 목록 `l`을 순차로 돈다 -/
 theorem tw_in {l : List instr} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hl : sdepth l ≤ dp)
-    (h : WPA I (Rd S kp r c S0 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) →
-      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plug E l'))) (.«%;%» S0 (inFr f0 E)) l) :
+    (h : WPA I (Rd S kp r c S0 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) →
+      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plugL E.L l'))) (.«%;%» S0 (inFr f0 E)) (E.V ++ l ++ E.R)) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E l) := by
   refine tw_of_wp (S0 := S0) ?_ (.refl _ _) (.inl (hE.dep l hl))
-  have := wpa_plug (R := Rt S kp r c S0) (Ψ := fun s l' => KR kp S0 s → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) → TW S I K busy kp Φ c r (.«%;%» s f0) (plug E l'))
-    hE.wf hf0 hE.fr h
+  have := wpa_plug (R := Rt S kp r c S0) (Ψ := fun s l' => KR kp S0 s → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) → TW S I K busy kp Φ c r (.«%;%» s f0) (plugL E.L l'))
+    hE hf0 (Nat.le_refl _) h
   unfold WPA at this
   useI I, noHost
   refine this.mono ?_
@@ -39,39 +39,27 @@ theorem tw_in {l : List instr} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hl 
 
 /-- 순차 구간이 끝난 자리에서 스레드 증명이 이어진다 -/
 def Land (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Bz) (kp : Prop)
-    (Φ : TR S.A U → state → List instr → Prop) (c : Option Cls) (r : TR S.A U) (f0 : frame) (E : List Lay) (n : Nat) (S0 : store) (z : state) (b : List instr) : Prop :=
+    (Φ : TR S.A U → state → List instr → Prop) (c : Option Cls) (r : TR S.A U) (f0 : frame) (E : Cx) (n : Nat) (S0 : store) (z : state) (b : List instr) : Prop :=
   state.wf z ∧ (KR kp S0 («$sof» z) → (sdepth (plug E [.«FRAME_%{%}%» n («$fof» z) b]) ≤ S.depth ∨ Mt S r c) →
     TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plug E [.«FRAME_%{%}%» n («$fof» z) b]))
 
 theorem land_mk (hz : state.wf (.«%;%» S1 f)) (h : KR kp S0 S1 → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b])) :
     Land S I K busy kp Φ c r f0 E n S0 (.«%;%» S1 f) b := ⟨hz, fun h1 _ => h h1⟩
 
-/-- 순차 구간을 프레임 안에서 돈다 -/
-theorem wpa_frame {R : Foot} {Ψ : state → List instr → Prop} (hf0 : frame.wf f0) (hf : frame.wf f) (hd : 1 ≤ R.dep ∨ R.trap)
-    (h : WPA I R.down (fun z b => state.wf z ∧ Ψ (.«%;%» («$sof» z) f0) [.«FRAME_%{%}%» n («$fof» z) b]) (.«%;%» S0 f) b) :
-    WPA I R (fun z l => state.wf z ∧ Ψ z l) (.«%;%» S0 f0) [.«FRAME_%{%}%» n f b] := by
-  unfold WPA at *
-  useI I, noHost
-  have := wp_frame (R := R) (Φ := fun z l => state.wf z ∧ Ψ z l) (V := []) (rest := []) (k := n) (fo := f0) (by simp [AllVal]) (by simp [WfL]) (by simp [WfL]) hf0 hd ?_ h S0 _ rfl hf
-  · simpa using this
-  rintro s' fi' b' ⟨hz', h'⟩
-  have hs' : store.wf s' := by cases hz'; assumption
-  exact .done ⟨.«%;%» hs' hf0, h'⟩
-
 /-- 껍질과 프레임 안의 순차 구간. 끝의 조건은 프레임 안의 상태와 목록으로 적는다. -/
 theorem wpa_ctx {Ψ : state → List instr → Prop} {S1 : store} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (hd : 1 ≤ dp)
     (h : WPA I (Rd S kp r c S1 dp).down (fun z b => state.wf z ∧ Ψ z b) (.«%;%» S0 f) b) :
     WPA I (Rt S kp r c S1) (fun z l => state.wf z ∧ ∃ S' f' b', z = .«%;%» S' f0 ∧ l = plug E [.«FRAME_%{%}%» n f' b'] ∧ state.wf (.«%;%» S' f') ∧ Ψ (.«%;%» S' f') b')
       (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
-  have h1 := wpa_frame (n := n) (R := Rd S kp r c S1 dp)
-    (Ψ := fun z l => «$fof» z = inFr f0 E ∧ ∃ f' b', l = [.«FRAME_%{%}%» n f' b'] ∧ state.wf (.«%;%» («$sof» z) f') ∧ Ψ (.«%;%» («$sof» z) f') b')
-    (inFr_wf hE.wf hf0) hf (.inl hd) (by
+  have hg : frame.wf (inFr f0 E) := inFr_wf hE hf0
+  have := wpa_plug (R := Rt S kp r c S1) (Ψ := fun s l => ∃ f' b', l = E.V ++ [.«FRAME_%{%}%» n f' b'] ++ E.R ∧ state.wf (.«%;%» s f') ∧ Ψ (.«%;%» s f') b')
+    (S0 := S0) (l := [.«FRAME_%{%}%» n f b]) hE hf0 (Nat.le_refl _) (by
       unfold WPA at *
       useI I, noHost
-      refine h.mono ?_
-      rintro ⟨S', f'⟩ b' ⟨h1, h2⟩
-      exact ⟨h1, rfl, _, _, rfl, h1, h2⟩)
-  have := wpa_plug (R := Rt S kp r c S1) (Ψ := fun s l => ∃ f' b', l = [.«FRAME_%{%}%» n f' b'] ∧ state.wf (.«%;%» s f') ∧ Ψ (.«%;%» s f') b') hE.wf hf0 hE.fr h1
+      refine wp_frame (R := Rd S kp r c S1 dp) hE.av hE.wv hE.wr hg (.inl hd) ?_ h S0 _ rfl hf
+      rintro s' fi' b' ⟨hz', h'⟩
+      have hs' : store.wf s' := by cases hz'; assumption
+      exact .done ⟨.«%;%» hs' hg, rfl, _, _, rfl, hz', h'⟩)
   unfold WPA at *
   useI I, noHost
   refine this.mono ?_
@@ -100,23 +88,21 @@ theorem land_end {Q : store → List val → Prop} {z : state} (hE : Fits E dp S
   | «%;%» S1 f1 =>
   have hs' : store.wf S1 := by cases hz; assumption
   have hf1 : frame.wf f1 := by cases hz; assumption
-  have hg : frame.wf (inFr f0 E) := inFr_wf hE.wf hf0
+  have hg : frame.wf (inFr f0 E) := inFr_wf hE hf0
   have hzo : state.wf (.«%;%» S1 (inFr f0 E)) := .«%;%» hs' hg
   refine tw_of_wp (S0 := S1) ?_ (.refl _ _) hd
-  have h2 : WPA I (Rd S kp r c S1 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S1 («$sof» z) → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) →
-      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plug E l'))) (.«%;%» S1 (inFr f0 E)) [.«FRAME_%{%}%» n f1 b] := by
+  have h2 : WPA I (Rd S kp r c S1 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S1 («$sof» z) → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) →
+      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plugL E.L l'))) (.«%;%» S1 (inFr f0 E)) (E.V ++ [.«FRAME_%{%}%» n f1 b] ++ E.R) := by
     unfold WPA
     useI I, noHost
-    have hk : WPK (Rd S kp r c S1 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S1 («$sof» z) → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) →
-      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plug E l')))
-        (.«%;%» S1 (inFr f0 E)) ([] ++ vs.map val.to_instr ++ []) := .done ⟨hzo, rfl, fun _ _ => by simpa using hQ _ _ hQ' hs' hvs⟩
+    have hk : WPK (Rd S kp r c S1 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S1 («$sof» z) → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) →
+      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plugL E.L l')))
+        (.«%;%» S1 (inFr f0 E)) (E.V ++ vs.map val.to_instr ++ E.R) := .done ⟨hzo, rfl, fun _ _ => hQ _ _ hQ' hs' hvs⟩
     rcases hend with rfl | ⟨instrs, hins, rfl⟩
-    · have := wp_frame_vals hzo (by simp [AllVal]) (by simp [WfL]) (by simp [WfL]) hf1 hvs hl hk
-      simpa using this
-    · have := wp_return_frame hzo (by simp [AllVal]) (by simp [WfL]) (by simp [WfL]) hf1 hws hvs hins hl hk
-      simpa using this
-  have := wpa_plug (R := Rt S kp r c S1) (Ψ := fun s l' => KR kp S1 s → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) → TW S I K busy kp Φ c r (.«%;%» s f0) (plug E l'))
-    hE.wf hf0 hE.fr h2
+    · exact wp_frame_vals hzo hE.av hE.wv hE.wr hf1 hvs hl hk
+    · exact wp_return_frame hzo hE.av hE.wv hE.wr hf1 hws hvs hins hl hk
+  have := wpa_plug (R := Rt S kp r c S1) (Ψ := fun s l' => KR kp S1 s → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) → TW S I K busy kp Φ c r (.«%;%» s f0) (plugL E.L l'))
+    (S0 := S1) (l := [.«FRAME_%{%}%» n f1 b]) hE hf0 (Nat.le_refl _) h2
   unfold WPA at this
   useI I, noHost
   refine this.mono ?_
@@ -138,13 +124,15 @@ theorem tw_enter_fn {a : addr} {yy : typeuse} {fi : funcinst} {x : idx} {ts : Li
     exact callFrame_wf (args := args) hF.hfiw hargs hF.hdsw
   refine tw_in hE hf0 (by rw [sdepth_append]; simp [sdepth]) ?_
   have h := h (.«%;%» hS hf)
-  have hg : frame.wf (inFr f0 E) := inFr_wf hE.wf hf0
+  have hg : frame.wf (inFr f0 E) := inFr_wf hE hf0
+  obtain ⟨W, hW, hWw⟩ := vals_of_allVal hE.av hE.wv
   unfold WPA
   useI I, noHost
-  have := wp_call_ref (R := Rd S kp r c S0 dp) (Φ := fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) →
-      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plug E l')))
-    (z := .«%;%» S0 (inFr f0 E)) (W := []) (rest := []) (.«%;%» hS hg) (by simp) hargs (by simp [WfL]) hyy (by simpa [«$s», «$store»] using hfi) hF.hfiw hF.hcode hF.hexp hF.ht1 hF.ht2 hF.hts hF.hx
-    hF.hbody hl hF.h1 hF.h2 hF.hds hf hF.hflat (.inl hd) (.done ⟨.«%;%» hS hg, rfl, fun _ _ => by simpa using h⟩)
+  have := wp_call_ref (R := Rd S kp r c S0 dp) (Φ := fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) →
+      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plugL E.L l')))
+    (z := .«%;%» S0 (inFr f0 E)) (W := W) (rest := E.R) (.«%;%» hS hg) hWw hargs hE.wr hyy (by simpa [«$s», «$store»] using hfi) hF.hfiw hF.hcode hF.hexp hF.ht1 hF.ht2 hF.hts hF.hx
+    hF.hbody hl hF.h1 hF.h2 hF.hds hf hF.hflat (.inl hd) (.done ⟨.«%;%» hS hg, rfl, fun _ _ => by rw [← hW]; simpa [plug] using h⟩)
+  rw [hW]
   simpa using this
 
 /-- `args; call x`에서 본문으로 -/
@@ -155,16 +143,16 @@ theorem tw_call_fn {a : addr} {fi : funcinst} {x y : idx} {ts : List valtype} {b
       TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E (args.map val.to_instr ++ [.CALL y])) := by
   have hyy : typeuse.wf (deftype.to_typeuse fi.TYPE) := typeuse_wf_of hF.hfiw
-  have hg : frame.wf (inFr f0 E) := inFr_wf hE.wf hf0
+  have hg : frame.wf (inFr f0 E) := inFr_wf hE hf0
   have hz : state.wf (.«%;%» S0 (inFr f0 E)) := .«%;%» hS hg
   refine tw_in hE hf0 (by rw [sdepth_append]; simp [sdepth]) ?_
   have k := tw_enter_fn (S := S) (I := I) (K := K) (busy := busy) (kp := kp) (Φ := Φ) (c := c) (r := r) (args := args) hE hF hS hf0 hfi hyy hargs hl hd h
   unfold WPA
   useI I, noHost
-  have := wp_ops_e (R := Rd S kp r c S0 dp) (Φ := fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plug E l') ≤ S.depth ∨ Mt S r c) →
-      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plug E l')))
-    (z := .«%;%» S0 (inFr f0 E)) (V := args.map val.to_instr) (rest := []) (ops := []) (i := .CALL y) (k := 0) (by simp) rfl hz (allVal_map args) (wfL_vals hargs) (by simp [WfL]) rfl (by simp) (by simp)
-    (.CALL hy) ?_ ?_
+  have := wp_ops_e (R := Rd S kp r c S0 dp) (Φ := fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) →
+      TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plugL E.L l')))
+    (z := .«%;%» S0 (inFr f0 E)) (V := E.V ++ args.map val.to_instr) (rest := E.R) (ops := []) (i := .CALL y) (k := 0) (by simp) rfl hz (allVal_append.mpr ⟨hE.av, allVal_map args⟩)
+    (wfL_append.mpr ⟨hE.wv, wfL_vals hargs⟩) hE.wr rfl (by simp) (by simp) (.CALL hy) ?_ ?_
   · simpa using this
   · have hr : WfL [instr.«REF.FUNC_ADDR» a, .CALL_REF (deftype.to_typeuse fi.TYPE)] := by
       simp only [WfL, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
@@ -182,22 +170,27 @@ theorem tw_call_fn {a : addr} {fi : funcinst} {x y : idx} {ts : List valtype} {b
     subst e1
     have e2 : fi' = fi := Option.some.inj ((show S0.FUNCS[a']? = some fi' from h2).symm.trans hfi)
     subst e2
-    have e3 : (args.map val.to_instr).take args.length = args.map val.to_instr := List.take_of_length_le (by simp)
-    simpa [e3] using k
+    have e3 : (E.V ++ args.map val.to_instr).take ((E.V ++ args.map val.to_instr).length - 0) = E.V ++ args.map val.to_instr := List.take_of_length_le (by omega)
+    rw [e3]
+    simpa [plug] using k
 
-/-- 도는 함수 안의 `call`: 부른 자리의 껍질 `E'`를 덧붙여 본문으로 들어간다 -/
+/-- 도는 함수 안의 `call`: 부른 자리를 덧붙여 본문으로 들어간다 -/
 theorem tw_call {a : addr} {fi : funcinst} {x y : idx} {ts : List valtype} {body : List instr} {t1 t2 : List valtype} {ds : List (Option val)}
-    {args : List val} {E' : List Lay} {dq : Nat} (hE : Fits E dp S.depth) (hE' : Fits (.fr n f [] [] :: E') dq dp) (hb : b = plug E' (args.map val.to_instr ++ [.CALL y]))
-    (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hy : idx.wf y) (hx : (inFr f E').MODULE.FUNCS[uval y]? = some a)
+    (E' : List Lay) (V R : List instr) (args : List val) (dq : Nat) (hE : Fits E dp S.depth) (hE' : FitsL (.fr n f [] [] :: E') dq dp) (hV : AllVal V) (wV : WfL V) (wR : WfL R) (dR : sdepth R ≤ dq)
+    (hb : b = plugL E' (V ++ (args.map val.to_instr ++ [.CALL y]) ++ R))
+    (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hy : idx.wf y) (hx : (inFrL f E').MODULE.FUNCS[uval y]? = some a)
     (hfi : S0.FUNCS[a]? = some fi) (hargs : ∀ v ∈ args, val.wf v) (hl : args.length = t1.length) (hd : 1 ≤ dq)
-    (h : Fits (E ++ .fr n f [] [] :: E') dq S.depth → state.wf (.«%;%» S0 (callFrame fi args ds)) →
-      TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug (E ++ .fr n f [] [] :: E') [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
+    (h : Fits (E.push n f E' V R) dq S.depth → state.wf (.«%;%» S0 (callFrame fi args ds)) →
+      TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug (E.push n f E' V R) [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   subst hb
-  have hE2 := hE.app hE'
-  have := tw_call_fn (args := args) hE2 hF hS hf0 hy (by rw [inFr_app]; exact hx) hfi hargs hl hd (h hE2)
-  rw [plug_app] at this
-  simpa [plug, Lay.put] using this
+  have hE2 := hE.push hE' hV wV wR dR
+  have := tw_call_fn (args := args) hE2 hF hS hf0 hy (by rw [inFr_push]; exact hx) hfi hargs hl hd (h hE2)
+  rwa [plug_push] at this
+
+/-- 부른 함수가 돌아온 자리 -/
+theorem tw_back {E' : List Lay} {V R l : List instr} (h : TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f (plugL E' (V ++ l ++ R))])) :
+    TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug (E.push n f E' V R) l) := by rw [plug_push]; exact h
 
 /-! ## 자기 것에 대한 원자 명령 -/
 

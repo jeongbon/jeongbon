@@ -1,4 +1,4 @@
-import Jeongbon.Rules.LockRun
+import Jeongbon.Rules.ParFn
 import Jeongbon.Assemble.Par
 
 /-!
@@ -14,7 +14,7 @@ set_option linter.unusedSectionVars false
 namespace Jeongbon.Assemble
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode
 
-theorem virt_FUNCS {s s' : store} (h : Virt s s') : s'.FUNCS = s.FUNCS := by rw [h.pm]
+theorem virt_FUNCS {s s' : store} (h : Virt s s') : s'.FUNCS = s.FUNCS := virt_fs h
 
 section
 variable (I : Impl) (m : module) (S : ConcSpec) (U : Type) [RA U]

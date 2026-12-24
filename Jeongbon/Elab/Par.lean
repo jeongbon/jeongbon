@@ -1,6 +1,5 @@
-import Jeongbon.Rules.LockRun
+import Jeongbon.Rules.ParFn
 import Jeongbon.Elab.Infer
-import Jeongbon.Lib.Mem
 
 /-!
 # 스레드 증명 엘라보레이터 (무신뢰, design.md 8.6)
@@ -359,8 +358,8 @@ def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext
     case hk' => first | rfl | exact fun _ => rfl
     all_goals (try dsimp only [uval])
     case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl)
-    case htok => rfl
-    case' hlin => refine $lin
+    case htok => first | (intro _; rfl) | assumption | (intro _h; cases _h)
+    case' hlin => first | rfl | (simp only [↓reduceIte]; refine $lin)
     any_goals (tw_is_side; tw_side)
     any_goals (tw_debt; tw_flat))))
 
@@ -368,13 +367,13 @@ elab "tw_unlock " L:term " to " a:term : tactic => twUnlock L a none
 elab "tw_unlock " L:term " to " a:term " ret " vs:term : tactic => twUnlock L a (some vs)
 
 theorem tw_reframe {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
-    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store} {E : List Lay}
+    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store} {E : Cx}
     (hz : state.wf (.«%;%» S0 f)) (h : state.wf (.«%;%» S1 f) → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b])) :
     state.wf (.«%;%» S1 f0) → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b]) :=
   fun h1 => h (.«%;%» (store_of_wf h1) (frame_of_wf hz))
 
-theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} {E : List Lay} {dp D : Nat} (hE : Fits E dp D) (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) :
-    WfL (plug E [.«FRAME_%{%}%» n f b]) := plug_wf hE.wf (wfL_one' (.«FRAME_%{%}%» (frame_of_wf hz) hb))
+theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} {E : Cx} {dp D : Nat} (hE : Fits E dp D) (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) :
+    WfL (plug E [.«FRAME_%{%}%» n f b]) := plug_wf hE (wfL_one' (.«FRAME_%{%}%» (frame_of_wf hz) hb))
 
 open Lean Meta Elab Tactic in
 /-- 자기 것(아직 아무와도 나누지 않은 바이트)에 하는 원자 명령: 보통 읽기·쓰기처럼 센다.
@@ -391,7 +390,7 @@ elab "tw_own_step" : tactic => withMainContext do
   let so ← Term.exprToSyntax so
   let k := Syntax.mkNumLit (toString k)
   let fin ← `(tactic| (
-    case hfo => apply focus_plug (Fits.wf (by assumption)); tw_focus
+    case hfo => apply focus_plug (by assumption); tw_focus
     all_goals (try dsimp only [uval])
     any_goals (tw_is_side; first | (refine wfl_frame (by assumption) (by assumption) ?_; wpe_side) | tw_side)
     any_goals (tw_flat)
@@ -407,7 +406,7 @@ elab "tw_own_step" : tactic => withMainContext do
 
 
 theorem land_end' {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
-    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 : frame} {E : List Lay} {dp n : Nat} {b : List instr} {S0 : store} {z : state}
+    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 : frame} {E : Cx} {dp n : Nat} {b : List instr} {S0 : store} {z : state}
     (S1 : store) (vs : List val) (hE : Fits E dp S.depth) (h1 : 1 ≤ dp) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
     (hQ : store.wf S1 → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E (vs.map val.to_instr))) : Land S I K busy kp Φ c r f0 E n S0 z b :=
   land_end hE h1 hf0 h fun S' ws ⟨h1, h2⟩ h3 _ => by subst h1; subst h2; exact hQ h3
@@ -420,6 +419,15 @@ elab "tw_close" : tactic => withMainContext do
     if d.isImplementationDetail then continue
     if (← isClass? d.type).isSome && d.userName.hasMacroScopes then fs := fs.push d.fvarId
   replaceMainGoal [← (← getMainGoal).tryClearMany fs]
+
+/-- 함수 표는 쓰기와 가상 변화에서 그대로 -/
+syntax "tw_funcs" : tactic
+macro_rules
+  | `(tactic| tw_funcs) => `(tactic| first
+      | assumption
+      | exact Ev.fs (by assumption)
+      | (simp only [smemSet_FUNCS]; tw_funcs)
+      | (refine (virt_fs (by assumption)).trans ?_; tw_funcs))
 
 /-- 멈춘 자리에서 `TW` 목표로 -/
 macro "tw_land" : tactic => `(tactic| (
@@ -458,12 +466,100 @@ elab "tw_end" : tactic => withMainContext do
     · wpe_fnend
       all_goals first | wpe_side | exact ⟨rfl, rfl⟩
     intro _hw
+    (try rw [plug_nil])
     first | (refine tw_done ⟨.«%;%» _hw (by assumption), rfl, rfl, _, rfl, .inl ?_⟩; rfl) | skip)))
 
-/-- 다음 원자 명령이나 함수 끝까지 -/
+open Lean Meta Elab Tactic in
+/-- 문맥에서 스레드 함수(`ThrFn`)에 닿는 `call`의 함수 번호들 -/
+def findThr : TacticM (Array (Expr × Expr)) := withMainContext do
+  let mut as := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.isAppOf ``ThrFn then as := as.push (ty.getArg! 7, d.toExpr)
+  let mut xs := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let some (_, l, r) := (← instantiateMVars d.type).eq? | continue
+    unless r.isAppOfArity ``Option.some 2 && l.isAppOf ``getElem? do continue
+    let some (_, h) := as.find? (·.1 == r.appArg!) | continue
+    let i := l.appArg!
+    if i.isAppOfArity ``uval 2 then xs := xs.push (i.appArg!, h)
+  return xs
+
+open Lean Meta Elab Tactic in
+elab "tw_wpe" : tactic => do
+  stopsRef.set { calls := (← findThr).map (·.1), enter := true }
+  try evalTactic (← `(tactic| wpe)) finally stopsRef.set {}
+
+/-- 다음 원자 명령, 스레드 함수의 `call`, 함수 끝까지 -/
 macro "tw_go" : tactic => `(tactic| (
   refine tw_run (by assumption) (by assumption) (frame_of_wf (by assumption)) (by simp [sdepth]) ?_
   tw_open
-  wpe))
+  tw_wpe))
+
+theorem fitsL_mk {E : List Lay} {dp D : Nat} (h1 : ∀ y ∈ E, y.wf) (h2 : nfr E + dp ≤ D) (h3 : ∀ l, sdepth l ≤ dp → sdepth (plugL E l) ≤ D) : FitsL E dp D := ⟨h1, h2, h3⟩
+
+open Lean Meta Elab Tactic in
+/-- `call`까지의 층들과 그 자리의 값들, 남은 명령들, 부르는 번호 -/
+partial def callPath (l : Expr) : MetaM (List Expr × List Expr × Expr × Expr) := do
+  let some es ← listElems l | throwError "tw_call: 목록 아님"
+  let mut vs := []
+  let mut es := es
+  repeat
+    match es with
+    | [] => throwError "tw_call: 다음 명령이 없음"
+    | e :: r =>
+      if ← isValExpr e then vs := vs ++ [e]; es := r
+      else
+        let e ← whnf e
+        let ty := mkConst ``instr
+        let a := e.getAppArgs
+        match e.getAppFn.constName? with
+        | some ``instr.«LABEL_%{%}%» =>
+          let (ls, v, R, y) ← callPath a[2]!
+          return (mkAppN (mkConst ``Lay.lb) #[a[0]!, a[1]!, ← mkListLit ty vs, ← mkListLit ty r] :: ls, v, R, y)
+        | some ``instr.«HANDLER_%{%}%» =>
+          let (ls, v, R, y) ← callPath a[2]!
+          return (mkAppN (mkConst ``Lay.hd) #[a[0]!, a[1]!, ← mkListLit ty vs, ← mkListLit ty r] :: ls, v, R, y)
+        | some ``instr.CALL => return ([], vs, ← mkListLit ty r, a[0]!)
+        | _ => throwError "tw_call: call이 아님 {e}"
+  throwError "tw_call"
+
+open Lean Meta Elab Tactic in
+/-- 스레드 함수(`ThrFn`)를 부른다. 남는 목표: 그 계약(`P args …`), 이어질 증명이 그 안에 있다. -/
+elab "tw_call" : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  unless t.getAppFn.isConstOf ``TW do throwError "tw_call: TW 목표가 아님"
+  let some [fr] ← listElems t.appArg!.appArg! | throwError "tw_call: 프레임이 아님"
+  let (ls, vs, R, y) ← callPath fr.appArg!
+  let some (_, h) := (← findThr).find? (·.1 == y) | throwError "tw_call: 계약(ThrFn)을 모르는 함수 {y}"
+  let ty ← instantiateMVars (← inferType h)
+  let some k ← (evalNat (ty.getArg! 8)).run | throwError "tw_call: 인자 수"
+  let toVal (e : Expr) : TacticM Expr := do
+    if let some v ← instrToVal? (← whnfR e) then return v else throwError "tw_call: 상수가 아닌 인자"
+  let as ← Term.exprToSyntax (← mkListLit (mkConst ``val) (← (vs.drop (vs.length - k)).mapM toVal))
+  let V ← Term.exprToSyntax (← mkListLit (mkConst ``instr) (vs.take (vs.length - k)))
+  let R ← Term.exprToSyntax R
+  let E ← Term.exprToSyntax (← mkListLit (mkConst ``Lay) ls)
+  let h ← Term.exprToSyntax h
+  evalTactic (← `(tactic| (
+    refine tw_callT $h $E $V $R $as (by assumption) (by assumption) (by assumption) ?hE' ?hV ?wV ?wR ?dR ?hb ?hfs ?hy ?hx ?hargs ?hl ?h
+    case hE' =>
+      refine fitsL_mk ?_ (by simp [nfr]) (by intro _l _hl; simp [plugL, Lay.put, sdepth] <;> omega)
+      simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, Lay.wf]
+      (repeat' refine And.intro ?_ ?_) <;> first | exact frame_of_wf (by assumption) | (simp [AllVal, WfL]; done) | wpe_side
+    case hV => first | (simp [AllVal]; done) | wpe_side
+    case wV => first | (simp [WfL]; done) | wpe_side
+    case wR => first | (simp [WfL]; done) | wpe_side
+    case dR => simp [sdepth]
+    case hb => rfl
+    case hfs => tw_funcs
+    case hy => first | assumption | exact .«%» (by decide) | wpe_side
+    case hx => first | assumption | (simp only [inFrL]; assumption)
+    case hargs => first | (simp; done) | wpe_side
+    case hl => rfl
+    case' h => (try simp only [plugL, Lay.put]); (try dsimp only))))
 
 end Jeongbon.Logic.Conc

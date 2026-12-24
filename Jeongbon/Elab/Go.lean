@@ -486,6 +486,8 @@ structure Stops where
   calls : Array Expr := #[]
   /-- 다음에 만나는 루프 머리 하나는 지나간다 -/
   skip : Bool := false
+  /-- 루프 머리에서는 멈추지 않는다 (스레드 증명) -/
+  enter : Bool := false
   deriving Inhabited
 
 initialize stopsRef : IO.Ref Stops ← IO.mkRef {}
@@ -498,7 +500,7 @@ def hasStop (e : Expr) : BaseIO Bool := return hasStopW (← stopsRef.get) e
 /-- 멈추는 루프 머리인가 -/
 def loopStop (e : Expr) : BaseIO Bool := do
   let st ← stopsRef.get
-  return !st.calls.isEmpty && !st.skip && hasStopW { st with skip := false } e
+  return !st.enter && !st.calls.isEmpty && !st.skip && hasStopW { st with skip := false } e
 
 /-- 목록의 다음 redex가 멈추는 명령인가 -/
 partial def atStop (l : Expr) : MetaM Bool := do

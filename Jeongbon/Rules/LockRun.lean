@@ -57,7 +57,7 @@ section
 variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
   {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
   {g : frame} {V0 : List instr} {t : Inn} {so : Option sz} {x : memidx} {ao : memarg} {k m a : Nat} {k' : List instr → List instr}
-  {ι cb : Nat} {D : Nat × Nat → Bool} {Inv : S.A → store → Prop} {C : Nat → Prop} {y : ILoc} {vw : Nat → Nat} {b' : Nat → List instr} {E : List Lay} {dp : Nat}
+  {ι cb : Nat} {D : Nat × Nat → Bool} {Inv : S.A → store → Prop} {C : Nat → Prop} {tk : Bool} {y : ILoc} {vw : Nat → Nat} {b' : Nat → List instr} {E : Cx} {dp : Nat}
 
 theorem sameOut_trans {D : Nat × Nat → Bool} {y : ILoc} {S0 S1 S2 : store} (h : SameOut (fun _ => false) y S0 S1) (h' : SameOut D y S1 S2) : SameOut D y S0 S2 :=
   fun a k h1 h2 => (h' a k h1 h2).trans (h a k rfl h2)
@@ -122,14 +122,14 @@ theorem nx_go {z l} (h : TW S I K busy kp Φ c r z l) : Nx S I K busy kp Φ ι c
 
 open Classical in
 /-- **락을 쥐지 않은 스레드의 원자 명령** -/
-theorem tw_word (L : LockAt K busy ι y D Inv C) (hv : AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) y vw (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]))
+theorem tw_word (L : LockAt K busy ι y D Inv C tk) (hv : AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) y vw (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]))
     (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
     (hsh : Shr S0 y.a) (hb : y.off + y.len ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY y i → r.π (y.a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a)
-    (πD : ∀ c, D c = true → r.π c = none) (hho : ∀ i ∈ r.hold, i < ι) (htok : r.tok = none)
+    (πD : ∀ c, D c = true → r.π c = none) (hho : ∀ i ∈ r.hold, i < ι) (htok : tk = true → r.tok = none)
     (hDin : ∀ c, D c = true → c.2 < (smbytes S0 g.MODULE x).length) (hd : ∀ w, sdepth (b' w) + 1 ≤ dp)
     (got : vw 0 ≠ 0 → ∀ S' s, state.wf (.«%;%» S' f) → Virt S0 S' → SameOut D y S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' y.a →
-      Inv s S' → TW S I K busy kp Φ none ((r.lock D s ι).pay ι (C (vw 0))) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' 0)]))
+      Inv s S' → TW S I K busy kp Φ none ((r.lock D s ι tk).pay ι (C (vw 0))) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' 0)]))
     (zero : vw 0 = 0 → ∀ S', state.wf (.«%;%» S' f) → Virt S0 S' → SameOut D y S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' y.a →
       TW S I K busy kp Φ c r (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' 0)]))
     (held : ∀ S' w, w ≠ 0 → w < 2 ^ (8 * y.len) → state.wf (.«%;%» S' f) → Virt S0 S' → SameOut (fun _ => false) y S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' y.a →
@@ -170,7 +170,7 @@ theorem tw_word (L : LockAt K busy ι y D Inv C) (hv : AtV I f0 (plug E [.«FRAM
 /-! ## 기다리는 루프 -/
 
 /-- 갈래: 자리 `G` 가운데 하나에 순차로 닿는다 -/
-def spinC (S : ConcSpec) {U : Type} [RA U] (I : Impl) (kp : Prop) (r : TR S.A U) (ι : Nat) (f0 : frame) (E : List Lay) (n : Nat)
+def spinC (S : ConcSpec) {U : Type} [RA U] (I : Impl) (kp : Prop) (r : TR S.A U) (ι : Nat) (f0 : frame) (E : Cx) (n : Nat)
     (G : List Nat → store → frame → List instr → Prop) : Cls :=
   ⟨ι, fun d z l => (∀ i ∈ d, i = ι) ∧ sdepth l ≤ S.depth ∧ WPA I (Rt S kp r (some ⟨ι, fun _ _ _ => False⟩) («$sof» z))
     (fun z l => state.wf z ∧ ∃ S' f' b', z = .«%;%» S' f0 ∧ l = plug E [.«FRAME_%{%}%» n f' b'] ∧ state.wf (.«%;%» S' f') ∧ G d S' f' b') z l⟩
@@ -204,15 +204,15 @@ theorem nx_back {G : List Nat → store → frame → List instr → Prop} {r0 :
   .inl ⟨_, rfl, rfl, hdb, hE.dep _ (by simpa [sdepth] using hd), wpa_ctx (Ψ := fun z b => G r.debt («$sof» z) («$fof» z) b) hE hf0 hf (by omega) h⟩
 
 /-- **락 얻기**: 락을 얻는 원자 명령 하나를 될 때까지 되풀이하는 루프 -/
-theorem tw_lock_word (L : LockAt K busy ι y D Inv C) (hv : AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) y vw (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]))
+theorem tw_lock_word (L : LockAt K busy ι y D Inv C tk) (hv : AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) y vw (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]))
     (hv0 : vw 0 ≠ 0) (hvw : ∀ w, w ≠ 0 → vw w ≠ 0 ∧ (C w → C (vw w)))
     (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hf0 : frame.wf f0) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
     (hsh : Shr S0 y.a) (hb : y.off + y.len ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY y i → r.π (y.a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a)
-    (πD : ∀ c, D c = true → r.π c = none) (hho : ∀ i ∈ r.hold, i < ι) (htok : r.tok = none) (hdb : r.debt = [])
+    (πD : ∀ c, D c = true → r.π c = none) (hho : ∀ i ∈ r.hold, i < ι) (htok : tk = true → r.tok = none) (hdb : r.debt = [])
     (hDin : ∀ c, D c = true → c.2 < (smbytes S0 g.MODULE x).length) (hd0 : sdepth b + 1 ≤ dp) (hd : ∀ w, sdepth (b' w) + 1 ≤ dp)
     (ok : ∀ S' s, state.wf (.«%;%» S' f) → Virt S0 S' → SameOut D y S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' y.a →
-      Inv s S' → TW S I K busy kp Φ none (r.lock D s ι) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' 0)]))
+      Inv s S' → TW S I K busy kp Φ none (r.lock D s ι tk) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' 0)]))
     (no : ∀ S' w, w ≠ 0 → w < 2 ^ (8 * y.len) → state.wf (.«%;%» S' f) → Virt S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length →
       WPA I (Rd S kp r (some ⟨ι, fun _ _ _ => False⟩) S' dp).down (fun z b1 => z = .«%;%» S' f ∧ b1 = b) (.«%;%» S' f) (b' w)) :
     TW S I K busy kp Φ none r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
@@ -227,7 +227,7 @@ theorem tw_lock_word (L : LockAt K busy ι y D Inv C) (hv : AtV I f0 (plug E [.�
   refine tw_word (cb := cb) L hv hE hz1 hx hkn ((shr_virt hV1).2 hsh) (by rw [hlen hV1]; exact hb) πy (fun a k q h => (shr_virt hV1).2 (πs a k q h))
     πD hho htok (fun c hc => by rw [hlen hV1]; exact hDin c hc) hd ?_ (fun h => absurd h hv0) ?_
   · intro _ S' s h1 h2 h3 h4 h5 h6
-    rw [pay_nil (show (r.lock D s ι).debt = [] from hdb)]
+    rw [pay_nil (show (r.lock D s ι tk).debt = [] from hdb)]
     exact ok S' s h1 (virt_trans hV1 h2) (sameOut_trans hO1 h3) (h4.trans (hlen hV1)) h5 h6
   · intro S' w hw hwl h1 h2 h3 h4 h5
     refine ⟨(hvw w hw).1, (hvw w hw).2, ?_⟩
@@ -243,44 +243,44 @@ theorem tw_lock_word (L : LockAt K busy ι y D Inv C) (hv : AtV I f0 (plug E [.�
 /-! ## 명령마다: 껍질 안의 값 꼴 -/
 
 theorem atV_load_ctx (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S0 f)) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
-    (hfo : focus (inFr f0 E) [.«FRAME_%{%}%» n f b] = some (g, V0 ++ [.CONST .I32 (uN.«%» m)], .«ATOMIC.LOAD» t so x ao, k'))
-    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = [.«FRAME_%{%}%» n f (b' w)]) :
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m)], .«ATOMIC.LOAD» t so x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = b' w) :
     AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) ⟨a, m + uval ao.OFFSET, k⟩ (fun w => w) (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]) := by
   have hf : frame.wf f := by cases hz; assumption
-  have := atV_load (I := I) hf0 (plug_wf hE.wf (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE.wf hfo)
+  have := atV_load (I := I) hf0 (plug_wf hE (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE hfo)
   simpa only [hk'] using this
 
 theorem atV_rmw_ctx {v : Nat} {op : atomicop} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S0 f)) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
-    (hfo : focus (inFr f0 E) [.«FRAME_%{%}%» n f b] = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.RMW» t so op x ao, k'))
-    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = [.«FRAME_%{%}%» n f (b' w)]) (hv : v < 2 ^ wd t) :
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.RMW» t so op x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = b' w) (hv : v < 2 ^ wd t) :
     AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) ⟨a, m + uval ao.OFFSET, k⟩ (fun w => aop t op w v % 2 ^ (8 * k)) (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]) := by
   have hf : frame.wf f := by cases hz; assumption
-  have := atV_rmw (I := I) hf0 (plug_wf hE.wf (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE.wf hfo) hv
+  have := atV_rmw (I := I) hf0 (plug_wf hE (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE hfo) hv
   simpa only [hk'] using this
 
 theorem atV_cas_ctx {e v : Nat} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S0 f)) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
-    (hfo : focus (inFr f0 E) [.«FRAME_%{%}%» n f b] = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t e), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.CMPXCHG» t so x ao, k'))
-    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = [.«FRAME_%{%}%» n f (b' w)]) (he : e < 2 ^ wd t) (hv : v < 2 ^ wd t) :
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t e), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.CMPXCHG» t so x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = b' w) (he : e < 2 ^ wd t) (hv : v < 2 ^ wd t) :
     AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) ⟨a, m + uval ao.OFFSET, k⟩ (fun w => if w = e % 2 ^ (8 * k) then v % 2 ^ (8 * k) else w) (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]) := by
   have hf : frame.wf f := by cases hz; assumption
-  have := atV_cas (I := I) hf0 (plug_wf hE.wf (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE.wf hfo) he hv
+  have := atV_cas (I := I) hf0 (plug_wf hE (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE hfo) he hv
   simpa only [hk'] using this
 
 /-! ## 놓기 -/
 
 open Classical in
 /-- 놓기의 공통 부분 -/
-theorem tw_free {s s' : S.A} {st' : CallSt} {rd : Bool} {wr : List byte → Bool} {W : List byte → List byte} (L : LockAt K busy ι y D Inv C)
+theorem tw_free {s s' : S.A} {st' : CallSt} {rd : Bool} {wr : List byte → Bool} {W : List byte → List byte} (L : LockAt K busy ι y D Inv C tk)
     (hat : AtF I f0 (plug E [.«FRAME_%{%}%» n f b]) y rd wr W (fun bs => plug E [.«FRAME_%{%}%» n f (b' (ldv bs))]))
     (hW : ∀ bs, bs.length = y.len → ldv (W bs) = 0) (hN : ∀ bs, wr bs = true)
     (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
     (hsh : Shr S0 y.a) (hb : y.off + y.len ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY y i → r.π (y.a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a)
-    (πD : ∀ c, D c = true → r.π c = some 1) (htok : r.tok = some s)
+    (πD : ∀ c, D c = true → r.π c = some 1) (htok : tk = true → r.tok = some s)
     (hDin : ∀ c, D c = true → c.2 < (smbytes S0 g.MODULE x).length) (hd : ∀ w, sdepth (b' w) + 1 ≤ dp)
-    (hlin : Lin S s s' r.st st') (hInv : Inv s' S0)
+    (hlin : if tk = true then Lin S s s' r.st st' else st' = r.st) (hInv : Inv s' S0)
     (ok : ∀ S' w, (rd = true → w ≠ 0) → w < 2 ^ (8 * y.len) → state.wf (.«%;%» S' f) → Virt S0 S' → SameOut (fun _ => false) y S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' y.a →
-      TW S I K busy kp Φ none ((r.unlock D st' ι).due ι (∃ v, (rd = true → v = w) ∧ C v)) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' w)])) :
+      TW S I K busy kp Φ none ((r.unlock D st' ι tk).due ι (∃ v, (rd = true → v = w) ∧ C v)) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' w)])) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   have hS : store.wf S0 := by cases hz; assumption
   have hf : frame.wf f := by cases hz; assumption
@@ -301,42 +301,42 @@ theorem tw_free {s s' : S.A} {st' : CallSt} {rd : Bool} {wr : List byte → Bool
     · exact h.resolve_right ‹_›
 
 /-- **락 놓기** (원자 쓰기로 0). 다툼을 표시하는 락이면 깨울 빚을 진다. -/
-theorem tw_unlock_store {s s' : S.A} {st' : CallSt} {b' : List instr} (L : LockAt K busy ι ⟨a, m + uval ao.OFFSET, k⟩ D Inv C)
+theorem tw_unlock_store {s s' : S.A} {st' : CallSt} {b' : List instr} (L : LockAt K busy ι ⟨a, m + uval ao.OFFSET, k⟩ D Inv C tk)
     (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hf0 : frame.wf f0) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
-    (hfo : focus (inFr f0 E) [.«FRAME_%{%}%» n f b] = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t 0)], .«ATOMIC.STORE» t so x ao, k'))
-    (hk' : k' V0 = [.«FRAME_%{%}%» n f b']) (hkn : r.kn ι = some (⟨a, m + uval ao.OFFSET, k⟩, cb))
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t 0)], .«ATOMIC.STORE» t so x ao, k'))
+    (hk' : k' V0 = b') (hkn : r.kn ι = some (⟨a, m + uval ao.OFFSET, k⟩, cb))
     (hsh : Shr S0 a) (hb : m + uval ao.OFFSET + k ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY ⟨a, m + uval ao.OFFSET, k⟩ i → r.π (a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a)
-    (πD : ∀ c, D c = true → r.π c = some 1) (htok : r.tok = some s)
+    (πD : ∀ c, D c = true → r.π c = some 1) (htok : tk = true → r.tok = some s)
     (hDin : ∀ c, D c = true → c.2 < (smbytes S0 g.MODULE x).length) (hd : sdepth b' + 1 ≤ dp)
-    (hlin : Lin S s s' r.st st') (hInv : Inv s' S0)
+    (hlin : if tk = true then Lin S s s' r.st st' else st' = r.st) (hInv : Inv s' S0)
     (ok : ∀ S', state.wf (.«%;%» S' f) → Virt S0 S' → SameOut (fun _ => false) ⟨a, m + uval ao.OFFSET, k⟩ S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' a →
-      TW S I K busy kp Φ none ((r.unlock D st' ι).due ι (∃ v, C v)) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f b'])) :
+      TW S I K busy kp Φ none ((r.unlock D st' ι tk).due ι (∃ v, C v)) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f b'])) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   have hf : frame.wf f := by cases hz; assumption
   have hW1 : WfL [.«FRAME_%{%}%» n f b] := wfL_one' (.«FRAME_%{%}%» hf hl)
-  have hat := atF_store (I := I) hf0 (plug_wf hE.wf hW1) hx hs (focus_plug hE.wf hfo) (Nat.pos_of_ne_zero (by cases t <;> simp [wd]))
+  have hat := atF_store (I := I) hf0 (plug_wf hE hW1) hx hs (focus_plug hE hfo) (Nat.pos_of_ne_zero (by cases t <;> simp [wd]))
   simp only [hk'] at hat
   refine tw_free (b' := fun _ => b') L hat (fun bs _ => by rw [leb_ldv]; simp) (fun _ => rfl) hE hz hx hkn hsh hb πy πs πD htok hDin (fun _ => hd) hlin hInv ?_
   intro S' w _ _ h1 h2 h3 h4 h5
   simpa using ok S' h1 h2 h3 h4 h5
 
 /-- **락 놓기** (맞바꾸기로 0). 읽은 값이 다툼을 뜻하면 깨울 빚을 진다. -/
-theorem tw_unlock_xchg {s s' : S.A} {st' : CallSt} (L : LockAt K busy ι ⟨a, m + uval ao.OFFSET, k⟩ D Inv C)
+theorem tw_unlock_xchg {s s' : S.A} {st' : CallSt} (L : LockAt K busy ι ⟨a, m + uval ao.OFFSET, k⟩ D Inv C tk)
     (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hf0 : frame.wf f0) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
-    (hfo : focus (inFr f0 E) [.«FRAME_%{%}%» n f b] = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t 0)], .«ATOMIC.RMW» t so .XCHG x ao, k'))
-    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = [.«FRAME_%{%}%» n f (b' w)]) (hkn : r.kn ι = some (⟨a, m + uval ao.OFFSET, k⟩, cb))
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t 0)], .«ATOMIC.RMW» t so .XCHG x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = b' w) (hkn : r.kn ι = some (⟨a, m + uval ao.OFFSET, k⟩, cb))
     (hsh : Shr S0 a) (hb : m + uval ao.OFFSET + k ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY ⟨a, m + uval ao.OFFSET, k⟩ i → r.π (a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a)
-    (πD : ∀ c, D c = true → r.π c = some 1) (htok : r.tok = some s)
+    (πD : ∀ c, D c = true → r.π c = some 1) (htok : tk = true → r.tok = some s)
     (hDin : ∀ c, D c = true → c.2 < (smbytes S0 g.MODULE x).length) (hd : ∀ w, sdepth (b' w) + 1 ≤ dp)
-    (hlin : Lin S s s' r.st st') (hInv : Inv s' S0)
+    (hlin : if tk = true then Lin S s s' r.st st' else st' = r.st) (hInv : Inv s' S0)
     (ok : ∀ S' w, w ≠ 0 → w < 2 ^ (8 * k) → state.wf (.«%;%» S' f) → Virt S0 S' → SameOut (fun _ => false) ⟨a, m + uval ao.OFFSET, k⟩ S0 S' → (smbytes S' g.MODULE x).length = (smbytes S0 g.MODULE x).length → Shr S' a →
-      TW S I K busy kp Φ none ((r.unlock D st' ι).due ι (C w)) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' w)])) :
+      TW S I K busy kp Φ none ((r.unlock D st' ι tk).due ι (C w)) (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (b' w)])) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   have hf : frame.wf f := by cases hz; assumption
   have hW1 : WfL [.«FRAME_%{%}%» n f b] := wfL_one' (.«FRAME_%{%}%» hf hl)
-  have hat := atF_rmw (I := I) hf0 (plug_wf hE.wf hW1) hx hs (focus_plug hE.wf hfo) (Nat.pos_of_ne_zero (by cases t <;> simp [wd]))
+  have hat := atF_rmw (I := I) hf0 (plug_wf hE hW1) hx hs (focus_plug hE hfo) (Nat.pos_of_ne_zero (by cases t <;> simp [wd]))
   simp only [hk'] at hat
   refine tw_free L hat (fun bs _ => by rw [leb_ldv]; exact aop_xchg0 _ _ _) (fun _ => rfl) hE hz hx hkn hsh hb πy πs πD htok hDin hd hlin hInv ?_
   intro S' w h0 hw h1 h2 h3 h4 h5
@@ -346,21 +346,21 @@ theorem tw_unlock_xchg {s s' : S.A} {st' : CallSt} (L : LockAt K busy ι ⟨a, m
 
 /-- **`memory.atomic.wait32`**: 기대한 값 `v`가 다툼을 뜻할 때만 한다. 값이 달라 바로 돌아오거나(1), 깨어나거나(0, 빚을 진다),
 제한 시간이 지난다(2). -/
-theorem tw_wait_word {v tmo : Nat} {κ : Cls} (L : LockAt K busy ι ⟨a, m + uval ao.OFFSET, 4⟩ D Inv C) (hκ : κ.ι = ι)
+theorem tw_wait_word {v tmo : Nat} {κ : Cls} (L : LockAt K busy ι ⟨a, m + uval ao.OFFSET, 4⟩ D Inv C tk) (hκ : κ.ι = ι)
     (hE : Fits E dp S.depth) (hx : maddr g x = some a)
-    (hfo : focus (inFr f0 E) [.«FRAME_%{%}%» n f b] = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST .I32 (uN.«%» v), .CONST .I64 (uN.«%» tmo)], .«MEMORY.ATOMIC.WAIT» .I32 x ao, k'))
-    (hk' : ∀ w, k' (V0 ++ [.CONST .I32 (uN.«%» w)]) = [.«FRAME_%{%}%» n f (b' w)]) (hv : v < 2 ^ 32) (hv0 : v ≠ 0) (hC : C v)
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST .I32 (uN.«%» v), .CONST .I64 (uN.«%» tmo)], .«MEMORY.ATOMIC.WAIT» .I32 x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST .I32 (uN.«%» w)]) = b' w) (hv : v < 2 ^ 32) (hv0 : v ≠ 0) (hC : C v)
     (hkn : r.kn ι = some (⟨a, m + uval ao.OFFSET, 4⟩, cb)) (hdb : r.debt = [])
     (hsh : Shr S0 a) (hb : m + uval ao.OFFSET + 4 ≤ (smbytes S0 g.MODULE x).length) (hal : (m + uval ao.OFFSET) % 4 = 0)
-    (hd : ∀ w, sdepth (k' (V0 ++ [.CONST .I32 w])) ≤ dp)
+    (hd : ∀ w, sdepth (k' (V0 ++ [.CONST .I32 w])) + 1 ≤ dp)
     (ne : TW S I K busy kp Φ (some κ) r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f (b' 1)]))
     (woke : TW S I K busy kp Φ (some κ) (r.owe [ι]) (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f (b' 0)]))
     (late : 0 ≤ («$signed_» 64 tmo).getD 0 → TW S I K busy kp Φ (some κ) r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f (b' 2)])) :
     TW S I K busy kp Φ (some κ) r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   subst hκ
   rw [smbytes_bytesOf hx] at hb
-  refine tw_wait ⟨g, _, V0, .I32, x, ao, _, .I32, uN.«%» m, uN.«%» v, uN.«%» tmo, ⟨a, m + uval ao.OFFSET, 4⟩, cb, κ, focus_plug hE.wf hfo, rfl, hx, hsh,
-    by simp [numNat, uNval, ← uNval_uval], by rfl, hb, hal, rfl, hkn, hdb, ?_, fun w => hE.dep _ (hd w), ?_, ?_, ?_⟩
+  refine tw_wait ⟨g, _, V0, .I32, x, ao, _, .I32, uN.«%» m, uN.«%» v, uN.«%» tmo, ⟨a, m + uval ao.OFFSET, 4⟩, cb, κ, focus_plug hE hfo, rfl, hx, hsh,
+    by simp [numNat, uNval, ← uNval_uval], by rfl, hb, hal, rfl, hkn, hdb, ?_, fun w => hE.dep _ (by simpa [sdepth] using hd w), ?_, ?_, ?_⟩
   · intro fv h
     refine (cont_held L fv).2 ?_
     have hy : yv ⟨a, m + uval ao.OFFSET, 4⟩ fv = v := by
@@ -375,12 +375,12 @@ theorem tw_wait_word {v tmo : Nat} {κ : Cls} (L : LockAt K busy ι ⟨a, m + uv
   · intro h; have := late h; rw [← hk' 2] at this; exact this
 
 /-- 시작 함수가 끝날 때 락 하나를 세운다. 남은 칸은 뒤의 불변식들이 쓴다. -/
-theorem splits_lock {Ys : List (Nat × ILoc)} {y : ILoc} {π : Perm} {s : S.A} {gg : U} (L : LockAt K busy ι y D Inv C) (hS : store.wf S0)
+theorem splits_lock {Ys : List (Nat × ILoc)} {y : ILoc} {π : Perm} {s : S.A} {gg : U} {tg : ExR S.A} (L : LockAt K busy ι y D Inv C tk) (hS : store.wf S0)
     (hy : ∀ i, inY y i → π (y.a, i) = some 1 ∧ bval S0 y.a i = some 0) (hD : ∀ c, D c = true → π c = some 1 ∧ (bval S0 c.1 c.2).isSome) (hInv : Inv s S0)
-    (h : Splits K busy Ys (hp (fun c => open Classical in if D c = true ∨ (c.1 = y.a ∧ inY y c.2) then none else π c) S0) ((.none, gg) : GG S.A U)) :
-    Splits K busy ((ι, y) :: Ys) (hp π S0) ((.some s, gg) : GG S.A U) := by
+    (h : Splits K busy Ys (hp (fun c => open Classical in if D c = true ∨ (c.1 = y.a ∧ inY y c.2) then none else π c) S0) ((bif tk then .none else tg, gg) : GG S.A U)) (htg : tk = true → tg = .some s) :
+    Splits K busy ((ι, y) :: Ys) (hp π S0) ((tg, gg) : GG S.A U) := by
   have hnh : ¬ LHeld y (fun _ => 0) := fun h => h (lev_zero _ _)
-  refine ⟨fun _ => 0, _, hp (πD D) S0, _, (.some s, RA.unit), fun i hi => hp_some (hy i hi).1 (hy i hi).2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h⟩
+  refine ⟨fun _ => 0, _, hp (πD D) S0, _, tkG tk s, fun i hi => hp_some (hy i hi).1 (hy i hi).2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, h⟩
   · -- 칸
     refine .trans (b := (hp (fun c => open Classical in if D c = true ∨ (c.1 = y.a ∧ inY y c.2) then none else π c) S0 ⊙ hp (πD D) S0) ⊙
       hp (fun c => open Classical in if c.1 = y.a ∧ inY y c.2 then π c else none) S0) ?_ ?_
@@ -402,9 +402,17 @@ theorem splits_lock {Ys : List (Nat × ILoc)} {y : ILoc} {π : Perm} {s : S.A} {
         (Logic.Conc.upd_unit (hp (fun c => open Classical in if c.1 = y.a ∧ inY y c.2 then π c else none) S0))
       rw [unit_op, op_comm] at this
       exact this
-  · refine (?_ : ((.some s, gg) : GG S.A U) = _) ▸ Upd.refl _
-    show _ = ((ExR.none ⊙ ExR.some s, gg ⊙ RA.unit) : GG S.A U)
-    rw [op_unit]; rfl
+  · show Upd ((tg, gg) : GG S.A U) (((bif tk then .none else tg, gg) : GG S.A U) ⊙ tkG tk s)
+    cases tk with
+    | false =>
+      have e : ((tg, gg) : GG S.A U) ⊙ tkG false s = (tg, gg) := op_unit (a := ((tg, gg) : GG S.A U))
+      show Upd ((tg, gg) : GG S.A U) (((tg, gg) : GG S.A U) ⊙ tkG false s)
+      rw [e]; exact Upd.refl _
+    | true =>
+      rw [htg rfl]
+      refine (?_ : ((.some s, gg) : GG S.A U) = _) ▸ Upd.refl _
+      show _ = ((ExR.none ⊙ ExR.some s, gg ⊙ RA.unit) : GG S.A U)
+      rw [op_unit]; rfl
   · intro a i q v h1
     obtain ⟨h2, h3⟩ := hp_own h1
     split at h2
@@ -423,9 +431,16 @@ theorem splits_lock {Ys : List (Nat × ILoc)} {y : ILoc} {π : Perm} {s : S.A} {
   · rw [L.hK]
     exact ⟨rfl, .inl ⟨hnh, s, S0, hS, fun c hc => (hD c hc).2, rfl, rfl, hInv⟩⟩
   · rw [busy_held L]; exact hnh
-  · rintro b' (h1 | h1)
-    · cases h1
-    · exact h1
+  · intro b' h1
+    cases tk with
+    | false =>
+      rcases h1 with h1 | h1
+      · exact h1
+      · cases h1
+    | true =>
+      rcases h1 with h1 | h1
+      · cases h1
+      · rw [htg rfl]; exact h1
 
 end
 end Jeongbon.Logic.Conc

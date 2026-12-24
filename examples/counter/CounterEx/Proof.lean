@@ -28,6 +28,7 @@ theorem lock : LockAt K busy 0 y D Inv where
   inv a S S' h h1 := (sld_congr (k := 4) mem0 fun i h1 h2 => (h (0, i) (by simp [rng]; omega)).symm).trans h1
   off k h := by simp [rng, inY] at h ⊢; omega
   mem c h := (rng_iff.1 h).1
+  ne := ⟨(0, 65540), by decide⟩
 
 /-- 준비된 저장소: 메모리 0이 공유되고 크기가 두 쪽이다 -/
 def Base (s : store) : Prop := Shr s 0 ∧ (smbytes s (cM M) x0).length = 131072
@@ -52,14 +53,14 @@ noncomputable def proof (I : Impl) : ConcProof I M counter Unit where
     have h0 : Base (cS M) := ⟨by unfold Shr; kernel_rfl, by kernel_rfl⟩
     obtain ⟨fi, hfi, hm, hF⟩ := fn___wasm_init_memory rfl hw
     rw [show startInstrs (startOf M) = [.CALL (.«%» 0)] by kernel_rfl]
-    refine tw_call_fn (E := []) (args := []) (a := 0) (.nil (Nat.le_refl 1000)) hF hw hf (.«%» (by decide)) (by kernel_rfl) hfi (by simp) rfl (by decide) fun hz => ?_
+    refine tw_top (tw_call_fn (E := .nil) (args := []) (a := 0) (.nil (Nat.le_refl 1000)) hF hw hf (.«%» (by decide)) (by kernel_rfl) hfi (by simp) rfl (by decide) fun hz => ?_)
     unfold callFrame at hz ⊢
     rw [hm] at hz ⊢
     refine Fn.__wasm_init_memory.thread _ rfl mem0 hf hz h0.1 h0.2 (by kernel_rfl) ?_
     intro S' hw' hfs hsh hlen e1 e2
     refine ⟨.«%;%» hw' hf, rfl, ⟨hfs, hsh, hlen⟩, rfl, rfl, ?_⟩
     have hπ : ∀ k, πall (cS M) (0, k) = some 1 := fun k => πall_own h0.1
-    refine splits_lock lock hw' (fun i hi => ⟨hπ i, bval_zero mem0 (by rw [hlen]; decide) e1 i hi.1 hi.2⟩) ?_ e2 trivial
+    refine splits_lock lock hw' (fun i hi => ⟨hπ i, bval_zero mem0 (by rw [hlen]; decide) e1 i hi.1 hi.2⟩) ?_ e2 (Ys := []) trivial fun _ => rfl
     rintro ⟨a, i⟩ hc
     obtain ⟨rfl, h1, h2⟩ := rng_iff.1 hc
     exact ⟨hπ i, bval_some mem0 (Nat.lt_of_lt_of_eq (Nat.lt_trans h2 (by decide)) hlen.symm)⟩
@@ -71,7 +72,7 @@ noncomputable def proof (I : Impl) : ConcProof I M counter Unit where
       intro s args cb f0 yy hw hfs ⟨hsh, hlen⟩ _ hargs hf0 hyy
       obtain rfl := argsOk_nil hargs
       obtain ⟨fi, hfi, hm, hF⟩ := fn_incr hfs hw
-      refine tw_enter_fn (E := []) (.nil (Nat.le_refl 1000)) hF hw hf0 hfi hyy (by simp) rfl (by decide) fun hz => ?_
+      refine tw_top (tw_enter_fn (E := .nil) (.nil (Nat.le_refl 1000)) hF hw hf0 hfi hyy (by simp) rfl (by decide) fun hz => ?_)
       unfold callFrame at hz ⊢
       rw [hm] at hz ⊢
       exact Fn.incr.thread _ rfl mem0 lock hf0 hz hsh hlen
@@ -79,7 +80,7 @@ noncomputable def proof (I : Impl) : ConcProof I M counter Unit where
       intro s args cb f0 yy hw hfs ⟨hsh, hlen⟩ _ hargs hf0 hyy
       obtain rfl := argsOk_nil hargs
       obtain ⟨fi, hfi, hm, hF⟩ := fn_get hfs hw
-      refine tw_enter_fn (E := []) (.nil (Nat.le_refl 1000)) hF hw hf0 hfi hyy (by simp) rfl (by decide) fun hz => ?_
+      refine tw_top (tw_enter_fn (E := .nil) (.nil (Nat.le_refl 1000)) hF hw hf0 hfi hyy (by simp) rfl (by decide) fun hz => ?_)
       unfold callFrame at hz ⊢
       rw [hm] at hz ⊢
       exact Fn.get.thread _ rfl mem0 lock hf0 hz hsh hlen
