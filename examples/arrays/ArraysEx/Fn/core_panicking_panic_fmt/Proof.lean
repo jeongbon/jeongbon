@@ -5,8 +5,8 @@ import ArraysEx.Fn.core_panicking_panic_fmt.Deps
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
 
-jb_fn ArraysEx.Fn.core_panicking_panic_fmt (a0 : Nat) (a1 : Nat) (a2 : Nat) may_trap
-  requires False ∧ args = [i32c a0, i32c a1, i32c a2] ∧ S.FUNCS = fs ∧ a0 < 2 ^ 32 ∧ a1 < 2 ^ 32 ∧ a2 < 2 ^ 32
+jb_fn ArraysEx.Fn.core_panicking_panic_fmt (a0 : Nat) (a1 : Nat) (a2 : Nat)
+  requires False
   ensures True
 
 end ArraysEx

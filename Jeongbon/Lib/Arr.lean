@@ -175,10 +175,10 @@ elab "arr_mods" : tactic => do
 /-- 주소·범위 부수 조건 -/
 macro "arr_side" : tactic => `(tactic| first
   | omega
-  | wpe_mrng
   | ((simp only [List.length_map, List.length_zipWith, List.length_replicate, List.length_range, List.length_reverse,
-        List.length_take, List.length_drop, List.length_append, wds_length, Nat.min_def])
+        List.length_take, List.length_drop, List.length_append, List.length_cons, List.length_nil, wds_length, Nat.min_def])
      all_goals ((repeat' split) <;> omega))
+  | wpe_mrng
   -- 마지막 갈래에서는 `all_goals`가 실패를 기록만 하고 넘어간다: 실패가 실패로 남게 한다
   | fail "arr_side")
 
@@ -264,6 +264,84 @@ elab "arr_lens" : tactic => do
     replaceMainGoal [g]
     evalTacStr (← `(tactic| (try simp only [wds_length, List.length_take, List.length_drop] at $(mkIdent `_ln):ident)))
 
+/-- 갈래에서 정해진 조건식을 푼다 -/
+macro "arr_cond" : tactic => `(tactic| simp (disch := first | with_reducible assumption | omega) only [decide_eq_true_eq, ite_eq_left, ite_eq_right,
+  List.append_nil, List.nil_append, List.length_append, List.length_cons, List.length_nil, Nat.zero_add, Nat.add_zero])
+
+open Lean Meta Elab Tactic in
+/-- 바뀐 메모리의 읽기를 틀(`Eff`)을 따라 처음 메모리의 읽기로 되돌린다: 가정과 목표 모두. 목록의 앞부분도 한 모양으로 적는다. -/
+elab "arr_base" : tactic => do
+  let effs ← withMainContext do
+    return (← (← getLCtx).foldlM (init := #[]) fun a d => do
+      if d.isImplementationDetail then return a
+      let t ← instantiateMVars d.type
+      return if t.isAppOf ``Eff && t.appFn!.appArg!.isFVar then a.push (d.fvarId, t.appFn!.appArg!) else a)
+  if effs.isEmpty then return
+  let isT (t : Expr) : Bool := (t.find? (·.isAppOf ``List.filter)).isSome
+  let (lds, flt) ← withMainContext do
+    let mut acc : Array Expr := #[]
+    let mut flt := isT (← instantiateMVars (← getMainTarget))
+    let mut tys := #[← instantiateMVars (← getMainTarget)]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← Meta.isProp d.type do continue
+      let t ← instantiateMVars d.type
+      if isT t then flt := true
+      if t.isForall && !t.isArrow then continue
+      tys := tys.push t
+    for t in tys do
+      for x in termsOf ``sld32 4 t do unless acc.contains x || x.hasLooseBVars do acc := acc.push x
+    return (acc, flt)
+  unless flt do return
+  let mut eqs : Array (TSyntax `ident) := #[]
+  for x in lds do
+    let some (h, _) := effs.find? (·.2 == x.getArg! 0) | continue
+    let saved ← saveState
+    let nm := mkIdent (← mkFreshUserName `_be)
+    try
+      withMainContext do
+        let hs ← Term.exprToSyntax (mkFVar h)
+        let xs ← Term.exprToSyntax x
+        evalTacStr (← `(tactic| have $nm:ident : $xs = _ := Eff.ldg $hs _ (by wpe_mrng) (by first | (intro _a _ha _hb; (try dsimp only); omega) | wpe_addr)))
+      eqs := eqs.push nm
+    catch _ => restoreState saved
+  unless eqs.isEmpty do
+    -- 규칙이 된 등식 자신은 고치지 않도록, 다른 가정과 목표만
+    let names ← withMainContext do
+      let mut acc := #[]
+      for d in ← getLCtx do
+        if d.isImplementationDetail || eqs.any (·.getId == d.userName) then continue
+        unless ← Meta.isProp d.type do continue
+        let t ← instantiateMVars d.type
+        if t.isForall && !t.isArrow then continue
+        if lds.any fun x => (t.find? (· == x)).isSome then acc := acc.push d.fvarId
+      return acc
+    for h in names do
+      withMainContext do
+        let some d := (← getLCtx).find? h | return
+        let nm := mkIdent d.userName
+        try evalTacStr (← `(tactic| simp only [$[$eqs:ident],*] at $nm:ident)) catch _ => pure ()
+    try evalTacStr (← `(tactic| simp only [$[$eqs:ident],*])) catch _ => pure ()
+  -- `take k (배열 n칸)`을 `배열 k칸`으로
+  let tk ← withMainContext do
+    let mut acc := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if (t.find? (·.isAppOf ``List.take)).isSome && !t.isForall then acc := acc.push d.fvarId
+    return acc
+  for h in tk do
+    withMainContext do
+      let some d := (← getLCtx).find? h | return
+      let hs ← Term.exprToSyntax (mkFVar d.fvarId)
+      try
+        let nm := mkIdent (← mkFreshUserName `_tk)
+        evalTacStr (← `(tactic| (have $nm:ident := $hs; simp (disch := omega) only [wds_take] at $nm:ident)))
+        let g ← getMainGoal
+        setGoals [← g.tryClear h]
+      catch _ => pure ()
+  try evalTacStr (← `(tactic| simp (disch := omega) only [wds_take])) catch _ => pure ()
+
 theorem ite_bnd {p : Prop} [Decidable p] {a b : Nat} : (if p then a else b) = a ∨ (if p then a else b) = b := by split <;> simp
 
 open Lean Meta Elab Tactic in
@@ -282,9 +360,18 @@ open Lean Meta Elab Tactic Jeongbon.Elab in
 /-- 상수 길이의 배열을 불변식에 나오는 "앞 `e`칸"에 이어 적는다: `wds S m p 1000` → `wds S m p (5*q + 5)` -/
 elab "arr_len" : tactic => do
   let ts ← withMainContext do return termsOf ``wds 4 (← instantiateMVars (← getMainTarget))
+  -- 앞 `e`칸은 가정(불변식)에서도 찾는다
+  let us ← withMainContext do
+    let mut acc := ts
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let t ← instantiateMVars d.type
+      if t.isForall then continue
+      for x in termsOf ``wds 4 t do unless acc.contains x || x.hasLooseBVars do acc := acc.push x
+    return acc
   for t in ts do
     unless t.appArg!.nat?.isSome || t.appArg!.rawNatLit?.isSome do continue
-    let some u := ts.find? fun u => u.appFn! == t.appFn! && u != t && u.appArg!.nat?.isNone && u.appArg!.rawNatLit?.isNone | continue
+    let some u := us.find? fun u => u.appFn! == t.appFn! && u != t && u.appArg!.nat?.isNone && u.appArg!.rawNatLit?.isNone | continue
     for d in [0:65] do
       let saved ← saveState
       let ok ← try
@@ -304,7 +391,7 @@ macro "arr_acc" : tactic => `(tactic| (
   first
     | done
     | with_reducible rfl
-    | ((try (arr_len; arr_step)); (try wpe_frame); (try arr_unify)
+    | ((try arr_len); (try arr_step); (try wpe_frame); (try arr_unify); (try arr_cond)
        first
         | done
         | with_reducible rfl
@@ -317,22 +404,77 @@ macro "arr_acc" : tactic => `(tactic| (
 open Lean Meta Elab Tactic in
 /-- 앞서 처리한 칸의 사실(`Upto`)로 닫는다 -/
 elab "arr_prev" : tactic => withMainContext do
-  for d in (← getLCtx).decls.toArray.reverse.filterMap id do
+  let hs := (← (← getLCtx).foldlM (init := #[]) fun a d => do
+    if !d.isImplementationDetail && (← instantiateMVars d.type).getAppFn.isConstOf ``Upto then return a.push d.fvarId else return a).reverse
+  -- 그대로 닫히는 것이 먼저, 없으면 모양만 바꾼다
+  for fin in [true, false] do
+    if fin && hs.size ≤ 1 then continue
+    for h in hs do
+      let s ← saveState
+      try
+        let h ← Term.exprToSyntax (mkFVar h)
+        if fin then evalTacStr (← `(tactic| (refine (upto_def.mp $h _ ?_).trans ?_; (focus arr_side); with_reducible rfl)))
+        else evalTacStr (← `(tactic| (refine (upto_def.mp $h _ ?_).trans ?_; (focus arr_side); try with_reducible rfl)))
+        return
+      catch _ => restoreState s
+  throwError "arr_prev"
+
+open Lean Meta Elab Tactic in
+/-- 목표에 골라 담은 목록이 있을 때만 통과 -/
+elab "arr_is_app" : tactic => withMainContext do
+  unless ((← instantiateMVars (← getMainTarget)).find? (·.isAppOf ``List.filter)).isSome do throwError "arr_is_app"
+
+open Lean Meta Elab Tactic in
+/-- 칸 번호 `j`를 이어 붙인 앞 목록의 길이로 나눈다 -/
+elab "arr_cut" : tactic => withMainContext do
+  let t ← instantiateMVars (← getMainTarget)
+  let some e := t.find? fun e => e.isAppOfArity ``List.getD 4 && (e.getArg! 1).isAppOfArity ``HAppend.hAppend 6 | throwError "arr_cut"
+  let l ← Term.exprToSyntax ((e.getArg! 1).getArg! 4)
+  let j ← Term.exprToSyntax (e.getArg! 2)
+  evalTacStr (← `(tactic| (rcases Nat.lt_or_ge $j (List.length $l) with _hc | _hc <;>
+    (try simp only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add] at _hc))))
+
+open Lean Meta Elab Tactic in
+/-- 왼쪽이 바뀐 메모리의 읽기일 때: 틀을 따라 처음 메모리로 옮기고 주소를 셈으로 맞춘다 -/
+elab "arr_old" : tactic => withMainContext do
+  for d in ← getLCtx do
     if d.isImplementationDetail then continue
-    unless (← instantiateMVars d.type).getAppFn.isConstOf ``Upto do continue
+    unless (← instantiateMVars d.type).isAppOf ``Eff do continue
     let s ← saveState
     try
       let h ← Term.exprToSyntax (mkFVar d.fvarId)
-      evalTacStr (← `(tactic| (refine (upto_def.mp $h _ ?_).trans ?_; (focus arr_side); try with_reducible rfl)))
+      evalTacStr (← `(tactic| (refine (Eff.ldg $h _ ?_ ?_).trans ?_
+                               focus omega
+                               focus (intro _a _ha _hb; (try dsimp only); omega)
+                               first | with_reducible rfl | exact congrArg (sld32 _ _ _) (by omega))))
       return
     catch _ => restoreState s
-  throwError "arr_prev"
+  throwError "arr_old"
+
+/-- 이어 붙인 목록의 칸: 앞이냐 뒤냐로 나눈다 -/
+macro "arr_app" : tactic => `(tactic| (
+  arr_is_app
+  repeat' first
+    | (rw [getD_app_left (by arr_side)])
+    | (rw [getD_app_right (by arr_side)])
+  (try simp only [List.length_append, List.length_cons, List.length_nil, Nat.zero_add])
+  (try simp (disch := arr_side) only [getD_one, getD_drop, getD_wds])
+  first
+    | done
+    | with_reducible rfl
+    | (arr_prev; done)
+    | arr_old
+    | (arr_unify; done)
+    | (wpe_frame; first | done | with_reducible rfl)
+    | (wpe_congr; done)
+    | (wpe_frame; wpe_congr; done)))
 
 /-- 칸 하나의 값: 목록 쪽을 안으로 풀고, 바뀌지 않은 자리의 읽기를 처음 저장소로 옮겨 맞춘다 -/
 macro "arr_val" : tactic => `(tactic| first
   | (exfalso; omega)
   | with_reducible assumption
   | (arr_prev; done)
+  | arr_app
   | ((try arr_prev)
      (try simp (disch := arr_side) only [getD_map, getD_zipWith, getD_replicate, getD_range, getD_reverse, getD_take, getD_drop, getD_wds, wds_length, wpe_ld])
      first
@@ -353,6 +495,7 @@ macro "arr_mlen" : tactic => `(tactic| (
 
 /-- `Upto`: 칸마다, 쓰기를 바깥부터 벗긴다 -/
 macro "arr_upto" : tactic => `(tactic| (
+  (try (arr_is_app; (try arr_step); (try arr_unify); (try arr_cond); (try arr_lens)))
   rw [upto_def]; intro _j _hj
   repeat' (with_reducible refine ld_set_cases (by arr_mlen) (by omega) (by first | omega | (wpe_small; done)) ?_ ?_ <;> intro _he)
   all_goals (try arr_substj _he _j)
@@ -371,11 +514,22 @@ elab "arr_is " n:ident : tactic => withMainContext do
   let t := if t.isAppOfArity ``Eq 3 then t.appFn!.appArg! else t
   unless t.getAppFn.isConstOf n do throwError "arr_is: {t.getAppFn} {n}"
 
+/-- `앞 ++ 뒤`의 칸마다: 앞이면 불변식에서, 뒤면 틀에서 -/
+macro "arr_splitj" : tactic => `(tactic| (
+  rw [upto_def]; intro _j _hj
+  repeat' (with_reducible refine ld_set_cases (by arr_mlen) (by omega) (by first | omega | (wpe_small; done)) ?_ ?_ <;> intro _he)
+  all_goals (try arr_substj _he _j)
+  all_goals first
+    | (arr_cut <;> arr_val)
+    | arr_val))
+
 macro "arr_wds" : tactic => `(tactic| first
   | with_reducible rfl
+  | (arr_is_app; with_reducible refine wds_ext ?_ ?_; (focus (arr_lens; arr_side))
+     (try arr_len); (try arr_step); (try arr_unify); (try arr_cond); (try arr_lens); arr_splitj)
   | (with_reducible refine wds_of (by with_reducible assumption) ?_ ?_ <;> arr_side)
-  | ((try simp (disch := wpe_mrng) only [wds_set_out]); (with_reducible apply Eff.wds); (with_reducible assumption); wpe_mrng; (first | wpe_safe (intro _a _ha; dsimp only; omega) | wpe_safe (wpe_addr)); done)
-  | (with_reducible refine wds_copy ?_ ?_ ?_ rfl <;> wpe_mrng)
+  | ((try simp (disch := wpe_mrng) only [wds_set_out]); (with_reducible apply Eff.wds); (with_reducible assumption); wpe_mrng; (first | wpe_safe (intro _a _ha; (try dsimp only); omega) | wpe_safe (wpe_addr)); done)
+  | (with_reducible refine wds_copy ?_ ?_ ?_ (by with_reducible rfl) <;> wpe_mrng)
   | (with_reducible refine wds_ext ?_ ?_; (focus arr_side); arr_upto)
   | fail "arr_wds")
 
@@ -520,6 +674,7 @@ macro "arr_leaf" : tactic => `(tactic| (arr_clean; arr_leaf1))
 macro "arr_fin" : tactic => `(tactic| wpe_deep (
   (try simp only [wpe_unfold])
   arr_mods
+  all_goals (try wpe_safe (arr_base))
   all_goals repeat' with_reducible apply And.intro
   all_goals (try wpe_safe (arr_leaf))))
 

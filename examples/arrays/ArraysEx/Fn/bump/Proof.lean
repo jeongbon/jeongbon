@@ -1,5 +1,4 @@
 import ArraysEx.Fn.bump.Deps
-import Jeongbon.Lib.ArrInfer
 
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
@@ -10,4 +9,3 @@ jb_fn ArraysEx.Fn.bump (k : Nat)
   ensures vs = [] ∧ MemS fs m S' 1114112 ∧
     wds S' m 1048860 1000 = (wds S m 1048860 1000).map (fun v => (v + k) % 2 ^ 32) ∧
     wds S' m 1052860 1000 = wds S m 1052860 1000
-  by wpe_arr

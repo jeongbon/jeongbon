@@ -1,6 +1,7 @@
 import Jeongbon.Tool.FnExt
 import Jeongbon.Tool.Ix
 import Jeongbon.Lib.Vec
+import Jeongbon.Lib.ArrInfer
 import Jeongbon.Lib.Realloc
 import Jeongbon.Elab.Infer
 import Jeongbon.Elab.Vec
@@ -375,6 +376,14 @@ def register (x : Name) (info : ConInfo) : CommandElabM Unit := do
 syntax (name := jbFn) "jb_fn " ident (ppSpace bracketedBinder)*  (&" may_trap")? (&" calls" (ppSpace colGt ident)+)? ppLine
   "requires " term ppLine "ensures " term (ppLine "throws " term)? (ppLine "by " tacticSeq)? : command
 
+/-- 전제가 `False`이거나 `False ∧ …`인가 -/
+partial def headFalse (s : Syntax) : Bool :=
+  if s.isIdent then s.getId == `False
+  else match s with
+    | `(($t:term)) => headFalse t
+    | `($a:term ∧ $_) => headFalse a
+    | _ => false
+
 elab_rules : command
   | `(jbFn| jb_fn $x:ident $bs* $[may_trap%$t]? $[calls $ls*]? requires $p ensures $q $[throws $e?]? $[by $tac?]?) => do
     let n := x.getId
@@ -412,6 +421,12 @@ elab_rules : command
       let user ← match tac? with
         | some t => `(tactic| ($t))
         | none => `(tactic| wpe_run)
+      -- `requires False …`: 불리지 않는 함수 (패닉 등)
+      if tac?.isNone && headFalse p then
+        return #[← `(tactic| unfold $(i `Con)), intr,
+          ← `(tactic| refine $(mkCIdent (if e?.isSome then ``contractX_of_body else if tail then ``contract_of_body_t else ``contract_of_body')) $(mkIdent `_hF) rfl rfl $hd (fun S args _h => by first | (simp only [wpe_unfold, false_and] at _h; done) | exact False.elim _h) ?_),
+          ← `(tactic| intro $S $args $hpre $(mkIdent `hz)),
+          ← `(tactic| first | (simp only [wpe_unfold, false_and] at $hpre:ident; done) | (simp only [wpe_unfold, false_and] at $hpre:ident; exact False.elim $hpre))]
       return #[← `(tactic| unfold $(i `Con)), intr,
         ← `(tactic| refine $(mkCIdent (if e?.isSome then ``contractX_of_body else if tail then ``contract_of_body_t else ``contract_of_body')) $(mkIdent `_hF) rfl rfl $hd (fun S args _h => by jb_funcs _h $(mkIdent `_hfa)) ?_),
         ← `(tactic| intro $S $args $hpre $(mkIdent `hz)),

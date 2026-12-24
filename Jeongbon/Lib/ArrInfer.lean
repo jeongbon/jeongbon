@@ -494,8 +494,8 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
           ps := ps.push (mkApp2 (mkConst ``Or) (← mkLt a A) (← mkLe B a))
         let b := if ps.isEmpty then mkConst ``True else ps.pop.foldr (fun a b => mkApp2 (mkConst ``And) a b) ps.back!
         mkLambdaFVars #[a] b
-      if let some (_, args) := ml.cons[0]? then
-        if let some sm := (subterms (·.isAppOf ``smemSet) args[0]! #[])[0]? then
+      -- 조건부로만 쓰는 루프도 있다: 쓰기가 보이는 바퀴에서 메모리 이름을 읽는다
+      if let some sm := ml.cons.findSome? fun (_, args) => (subterms (·.isAppOf ``smemSet) args[0]! #[])[0]? then
           let as := sm.getAppArgs
           cs := cs.push (← mkAppM ``Eff #[as[as.size - 4]!, S0, X, P])
   -- 처리한 칸 수: 무리의 주소와 배열의 처음 `p`의 차이 / 4
@@ -548,10 +548,12 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
       if let some n ← (evalNat (a.getArg! 3)).run then unless i.c < 4 * n do continue
       let some (e, up) ← progress g p | continue
       if up then
-        cs := push cs (← mkAppM ``Upto #[X, m, p, F, e])
         let mut F1 := F
         while F1.isAppOfArity ``HAppend.hAppend 6 do F1 := F1.appFn!.appArg!
-        if let some F' ← prog F1 then
+        let F' ← prog F1
+        -- `앞 ++ 뒤`는 앞이 자라는 목록이면 자란 만큼만 말한다
+        unless F1 != F && F'.isSome do cs := push cs (← mkAppM ``Upto #[X, m, p, F, e])
+        if let some F' := F' then
           if consider F' then cs := push cs (← mkAppM ``Upto #[X, m, p, F', e])
   -- 누적 변수
   let mut es : Array Expr := #[]
@@ -585,7 +587,8 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
     let y := mkFVar y
     for T in Ts do
       cs := push cs (← mkEq y T)
-      unless T.isAppOfArity ``HMod.hMod 6 do cs := push cs (← mkEq y (← mkMod T (natLit 4294967296)))
+      -- 길이나 개수는 목록 길이보다 작으므로 나머지 꼴이 필요 없다
+      unless T.isAppOfArity ``HMod.hMod 6 || T.isAppOf ``List.length || T.isAppOf ``List.countP || T.isAppOf ``List.findIdx do cs := push cs (← mkEq y (← mkMod T (natLit 4294967296)))
     for e in es do cs := push cs (← mkLe y e)
   -- 지나온 조건: 지금까지 읽은 칸마다 그랬다
   if let some (g, _) := ml.cons[0]? then
@@ -675,21 +678,7 @@ def tryLeaf (g : MVarId) : TacticM Bool := do
       setGoals [g]
       evalTacStr (← `(tactic| (arr_fin; done)))
       return true)
-    (fun _ => do
-      if ← getBoolOption `arr.trace then
-        let step (nm : String) (t : TacticM Unit) : TacticM Unit := do
-          s.restore
-          tryCatchRuntimeEx (do
-              setGoals [g]; t
-              let gs ← getGoals
-              vlog s!"  {nm}: 남음 {gs.length}")
-            (fun e => do vlog s!"  {nm} 실패: {e matches .internal ..} {let t := (← e.toMessageData.toString); if nm == "ctx" then t else (((t.splitOn "⊢").getLastD t).take 900).toString}")
-        step "acc" (do evalTacStr (← `(tactic| (arr_mods; all_goals arr_acc))))
-        step "ctx" (do throwError "{← (← getMainGoal).withContext do (← getLCtx).foldlM (init := "") fun s d => do
-          if d.isImplementationDetail then return s
-          let t := toString (← ppExpr d.type)
-          return if t.length < 200 then s ++ s!"{d.userName} : {t}\n" else s}")
-      return false)
+    (fun _ => return false)
   vcBudget.set' sb
   unless ok do s.restore
   return ok
@@ -826,7 +815,17 @@ elab "arr_solve" : tactic => do
     catch _ => pure ()
   setGoals rest
 
-/-- 메모리 루프가 있는 본문: 실행하고, 불변식을 찾고, 남은 조건을 닫는다 -/
-macro "wpe_arr" : tactic => `(tactic| (wpe; arr_solve; wpe_solve_loops; all_goals wpe_cases; all_goals arr_fin; all_goals wpe_fin))
+/-- 기본 증명: 실행하고, (메모리 루프면) 불변식을 찾고, 갈래를 정리하고, 사후조건을 조각마다 닫는다 -/
+elab "wpe_arr" : tactic => do
+  evalTactic (← `(tactic| wpe))
+  let had := (← autoLoops.get' #[]).any (·.mem)
+  if had then evalTactic (← `(tactic| arr_solve))
+  evalTactic (← `(tactic| (wpe_solve_loops; all_goals wpe_cases)))
+  if had then evalTactic (← `(tactic| all_goals arr_fin))
+  evalTactic (← `(tactic| all_goals wpe_fin))
+  unless (← getUnsolvedGoals).isEmpty || had do evalTactic (← `(tactic| all_goals arr_fin))
+
+macro_rules
+  | `(tactic| wpe_run) => `(tactic| wpe_arr)
 
 end Jeongbon.Elab

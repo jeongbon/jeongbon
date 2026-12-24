@@ -1,5 +1,4 @@
 import ArraysEx.Fn.rev.Deps
-import Jeongbon.Lib.ArrInfer
 
 namespace ArraysEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib
@@ -10,4 +9,3 @@ jb_fn ArraysEx.Fn.rev
   ensures vs = [] ∧ MemS fs m S' 1114112 ∧
     wds S' m 1048860 1000 = wds S m 1048860 1000 ∧
     wds S' m 1052860 1000 = (wds S m 1048860 1000).reverse
-  by wpe_arr
