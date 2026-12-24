@@ -287,6 +287,7 @@ import Jeongbon.Assemble.ReactE
 import Jeongbon.Assemble.ReactF
 import Jeongbon.Assemble.ReactG
 import Jeongbon.Assemble.ReactH
+import Jeongbon.Assemble.ReactJ
 import Jeongbon.Assemble.ReactP
 import Jeongbon.Assemble.ReactQ
 import Jeongbon.Assemble.ReactR
