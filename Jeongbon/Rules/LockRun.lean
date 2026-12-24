@@ -266,6 +266,26 @@ theorem atV_cas_ctx {e v : Nat} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hz
   have := atV_cas (I := I) hf0 (plug_wf hE (wfL_one' (.«FRAME_%{%}%» (n' := n) hf hl))) hx hs (focus_plug hE hfo) he hv
   simpa only [hk'] using this
 
+/-- 비교 교환: 기대한 값과 새 값이 그 폭 안이면 -/
+theorem atV_cas_ctx' {e v : Nat} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S0 f)) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t e), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.CMPXCHG» t so x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = b' w) (he : e < 2 ^ wd t) (hv : v < 2 ^ wd t) (he' : e < 2 ^ (8 * k)) (hv' : v < 2 ^ (8 * k)) :
+    AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) ⟨a, m + uval ao.OFFSET, k⟩ (fun w => if w = e then v else w) (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]) := by
+  have := atV_cas_ctx (I := I) (n := n) hE hf0 hz hl hx hs hfo hk' he hv
+  simpa only [Nat.mod_eq_of_lt he', Nat.mod_eq_of_lt hv'] using this
+
+/-- 맞바꾸기: 새 값이 그 폭 안이면 -/
+theorem atV_xchg_ctx {v : Nat} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S0 f)) (hl : WfL b) (hx : maddr g x = some a) (hs : AtS t so ao k m)
+    (hfo : focus f b = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.RMW» t so .XCHG x ao, k'))
+    (hk' : ∀ w, k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t w)]) = b' w) (hv : v < 2 ^ wd t) (hv' : v < 2 ^ (8 * k)) :
+    AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) ⟨a, m + uval ao.OFFSET, k⟩ (fun _ => v) (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]) := by
+  have := atV_rmw_ctx (I := I) (n := n) hE hf0 hz hl hx hs hfo hk' hv
+  simpa only [aop_xchg, Nat.mod_eq_of_lt hv'] using this
+
+/-- 진 빚을 바로 갚았다 -/
+theorem payR_back (h : r.debt = []) : payR (r.owe (ι :: r.debt.filter (· ≠ ι))) (some ι) = r := by
+  cases r; simp only at h; subst h; simp [payR, TR.owe]
+
 /-! ## 놓기 -/
 
 open Classical in

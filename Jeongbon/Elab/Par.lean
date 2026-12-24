@@ -133,6 +133,30 @@ theorem bval_some {S : store} {mi : moduleinst} {a k : Nat} (hm : mi.MEMS[0]? = 
   have h1 : k < (bytesOf S a).length := by rw [← smbytes_bytesOf hx]; exact h
   unfold bval; simp [h1]
 
+theorem smemSet_bval {S : store} {mi : moduleinst} {a ea b k : Nat} {bs : List byte} (hm : mi.MEMS[0]? = some a) (hb : ea + bs.length ≤ (smbytes S mi x0).length)
+    (hp : 0 < bs.length) (h : ¬ (b = a ∧ ea ≤ k ∧ k < ea + bs.length)) : bval (smemSet S mi x0 ea bs) b k = bval S b k := by
+  have hx : maddr ⟨[], mi⟩ x0 = some a := by unfold maddr; rw [uNval_uval]; exact hm
+  rw [smbytes_bytesOf hx] at hb
+  rw [show smemSet S mi x0 ea bs = putB S a ea bs from smemSet_putB hx hb hp]
+  exact putB_out hb hp h
+
+/-- 지키는 영역 안에만 썼다 -/
+theorem sameOut_smemSet {S : store} {mi : moduleinst} {D : Nat × Nat → Bool} {y : ILoc} {a ea : Nat} {bs : List byte} (hm : mi.MEMS[0]? = some a)
+    (hb : ea + bs.length ≤ (smbytes S mi x0).length) (hp : 0 < bs.length) (hD : ∀ i, ea ≤ i → i < ea + bs.length → D (a, i) = true) :
+    SameOut D y S (smemSet S mi x0 ea bs) := fun b k h1 _ => smemSet_bval hm hb hp fun ⟨e, h2, h3⟩ => by
+  subst e; rw [hD k h2 h3] at h1; cases h1
+
+theorem SameOut.comp {D D' : Nat × Nat → Bool} {y : ILoc} {S0 S1 S2 : store} (h : SameOut D y S0 S1) (h' : SameOut D' y S1 S2) (hD : ∀ c, D' c = true → D c = true) :
+    SameOut D y S0 S2 := fun a k h1 h2 => (h' a k (by
+      cases h3 : D' (a, k) with
+      | false => rfl
+      | true => rw [hD _ h3] at h1; cases h1) h2).trans (h a k h1 h2)
+
+/-- 바뀐 곳 밖의 값은 그대로 -/
+theorem SameOut.sld {D : Nat × Nat → Bool} {y : ILoc} {S S' : store} {mi : moduleinst} {a e k : Nat} (h : SameOut D y S S') (hm : mi.MEMS[0]? = some a)
+    (hd : ∀ i, e ≤ i → i < e + k → D (a, i) = false ∧ ¬ (a = y.a ∧ inY y i)) : sld k S' mi x0 e = sld k S mi x0 e :=
+  sld_congr hm fun i h1 h2 => h a i (hd i h1 h2).1 (hd i h1 h2).2
+
 /-- 0인 자리의 바이트는 모두 0 -/
 theorem bval_zero {S : store} {mi : moduleinst} {a e k : Nat} (hm : mi.MEMS[0]? = some a) (hl : e + k ≤ (smbytes S mi x0).length) (h : sld k S mi x0 e = 0) :
     ∀ i, e ≤ i → i < e + k → bval S a i = some 0 := by
@@ -236,6 +260,17 @@ def twRedex : TacticM (List Expr × List Expr × Name × Expr × Expr × Expr ×
     else pure (if tt.isConstOf ``Inn.I32 then 4 else 8)
   return (vs.take (vs.length - nb), vs.drop (vs.length - nb), n, tt, so, x, ao, k)
 
+theorem πs_of {S : store} {π : Perm} {b : Nat} (h : ∀ a k q, π (a, k) = some q → a = b) (hs : Shr S b) : ∀ a k q, π (a, k) = some q → Shr S a :=
+  fun a k q hq => by obtain rfl := h a k q hq; exact hs
+
+open Lean Meta Elab Tactic in
+/-- 다음 명령이 읽고 고쳐 쓰는 명령이면 그 연산 -/
+def twOp : TacticM Expr := do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let l := t.appArg!
+  let some (_, i) ← redexOf (if l.isAppOfArity ``plug 2 then l.appArg! else l) | return mkConst ``atomicop.ADD
+  if i.isAppOf ``instr.«ATOMIC.RMW» then return i.getArg! 2 else return mkConst ``atomicop.ADD
+
 /-- 원자 규칙의 부수 조건. 저장소의 길이 `(smbytes S m x0).length = n`은 문맥에 있다. -/
 syntax "tw_side" : tactic
 macro_rules
@@ -247,8 +282,10 @@ macro_rules
       | decide
       | (intro _; rfl)
       | (constructor <;> first | decide | (simp; done) | (simp; omega) | omega)
-      | (intros; refine Fits.dep (by assumption) _ ?_; simp [sdepth]; done)
+      | (intros; refine Fits.dep (by assumption) _ ?_; simp [sdepth] <;> omega)
       | (intros; simp [sdepth]; done)
+      | (intros; simp [sdepth]; omega)
+      | exact πs_of (by assumption) (by assumption)
       | tw_pi
       | (intro _i _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; done)
       | (intro _i _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; omega)
@@ -295,11 +332,15 @@ def twAtV : TacticM Term := withMainContext do
   let ao ← Term.exprToSyntax ao
   let so ← Term.exprToSyntax so
   let k := Syntax.mkNumLit (toString k)
+  let op ← Term.exprToSyntax (← twOp)
   if n == ``instr.«ATOMIC.CMPXCHG» then
-    `(atV_cas_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (e := $(nums[1]!)) (v := $(nums[2]!))
-      (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk' ?he ?hv)
+    `(atV_cas_ctx' (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (e := $(nums[1]!)) (v := $(nums[2]!))
+      (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk' ?he ?hv ?he' ?hv')
+  else if n == ``instr.«ATOMIC.RMW» && (← twOp).isConstOf ``atomicop.XCHG then
+    `(atV_xchg_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!))
+      (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk' ?hv ?hv')
   else if n == ``instr.«ATOMIC.RMW» then
-    `(atV_rmw_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!))
+    `(atV_rmw_ctx (op := $op) (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!))
       (by assumption) (by assumption) (by assumption) ?hl ?hx ?hs ?hfo ?hk' ?hv)
   else if n == ``instr.«ATOMIC.LOAD» then
     `(atV_load_ctx (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!))
@@ -310,8 +351,9 @@ def twAtV : TacticM Term := withMainContext do
 macro "tw_lock_side" : tactic => `(tactic| (
     case hfo => tw_focus
     case hk' => exact fun _ => rfl
+    all_goals (try case htok => first | assumption | (intro _; rfl) | (intro _h; cases _h; done))
     all_goals (try dsimp only [uval])
-    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
+    case hkn => first | with_reducible assumption | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
     any_goals (tw_is_side; tw_side)))
 
 open Lean Meta Elab Tactic in
@@ -326,8 +368,62 @@ elab "tw_lock " L:term : tactic => withMainContext do
     tw_lock_side
     any_goals (tw_flat))))
 
+open Lean Meta Elab Tactic in
+/-- 락 단어에 하는 원자 명령 하나. 남는 목표: `got`(얻은 뒤), `zero`(0을 읽었지만 얻지 않은 뒤), `held`(잡혀 있는 것을 본 뒤). 일어날 수 없는 것은 저절로 닫힌다. -/
+elab "tw_atom " L:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let v ← twAtV
+  let a := (← instantiateMVars (← (← getMainGoal).getType)).getAppArgs
+  let S ← Term.exprToSyntax a[0]!
+  let U ← Term.exprToSyntax a[1]!
+  evalTactic (← `(tactic| (
+    apply tw_word (S := $S) (U := $U) $L $v (by assumption) (by assumption) ?hx ?hkn ?hsh ?hb ?πy ?πs ?πD ?hho ?htok ?hDin ?hd ?got ?zero ?held
+    tw_lock_side
+    any_goals (tw_flat)
+    any_goals (first | (intro _h; exact absurd rfl _h) | (intro _h; exact absurd _h (by decide)) | skip))))
+
+open Lean Meta Elab Tactic in
+/-- 락 단어에서 `memory.atomic.wait32`. 남는 목표: `ne`(값이 달라 바로 돌아옴), `woke`(깨어남, 빚을 진다), `late`(제한 시간이 지남; 제한이 없으면 저절로 닫힌다). -/
+elab "tw_wait " L:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let l := t.appArg!
+  let some (vs, i) ← redexOf (if l.isAppOfArity ``plug 2 then l.appArg! else l) | throwError "tw_wait: 다음 명령이 없음"
+  unless i.isAppOf ``instr.«MEMORY.ATOMIC.WAIT» do throwError "tw_wait: 기다리는 명령이 아님"
+  let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) (vs.take (vs.length - 3)))
+  let nums ← (vs.drop (vs.length - 3)).mapM fun e => do Term.exprToSyntax (← whnf (← whnf e).appArg!).appArg!
+  let a := i.getAppArgs
+  let x ← Term.exprToSyntax a[a.size - 2]!
+  let ao ← Term.exprToSyntax a[a.size - 1]!
+  evalTactic (← `(tactic| (
+    apply tw_wait_word (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (v := $(nums[1]!)) (tmo := $(nums[2]!)) $L rfl (by assumption) ?hx ?hfo ?hk' ?hv ?hv0 ?hC ?hkn ?hdb ?hsh ?hb ?hal ?hd ?ne ?woke ?late
+    tw_lock_side
+    any_goals (tw_flat)
+    any_goals (first | (intro _h; exact absurd _h (by decide)) | skip))))
+
+open Lean Meta Elab Tactic in
+/-- 락 `ι`의 위치에서 깨우고 그 빚을 갚는다 -/
+elab "tw_wake_pay " i:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let (v0, vs, n, _, _, x, ao, _) ← twRedex
+  unless n == ``instr.«MEMORY.ATOMIC.NOTIFY» do throwError "tw_wake_pay: 깨우는 명령이 아님"
+  let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) v0)
+  let nums ← vs.mapM fun e => do Term.exprToSyntax (← whnf (← whnf e).appArg!).appArg!
+  let x ← Term.exprToSyntax x
+  let ao ← Term.exprToSyntax ao
+  evalTactic (← `(tactic| (
+    apply tw_wake (pay := some $i) (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (kk := $(nums[1]!))
+    case hfo => apply focus_plug (by assumption); tw_focus
+    case hpay => intro _i _h; cases _h; exact ⟨by decide, _, _, by assumption⟩
+    all_goals (try dsimp only [uval])
+    any_goals (tw_is_side; tw_side)
+    any_goals (tw_flat))))
+
 theorem frame_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : frame.wf f := by cases h; assumption
 theorem store_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : store.wf S := by cases h; assumption
+
+/-- 부른 함수가 돌아온 뒤의 상태 -/
+theorem wf_at {S S' : store} {f : frame} (h : state.wf (.«%;%» S f)) (h' : store.wf S') : state.wf (.«%;%» S' f) := .«%;%» h' (frame_of_wf h)
 
 theorem lin_ret {S : ConcSpec} {a a' : S.A} {nm : String} {args vs : List val} (h1 : S.ok a nm args vs) (h2 : a' = S.next a nm args vs) :
     Lin S a a' (.pend nm args) (.done vs) := .inr ⟨_, _, _, rfl, h1, rfl, h2⟩
@@ -357,9 +453,9 @@ def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext
     case hfo => tw_focus
     case hk' => first | rfl | exact fun _ => rfl
     all_goals (try dsimp only [uval])
-    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl)
+    case hkn => first | with_reducible assumption | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
     case htok => first | (intro _; rfl) | assumption | (intro _h; cases _h)
-    case' hlin => first | rfl | (simp only [↓reduceIte]; refine $lin)
+    case' hlin => first | with_reducible assumption | rfl | (simp only [↓reduceIte]; refine $lin)
     any_goals (tw_is_side; tw_side)
     any_goals (tw_debt; tw_flat))))
 
@@ -462,7 +558,7 @@ elab "tw_end" : tactic => withMainContext do
   let vl ← Term.exprToSyntax (← mkListLit (mkConst ``val) (vs.extract (vs.size - n) vs.size).toList)
   let S1 ← Term.exprToSyntax S1
   evalTactic (← `(tactic| (
-    refine land_end' $S1 $vl (by assumption) (by decide) (by assumption) ?_ ?_
+    refine land_end' $S1 $vl (by assumption) (by first | assumption | decide | omega) (by assumption) ?_ ?_
     · wpe_fnend
       all_goals first | wpe_side | exact ⟨rfl, rfl⟩
     intro _hw
@@ -482,9 +578,15 @@ def findThr : TacticM (Array (Expr × Expr)) := withMainContext do
     if d.isImplementationDetail then continue
     let some (_, l, r) := (← instantiateMVars d.type).eq? | continue
     unless r.isAppOfArity ``Option.some 2 && l.isAppOf ``getElem? do continue
-    let some (_, h) := as.find? (·.1 == r.appArg!) | continue
+    let some (_, h) ← as.findM? fun p => withReducible (isDefEq p.1 r.appArg!) | continue
     let i := l.appArg!
     if i.isAppOfArity ``uval 2 then xs := xs.push (i.appArg!, h)
+    else
+      -- 본문의 번호는 가정 `ι.f j = .«%» k`에서 온 식 그대로다
+      for e in ← getLCtx do
+        if e.isImplementationDetail then continue
+        let some (_, _, r) := (← instantiateMVars e.type).eq? | continue
+        if r.isAppOf ``uN.«%» && r.appArg! == i then xs := xs.push (r, h)
   return xs
 
 open Lean Meta Elab Tactic in
@@ -494,7 +596,7 @@ elab "tw_wpe" : tactic => do
 
 /-- 다음 원자 명령, 스레드 함수의 `call`, 함수 끝까지 -/
 macro "tw_go" : tactic => `(tactic| (
-  refine tw_run (by assumption) (by assumption) (frame_of_wf (by assumption)) (by simp [sdepth]) ?_
+  refine tw_run (by assumption) (by assumption) (frame_of_wf (by assumption)) (by simp [sdepth] <;> omega) ?_
   tw_open
   tw_wpe))
 
@@ -542,10 +644,11 @@ elab "tw_call" : tactic => withMainContext do
   let as ← Term.exprToSyntax (← mkListLit (mkConst ``val) (← (vs.drop (vs.length - k)).mapM toVal))
   let V ← Term.exprToSyntax (← mkListLit (mkConst ``instr) (vs.take (vs.length - k)))
   let R ← Term.exprToSyntax R
+  let y ← Term.exprToSyntax y
   let E ← Term.exprToSyntax (← mkListLit (mkConst ``Lay) ls)
   let h ← Term.exprToSyntax h
   evalTactic (← `(tactic| (
-    refine tw_callT $h $E $V $R $as (by assumption) (by assumption) (by assumption) ?hE' ?hV ?wV ?wR ?dR ?hb ?hfs ?hy ?hx ?hargs ?hl ?h
+    refine tw_callT (y := $y) $h $E $V $R $as (by assumption) (by assumption) (by assumption) ?hE' ?hV ?wV ?wR ?dR ?hb ?hfs ?hy ?hx ?hargs ?hl ?h
     case hE' =>
       refine fitsL_mk ?_ (by simp [nfr]) (by intro _l _hl; simp [plugL, Lay.put, sdepth] <;> omega)
       simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, Lay.wf]
