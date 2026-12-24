@@ -18,3 +18,6 @@ register_simp_attr wpe_set
 register_label_attr wpe_okl
 /-- 값의 범위: `식 < 상수` 꼴 보조정리. 목표에 그 식이 나오면 사실로 더해 omega에 넘긴다 -/
 register_label_attr wpe_bnd
+
+/-- 되부름 걸음: 명세 함수의 다음 인자에서의 값을 지금 인자에서의 값으로 (`f(다음) = f(지금)`), 그리고 끝에서의 값 -/
+register_simp_attr wpe_rec

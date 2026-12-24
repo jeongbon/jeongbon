@@ -376,6 +376,48 @@ def mkCands (li : LoopInfo) (specs : Array Expr) : MetaM (Array Expr × Array Ex
               ← mkEq (← mkMod (← mkAdd pa Te) m32) (← mkMod T m32)]
   return (cs, mus)
 
+/-- 산술 연산자의 머리 -/
+private def arithHeads : List Name := [``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``OfNat.ofNat, ``ite, ``dite, ``Nat.succ, ``List.length, ``Prod.fst, ``Prod.snd]
+
+/-- 되부름 후보: 검증 조건의 `f(처음 값들)`에서, 처음 값을 지금 값으로 바꾼 것이 같다 (`gcd x y = gcd a b`),
+또는 누적 변수와 더하거나 곱해 같다. 지금 값만 쓰는 감소량도 함께 낸다. -/
+def tailCands (li : LoopInfo) (terms : Array Expr) : MetaM (Array Expr × Array Expr) := do
+  let ps := (li.params.map mkFVar).toArray
+  let ivs := ps.zip li.inits.toArray
+  let mut cs : Array Expr := #[]
+  for G in terms do
+    let G' := mkAppN G.getAppFn (G.getAppArgs.map fun a =>
+      if a.nat?.isSome || a.rawNatLit?.isSome then a else match ivs.find? (·.2 == a) with | some (p, _) => p | none => a)
+    if G' == G then continue
+    let used := fvarsOf G'
+    cs := cs.push (← mkEq G' G)
+    for (p, I) in ivs do
+      if used.contains p.fvarId! then continue
+      let z ← (evalNat I).run
+      if z == some 0 then cs := cs ++ #[← mkEq (← mkAdd p G') G, ← mkEq (← mkMod (← mkAdd p G') (natLit 4294967296)) (← mkMod G (natLit 4294967296))]
+      if z == some 1 then
+        let pr ← mkAppM ``HMul.hMul #[p, G']
+        cs := cs ++ #[← mkEq pr G, ← mkEq (← mkMod pr (natLit 4294967296)) (← mkMod G (natLit 4294967296))]
+  let mut mus : Array Expr := #[]
+  unless cs.isEmpty do
+    for (p, _) in ivs do
+      cs := cs ++ #[← mkNe p (natLit 0), ← mkLt p (natLit 4294967296)]
+      mus := mus.push p
+    for (p, _) in ivs do for (r, _) in ivs do
+      if p != r then mus := mus.push (← mkAdd p r)
+  return (cs, mus)
+
+/-- 검증 조건에 나오는, 산술이 아닌 `Nat` 값의 적용 -/
+def tailTerms (e : Expr) : MetaM (Array Expr) := do
+  let r ← IO.mkRef (#[] : Array Expr)
+  Meta.forEachExpr e fun x => do
+    let .const n _ := x.getAppFn | return
+    if x.hasLooseBVars || x.hasExprMVar || !x.isApp || arithHeads.contains n || (fvarsOf x).isEmpty then return
+    if (← getEnv).isProjectionFn n then return
+    unless ← (do return (← whnfR (← inferType x)).isConstOf ``Nat) do return
+    r.modify fun a => if a.contains x then a else a.push x
+  r.get
+
 /-! ## 풀기 -/
 
 /-- 후보에서 시작해 후디니(빠른 검사, `quick`일 때만) → 실제 증명 라운드 → 감소량 → 남은 목표. 남은 목표와 최종 후보를 돌려준다. -/
@@ -560,6 +602,11 @@ elab_rules : tactic
       for e in ← g.withContext (specTerms userFns t) do
         unless specs.contains e do specs := specs.push e
     let fns := (specs.map (·.getAppFn.constName!)).foldl (fun a n => if a.contains n then a else a.push n) userFns
+    let mut tails : Array Expr := #[]
+    for g in vcs do
+      for e in ← g.withContext (do tailTerms (← instantiateMVars (← g.getType))) do
+        unless tails.contains e do tails := tails.push e
+    recOn.set false
     if tr then vlog s!"solve: 루프 {lis.size}, 명세 {← specs.mapM (fun e => do return toString (← ppExpr e))}"
     -- 후보
     for i in [0:lis.size] do
@@ -569,6 +616,9 @@ elab_rules : tactic
       let decl ← li.al.inv.getDecl
       let specs' := specs.filter (fvarsIn decl.lctx)
       let (cs, mus) ← li.cons[0]!.goal.withContext (mkCands li specs')
+      let (cs', mus') ← li.cons[0]!.goal.withContext (tailCands li (tails.filter (fvarsIn decl.lctx)))
+      unless cs'.isEmpty do recOn.set true
+      let (cs, mus) := (cs ++ cs', mus ++ mus')
       lis := lis.set! i { li with cands := cs, mus := mus }
       if tr then vlog s!"solve: 루프 {li.al.k} 걸음 {li.steps} 후보 {cs.size}"
     -- 캐시: 지난번에 살아남은 후보(인쇄형)를 먼저 써 본다(무신뢰: 실패하면 처음부터)

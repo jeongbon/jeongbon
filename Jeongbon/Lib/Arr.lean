@@ -370,8 +370,29 @@ elab "arr_len" : tactic => do
       for x in termsOf ``wds 4 t do unless acc.contains x || x.hasLooseBVars do acc := acc.push x
     return acc
   for t in ts do
-    unless t.appArg!.nat?.isSome || t.appArg!.rawNatLit?.isSome do continue
-    let some u := us.find? fun u => u.appFn! == t.appFn! && u != t && u.appArg!.nat?.isNone && u.appArg!.rawNatLit?.isNone | continue
+    let isC := t.appArg!.nat?.isSome || t.appArg!.rawNatLit?.isSome
+    let u? := us.find? fun u => u.appFn! == t.appFn! && u != t && u.appArg!.nat?.isNone && u.appArg!.rawNatLit?.isNone
+    unless isC do
+      -- 길이가 식인 배열: 빈 배열이거나, 다른 "앞 `e`칸"보다 길 때만 본다
+      let tryLen (tac : TacticM Unit) : TacticM Bool := do
+        let saved ← saveState
+        try tac; return true catch _ => restoreState saved; return false
+      if ← tryLen (withMainContext do
+          let ns ← Term.exprToSyntax t.appArg!
+          let fs ← Term.exprToSyntax t.appFn!
+          evalTacStr (← `(tactic| rw [show $fs $ns = $fs 0 from congrArg $fs (by omega)]))) then continue
+      let some u := u? | continue
+      let le ← withMainContext do
+        let g ← mkFreshExprSyntheticOpaqueMVar (← Meta.mkAppM ``LT.lt #[u.appArg!, t.appArg!])
+        let saved ← saveState
+        let ok ← try
+            let gs ← getGoals
+            setGoals [g.mvarId!]; evalTacStr (← `(tactic| omega)); setGoals gs; pure true
+          catch _ => pure false
+        restoreState saved
+        return ok
+      unless le do continue
+    let some u := u? | continue
     for d in [0:65] do
       let saved ← saveState
       let ok ← try

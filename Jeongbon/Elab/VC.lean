@@ -659,6 +659,70 @@ def modElim : TacticM Unit := withMainContext do
   evalTactic (← `(tactic| (try simp only [$hs',*] at *)))
 
 /-- 주 목표의 검증 조건을 닫는다. 못 닫은 조건은 정리된 꼴로 목표에 남긴다. -/
+theorem gcd_step (x y : Nat) : Nat.gcd y (x % y) = Nat.gcd x y := by
+  rw [Nat.gcd_comm x y, Nat.gcd_rec y x, Nat.gcd_comm]
+theorem gcd_end {x y : Nat} (h : x % y = 0) : Nat.gcd x y = y := by rw [← gcd_step, h, Nat.gcd_zero_right]
+theorem gcd_lt {a b M : Nat} (ha : a < M) (hb : b < M) : (Nat.gcd a b < M) = True := eq_true <| by
+  rcases Nat.eq_zero_or_pos a with rfl | h
+  · simpa using hb
+  · exact Nat.lt_of_le_of_lt (Nat.gcd_le_left b h) ha
+attribute [wpe_rec] gcd_step gcd_end gcd_lt Nat.gcd_zero_left Nat.gcd_zero_right Nat.gcd_self Nat.gcd_one_left Nat.gcd_one_right
+  Nat.pow_zero Nat.one_pow
+
+/-- 되부름 후보가 있는 루프를 푸는 중인가 -/
+initialize recOn : IO.Ref Bool ← IO.mkRef false
+
+/-- 나누는 수가 식인 나머지와 몫 (`omega`는 모른다) -/
+def varMods (e : Expr) (acc : Array Expr) : Array Expr := Id.run do
+  let mut acc := acc
+  let some x := e.find? (fun x => (x.isAppOfArity ``HMod.hMod 6 || x.isAppOfArity ``HDiv.hDiv 6) && !x.hasLooseBVars && x.appArg!.nat?.isNone && x.appArg!.rawNatLit?.isNone && (x.getArg! 0).isConstOf ``Nat && !acc.contains x) | return acc
+  acc := acc.push x
+  return acc
+
+/-- 그런 나머지마다 `x % y ≤ x`, `x % y < y`(`y`가 0이 아닐 때), 몫마다 `x / y ≤ x`를 더한다 -/
+elab "wpe_varmods" : tactic => do
+  let ms ← withMainContext do
+    let mut acc := #[]
+    let mut es := #[← instantiateMVars (← getMainTarget)]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      if ← Meta.isProp d.type then es := es.push (← instantiateMVars d.type)
+    for e in es do
+      for _ in [0:4] do acc := varMods e acc
+    return acc
+  for m in ms do
+    withMainContext do
+      let x ← Term.exprToSyntax m.appFn!.appArg!
+      let y ← Term.exprToSyntax m.appArg!
+      if m.isAppOf ``HMod.hMod then
+        evalTactic (← `(tactic| have _hm := Nat.mod_le $x $y))
+        let s ← saveState
+        try Tactic.withoutRecover (evalTactic (← `(tactic| have _hm := Nat.mod_lt $x (show $y > 0 by omega))))
+        catch _ => restoreState s
+      else evalTactic (← `(tactic| have _hm := Nat.div_le_self $x $y))
+
+/-- 되부름 걸음(`wpe_rec`)으로 고쳐 써서 닫는다 -/
+macro "wpe_recfin" : tactic => `(tactic| (
+  (try subst_vars)
+  (try simp (disch := first | with_reducible assumption | omega) only [wpe_rec, Nat.zero_add, Nat.one_mul, Nat.mul_one, Nat.add_zero] at *)
+  first | done | with_reducible assumption | with_reducible exact Eq.symm (by with_reducible assumption) | (wpe_varmods; omega)))
+
+/-- 산술로, 안 되면 되부름 걸음으로 -/
+def vcArithR (recFns : Array Name) : TacticM Unit := do
+  unless ← recOn.get do
+    let has ← withMainContext do
+      if !(varMods (← instantiateMVars (← getMainTarget)) #[]).isEmpty then return true
+      (← getLCtx).anyM fun d => do return !d.isImplementationDetail && !(varMods (← instantiateMVars d.type) #[]).isEmpty
+    unless has do return ← vcArith recFns
+  let g ← getMainGoal
+  let saved ← saveState
+  try
+    Tactic.withoutRecover (evalTactic (← `(tactic| (wpe_recfin; done))))
+  catch _ =>
+    restoreState saved
+    setGoals [g]
+    vcArith recFns
+
 def vcRun (recFns : Array Name) : TacticM Unit := do
     let tr ← getBoolOption `wpe.trace
     if tr then vlog "vc: start"
@@ -692,7 +756,7 @@ def vcRun (recFns : Array Name) : TacticM Unit := do
         if tr then withMainContext do vlog s!"vc: arith\n{← ppGoal (← getMainGoal)}"
         -- 실패하면 되돌린다: 도중에 `g'`가 이미 채워져 있으면 남은 목표가 말없이 사라진다
         let saved ← saveState
-        let ok ← tryCatchRuntimeEx (do vcArith recFns; pure true) (fun e => do
+        let ok ← tryCatchRuntimeEx (do vcArithR recFns; pure true) (fun e => do
           let m ← e.toMessageData.toString
           restoreState saved
           if tr then vlog s!"vc: failed: {m}"
@@ -740,7 +804,7 @@ def vcRunTagged (recFns : Array Name) (n : Nat) : TacticM (Array Bool) := do
         let saved ← vcBudget.get' (30000, 200000)
         if heavy then vcBudget.set' (30000, 200000)
         let (_, b1) ← vcBudget.get' (30000, 200000)
-        let r ← tryCatchRuntimeEx (do withBudget (if heavy then 8 * b1 else 3 * b1) (vcArith recFns); pure true) (fun e => do
+        let r ← tryCatchRuntimeEx (do withBudget (if heavy then 8 * b1 else 3 * b1) (vcArithR recFns); pure true) (fun e => do
           if ← getBoolOption `wpe.trace then vlog s!"tag-exc {i}: {(← e.toMessageData.toString).take 300}"
           pure false)
         vcBudget.set' saved
