@@ -1351,11 +1351,14 @@ inductive Behavior where
 
 끝까지(`Verified`까지) 뚫린 길은 "한 스레드, import 없음, Rust, 코어 모듈" 하나다. 아래는 반복이 아니라 새로 만들어야 하는 것이고, 이 순서로 한다. 각각 예제 하나가 `scripts/verify.sh`를 통과하면 끝이다.
 
-1. **동시성** (완료, 예제 `counter`). 뼈대는 다음과 같다.
+1. **동시성** (완료, 예제 `counter`, `ledger`). 뼈대는 다음과 같다.
    - 스레드마다 `PR`(부분 정확성과 발자국)로 증명하고, 공유 메모리는 기존 `Fut`/`FThread` 층에 얹는다. 조립은 `ConcProof` → `concVerified`이다. 라이브니스는 `no_spin_forever`(재시도가 끝없으면 락이 돌아온 적이 없다)로 얻는다.
    - 엘라보레이터는 원자 명령 앞에서 멈춘다. 멈춘 자리마다 락 층(`OneS`, `AtF`)의 규칙 하나를 `tw_*` 전술로 쓴다. 본문 사이의 순차 부분은 그대로 `wpe`가 넘는다.
    - 공유 메모리 모듈은 `Gen`이 `codeP`를 낸다. nanoda와 감사는 동시에 돈다.
-   - 넓힐 자리: 인라인되지 않은 함수 속의 원자 명령, 교환 기반 락, `wait`/`notify` 뮤텍스, 스레드마다의 인스턴스.
+   - **호출을 건너는 원자 구간**: 스레드 목표는 껍질 `E : Cx` 안의 `TW … (plug E [FRAME n f b])` 꼴이다. 원자 명령을 품은 함수의 계약은 `ThrFn`이다. "이어질 증명을 주면 부르기 전부터의 증명을 준다"는 꼴이고 껍질과 사후조건을 가리지 않으므로, 함수마다 한 번만 증명하고 `tw_call`로 쓴다. 돌아온 뒤에는 `tw_ret`가 새 저장소의 적격성을 문맥에 넣는다.
+   - **락은 값으로 본다**(`AtV`): 읽은 값, 쓰는 값, 이어지는 자리. 비교 교환, 맞바꾸기, 읽기가 한 규칙(`tw_atom`)을 쓴다. 추상 상태의 열쇠를 품지 않는 보조 락은 `LockAt … false`이다.
+   - **자는 뮤텍스**: 락의 값마다 "다툼이 있는가"(`C v`)를 정한다. 다툼 값에서만 잠들고(`tw_wait`), 다툼 표시를 지운 스레드는 깨움 빚(`debt`)을 져서 깨우거나(`tw_wake_pay`) 표시를 다시 써야 갚는다. 깨어난 스레드도 빚을 진다. 그래서 잃어버린 깨움과 교착이 없다. 스핀 갈래는 되돌아올 자리를 여럿 가질 수 있다(`tw_spin`의 `G`).
+   - `ledger`는 이 셋을 한 모듈에 담는다: 인라인하지 않은 `lock`/`unlock`/`lock_contended`(Rust 표준 라이브러리의 futex 뮤텍스와 같은 꼴), `swap`으로 얻는 스핀 락, 스핀 락을 뮤텍스 안에서 부르는 함수.
 2. **호스트 호출** (완료, 예제 `hello`, `upper`). 뼈대는 다음과 같다.
    - 바깥 함수는 이름(`모듈.항목`)으로 잇는다. 신뢰 대상은 `HostFn`(호출 앞의 요구와 바깥이 고를 수 있는 결과), `ImpSpec`(export마다 세상의 앞뒤), `Wasi.table`이다. `World`는 표준 입력에서 읽은 것과 그 끝을 보았는지, 표준 출력, 표준 오류, 명령줄 인자, 환경 변수, 난수, 시각, 실패 여부를 가진다. 입력은 미리 정해 두지 않는다. 바깥이 고른 만큼 읽을 때마다 세상에 쌓이고, 명세는 그 쌓인 것으로 말한다.
    - 무신뢰 쪽의 `HW`는 바깥 호출에서 멈추었다가 이어지는 가장 큰 고정점 WP이다. 끝나지 않는 반응형 프로그램(`hw_forever`)도 같은 틀에 들어간다. 함수 계약 `HCon`은 세상과 저장소의 앞뒤를 말하고, `hw_call`이 어떤 문맥 속의 `call`이든 계약 하나로 넘는다.
@@ -1451,7 +1454,7 @@ inductive Behavior where
 
 `examples/cart`를 본뜬다. 사람(AI)이 쓰는 것은 명세(`Spec.lean`), 구현, 함수마다의 계약(`jb_fn … requires … ensures …`), 메모리에 쓰는 루프의 불변식(`jb_loop`), 관계 `J`이다. 나머지 파일은 `Gen`이 만든다. 재귀는 `calls`에 자기 이름을 적고 `decreasing`을 준다. 예외를 내는 함수는 `throws`를 적는다.
 
-- 바깥에 쓰기만 하면 `examples/hello`, 입력을 읽고 끝없이 돌 수 있으면 `examples/upper`(바깥에 닿는 함수는 `jb_io`, 모듈은 `jb_io_module`), 스레드가 있으면 `examples/counter`, 성분이면 `examples/greet`, C이면 `examples/num`, 남의 라이브러리를 쓰면 `examples/usekit`.
+- 바깥에 쓰기만 하면 `examples/hello`, 입력을 읽고 끝없이 돌 수 있으면 `examples/upper`(바깥에 닿는 함수는 `jb_io`, 모듈은 `jb_io_module`), 스레드가 있으면 `examples/counter`(락 하나, 모두 인라인)나 `examples/ledger`(락 여럿, 잠드는 뮤텍스, 함수를 건너는 락), 성분이면 `examples/greet`, C이면 `examples/num`, 남의 라이브러리를 쓰면 `examples/usekit`.
 
 #### 언어
 
@@ -1473,6 +1476,8 @@ inductive Behavior where
 #### 동시성 부품
 
 `Jeongbon/Catalog/`에 불변식의 뜻과 보존을 증명한다. `SpinLock.lean`이 본보기이다.
+
+모듈의 증명은 `examples/ledger`를 본뜬다. `Thr.lean`에 락마다 위치 `y`, 지키는 영역 `D`, 불변식 `Inv`, 다툼 값 `C`를 적고 `LockAt`으로 묶는다. 원자 명령을 품은 함수마다 `ThrFn` 계약(`lockC`, `unlockC`, 또는 손으로 쓴 것)을 하나 증명한다. 본문은 `tw_go`(다음 원자 명령까지), `tw_atom`/`tw_wait`/`tw_wake_pay`(원자 명령 하나), `tw_call`(스레드 함수 부르기), `tw_ret`로 걷는다. 되돌아오는 자리가 여럿인 루프는 자리마다 정리를 나누고 `set_option Elab.async false`를 둔다. 한 정리로 쓴 `lock_contended`는 6GB를 넘었고, 여섯으로 나누자 157초에 끝났다.
 
 #### 신뢰 대상을 고칠 때
 

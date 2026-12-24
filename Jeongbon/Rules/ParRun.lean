@@ -5,9 +5,9 @@ import Jeongbon.Rules.Ctx
 # 스레드 증명의 걸음 (무신뢰, design.md 8.6)
 
 스레드 증명의 목표는 늘 `TW … r (S; f0) (plug E [FRAME n f b])`(껍질 `E` 안에서 함수 하나를 도는 중)이다. 걸음은 셋이다.
-- `tw_run`: 다음 원자 명령이나 끝까지 순차 실행기(`wpe`)로 간다. 닿은 곳이 `Land`다.
-- `tw_call`: 원자 명령을 품은 함수를 부른다. 그 함수의 정리는 모든 껍질 `E`에 대한 것이라 그대로 쓴다.
-- 원자 명령 하나: 자기 것(`tw_own_*`), 락 얻기(`tw_lock_cas`), 락 놓기(`tw_unlock_store`), 깨우기(`tw_wake`).
+- `tw_run`(전술 `tw_go`): 다음 원자 명령이나 끝까지 순차 실행기(`wpe`)로 간다. 닿은 곳이 `Land`다.
+- `tw_call`: 원자 명령을 품은 함수를 부른다. 그 함수의 계약(`ThrFn`)은 모든 껍질 `E`에 대한 것이라 그대로 쓴다.
+- 원자 명령 하나: 자기 것(`tw_own_*`), 락(`LockRun.lean`, 전술 `tw_atom`), 잠들기와 깨우기(`tw_wait`, `tw_wake_pay`).
 -/
 
 namespace Jeongbon.Logic.Conc
