@@ -1,0 +1,9 @@
+name = "backup"
+defaultTargets = ["BackupEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "BackupEx"
