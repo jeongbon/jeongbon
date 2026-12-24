@@ -1,0 +1,9 @@
+name = "best"
+defaultTargets = ["BestEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "BestEx"

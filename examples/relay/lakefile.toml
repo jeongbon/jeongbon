@@ -1,0 +1,9 @@
+name = "relay"
+defaultTargets = ["RelayEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "RelayEx"

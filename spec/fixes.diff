@@ -1,0 +1,25 @@
+--- a/5.4-binary.modules.spectec	2026-12-10 18:00:54
++++ b/5.4-binary.modules.spectec	2026-12-10 18:01:29
+@@ -97,15 +97,18 @@
+ grammar Belemkind : reftype hint(desc "element kind") =
+   | 0x00 => REF FUNC
+ 
++def $reffunc(funcidx) : expr
++def $reffunc(y) = REF.FUNC y
++
+ grammar Belem : elem =
+   | 0:Bu32 e_o:Bexpr y*:Blist(Bfuncidx) =>
+-      ELEM (REF FUNC) (REF.FUNC y)* (ACTIVE 0 e_o)
++      ELEM (REF FUNC) $reffunc(y)* (ACTIVE 0 e_o)
+   | 1:Bu32 rt:Belemkind y*:Blist(Bfuncidx) =>
+-      ELEM rt (REF.FUNC y)* PASSIVE
++      ELEM rt $reffunc(y)* PASSIVE
+   | 2:Bu32 x:Btableidx e:Bexpr rt:Belemkind y*:Blist(Bfuncidx) =>
+-      ELEM rt (REF.FUNC y)* (ACTIVE x e)
++      ELEM rt $reffunc(y)* (ACTIVE x e)
+   | 3:Bu32 rt:Belemkind y*:Blist(Bfuncidx) =>
+-      ELEM rt (REF.FUNC y)* DECLARE
++      ELEM rt $reffunc(y)* DECLARE
+   | 4:Bu32 e_O:Bexpr e*:Blist(Bexpr) =>
+       ELEM (REF NULL FUNC) e* (ACTIVE 0 e_O)
+   | 5:Bu32 rt:Breftype e*:Blist(Bexpr) =>

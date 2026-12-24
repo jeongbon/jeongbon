@@ -1,0 +1,10 @@
+# 빌드 산출물
+.lake/
+target/
+_build/
+.jeongbon/
+__pycache__/
+.DS_Store
+
+# 내려받은 도구
+/tools/

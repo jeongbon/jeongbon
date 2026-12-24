@@ -1,0 +1,15 @@
+name = "usekit"
+defaultTargets = ["UseKit"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "UseKit"
+
+# --- 명세의 deps (scripts/lib.py가 쓴다) ---
+[[require]]
+name = "mathkit"
+path = "Libs/mathkit"
+# --- 끝 ---

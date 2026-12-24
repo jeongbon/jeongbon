@@ -1,0 +1,9 @@
+name = "upper"
+defaultTargets = ["UpperEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "UpperEx"

@@ -1,0 +1,100 @@
+import Jeongbon.Rules.LockRun
+import Jeongbon.Assemble.Par
+
+/-!
+# 여러 스레드 모듈의 증명 재료 (무신뢰, design.md 8.6)
+
+`ConcProof I m S U`: 순차의 `ModProof`에 해당한다. 모듈 계산(인스턴스화, 함수 타입 표, export 표)은 커널 계산으로 채우고,
+사람은 락(이름, 위치, 불변식), 시작 함수의 스레드 증명, export마다의 스레드 증명을 낸다.
+`concVerified`가 최종 정리를 낸다.
+-/
+
+set_option linter.unusedSectionVars false
+
+namespace Jeongbon.Assemble
+open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode
+
+theorem virt_FUNCS {s s' : store} (h : Virt s s') : s'.FUNCS = s.FUNCS := by rw [h.pm]
+
+section
+variable (I : Impl) (m : module) (S : ConcSpec) (U : Type) [RA U]
+
+structure ConcProof where
+  tys : List (List valtype × List valtype)
+  K : Nat → Meaning (GG S.A U)
+  busy : Nat → (Nat → Nat) → Prop
+  Ys : List (Nat × ILoc)
+  Yn : (Ys.map (·.1)).Nodup
+  Yd : ∀ ι ι' y y', (ι, y) ∈ Ys → (ι', y') ∈ Ys → y'.a = y.a → (∃ k, inY y k ∧ inY y' k) → ι' = ι
+  g0 : U
+  g0v : RA.valid g0
+  /-- 준비된 저장소의 공유되지 않은 부분 (함수 표는 따로 지켜진다) -/
+  Base : store → Prop
+  baseV : ∀ s s', Base s → Virt s s' → Base s'
+  noImps : importsOf m = [] := by kernel_rfl
+  inst : (cinst (S0 m) (ixOf m) m).isSome = true
+  code : cI m = startInstrs (startOf m)
+  tysOk : tysB m tys = true
+  depth : 1 ≤ S.depth
+  start : store.wf (cS m) → frame.wf (cF m) →
+    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = (cS m).FUNCS ∧ Base («$sof» z)) ∧ r.hold = [] ∧
+      Splits K busy Ys (hp r.π («$sof» z)) (tokG r.tok, r.g))
+    none ⟨πall (cS m), fun _ => none, some S.init, g0, .idle, []⟩ (.«%;%» (cS m) (cF m)) (startInstrs (startOf m))
+  exports : ∀ nm ∈ S.names, ∃ fa t1 t2, expB (cM m).EXPORTS nm fa = true ∧ tys[fa]? = some (t1, t2) ∧
+    ∀ s args cb f0 yy, store.wf s → s.FUNCS = (cS m).FUNCS → Base s → S.req nm args → ArgsOk s args t1 → frame.wf f0 → typeuse.wf yy →
+      TW S I K busy True (CPost S U) none (callR S U Ys cb nm args) (.«%;%» s f0) (args.map val.to_instr ++ [.«REF.FUNC_ADDR» fa, .CALL_REF yy])
+
+end
+
+theorem start_flat (m : module) : sdepth (startInstrs (startOf m)) = 0 := by
+  cases startOf m with
+  | none => simp [startInstrs]
+  | some s => cases s; simp [startInstrs, sdepth]
+
+def ConcProof.toMod {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (P : ConcProof I m S U)
+    (hl : IInstantiate I (S0 m) m (xsOf m) ≠ none) : ConcMod I m S U := by
+  have hs := cshape P.inst
+  rw [(noImp P.noImps).1, (noImp P.noImps).2.1] at hl
+  have key : IInstantiate I emptyStore m [] = some (mkConfig (cS m) (cF m) (cI m)) ∧ store.wf (cS m) ∧ frame.wf (cF m) := by
+    cases h : IInstantiate I emptyStore m [] with
+    | none => exact absurd h hl
+    | some c =>
+      rw [← (noImp P.noImps).1, ← (noImp P.noImps).2.1] at h
+      unfold IInstantiate at h
+      useI I, noHost
+      have hc := cinst_sound (xaOf m) hs.hsome h
+      obtain ⟨s', f', is', rfl, hw, hfw⟩ := instantiate_wf h
+      have e1 : s' = cS m := by unfold cS; rw [← hc]; rfl
+      have e2 : f' = cF m := by unfold cF; rw [← hc]; rfl
+      have e3 : is' = cI m := by unfold cI; rw [← hc]; rfl
+      subst e1; subst e2; subst e3
+      exact ⟨rfl, hw, hfw⟩
+  exact {
+    K := P.K, busy := P.busy, Ys := P.Ys, Yn := P.Yn, Yd := P.Yd, g0 := P.g0, g0v := P.g0v
+    Base := fun s => s.FUNCS = (cS m).FUNCS ∧ P.Base s
+    baseV := fun s s' h hv => ⟨(virt_FUNCS hv).trans h.1, P.baseV s s' h.2 hv⟩
+    s0 := cS m, f0 := cF m, is0 := cI m
+    link := key.1
+    s0wf := key.2.1
+    bootD := by rw [P.code, start_flat]; exact Nat.zero_le _
+    boot := by rw [P.code]; exact P.start key.2.1 key.2.2
+    call := by
+      rintro s nm args e fa s' f is ⟨hfs, hB⟩ hw hnm hrq he hn ha h
+      obtain ⟨fa', t1, t2, hx, hty, hE⟩ := P.exports nm hnm
+      obtain rfl := expB_sound hx he hn ha
+      obtain ⟨fi, hfi, hexp, -, -⟩ := tysAux_get P.tysOk hty
+      rw [← hfs] at hfi
+      obtain ⟨rfl, rfl, hlen, hty', rfl⟩ := invoke_gen hfi hexp h
+      have hyy : typeuse.wf fi.TYPE.to_typeuse := by
+        useI I, noHost
+        exact typeuse_wf_of (store_func_wf hw hfi)
+      refine ⟨hw, virt_refl _, by rw [sdepth_append, sdepth_flat (l := args.map val.to_instr) (by simp)]; simp [sdepth], fun cb => ?_⟩
+      exact hE _ args cb _ _ hw hfs hB hrq (argsOk_of hlen hty') frame0_wf hyy }
+
+/-- **여러 스레드 표준 명세의 최종 정리** -/
+theorem concVerified {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype} {S : ConcSpec} {build : Build} {U : Type} [RA U]
+    (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mt) (hl : linkTB mt m = true)
+    (hM : ∀ I, Nonempty (ConcProof I m S U)) : Wasm.Verified b (concSpec S build) :=
+  verified_conc he hv fun I => let ⟨P⟩ := hM I; ⟨P.toMod (linkT_of hv.2 hl)⟩
+
+end Jeongbon.Assemble

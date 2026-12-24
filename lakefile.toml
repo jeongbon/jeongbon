@@ -1,0 +1,22 @@
+name = "jeongbon"
+version = "0.1.0"
+defaultTargets = ["Jeongbon"]
+
+[[lean_lib]]
+name = "Jeongbon"
+
+[[lean_lib]]
+name = "Audit"
+roots = ["Audit.Export"]
+
+[[lean_exe]]
+name = "audit"
+root = "Audit.Main"
+
+[[lean_exe]]
+name = "numtest"
+root = "NumTest.Main"
+
+[[lean_exe]]
+name = "abitest"
+root = "AbiTest.Main"

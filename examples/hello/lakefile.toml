@@ -1,0 +1,9 @@
+name = "hello"
+defaultTargets = ["HelloEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "HelloEx"

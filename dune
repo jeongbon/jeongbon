@@ -1,0 +1,6 @@
+; 공식 SpecTec 소스와 생성기(gen)를 dune으로 빌드한다.
+; SpecTec의 라이브러리는 그 프로젝트 안에서만 보이므로, 생성기는
+; tools/wasm-spec/spectec/jeongbon-gen (gen을 가리키는 심볼릭 링크)으로 들어간다.
+(dirs tools)
+(subdir tools (dirs wasm-spec))
+(subdir tools/wasm-spec (dirs spectec))

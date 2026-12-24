@@ -1,0 +1,9 @@
+name = "tally"
+defaultTargets = ["TallyEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "TallyEx"

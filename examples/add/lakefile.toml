@@ -1,0 +1,9 @@
+name = "add"
+defaultTargets = ["AddEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "AddEx"

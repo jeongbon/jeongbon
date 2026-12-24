@@ -1,0 +1,9 @@
+name = "num"
+defaultTargets = ["NumEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "NumEx"

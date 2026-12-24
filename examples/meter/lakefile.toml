@@ -1,0 +1,9 @@
+name = "meter"
+defaultTargets = ["MeterEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "MeterEx"

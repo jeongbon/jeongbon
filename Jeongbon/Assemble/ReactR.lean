@@ -1,0 +1,499 @@
+import Jeongbon.Assemble.ReactQ
+
+/-!
+# 비동기로 부르고 비동기로 불리는 의무의 쉬운 꼴 (무신뢰, design.md 8.12.1의 2)
+
+평탄 값 하나짜리 타입(`isOne`)의 성분을 위한 것이다. 힙을 쓰는 타입은 같은 자리에 `lift_vals`, `lower_out`을 넣는다.
+
+- `ldOne`: 메모리의 자리에 놓인 값. `lower_one`: 결과를 부르는 쪽의 자리에 쓴다.
+- `moves_ones`: 불변식 `φ`가 import의 진행을 견딘다. 시작과 끝마다 `φ` 하나씩만 남는다.
+- `func_async`: 비동기로 부른 import (`[async-lower]`). 답이 바로 온 때와 번호를 받은 때만 남는다.
+- `ret_one`: `task.return`. `exp_cb`: 콜백 export의 첫 호출. `cb_one`: 콜백.
+-/
+
+set_option linter.unusedSectionVars false
+
+namespace Jeongbon.Assemble.React
+open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Wasm.ScDrf Jeongbon.Rules Jeongbon.Abi Jeongbon.Decode Jeongbon.Assemble Jeongbon.Valid Jeongbon.Lib
+
+/-- 타입의 크기 (평탄 값 하나짜리) -/
+def szOne : ValType → Nat
+  | .bool | .u8 | .s8 => 1
+  | .u16 | .s16 => 2
+  | .u64 | .s64 => 8
+  | _ => 4
+
+/-- 메모리에 놓인 수 `n`이 값 `a`이다 -/
+def AtOne (t : ValType) (a : Val) (n : Nat) : Prop := match t, a with
+  | .bool, .bool b => b = decide (n ≠ 0)
+  | .char, .char c => n = c.toNat
+  | .s8, .int i | .s16, .int i | .s32, .int i | .s64, .int i => n % 2 ^ (8 * szOne t) = (i % 2 ^ (8 * szOne t)).toNat
+  | _, .int i => n = i.toNat
+  | _, _ => False
+
+theorem size_one {cx : Opts} {t : ValType} (h : isOne t) : elemSize cx t = szOne t ∧ alignment cx t = szOne t := by
+  cases t <;> simp only [isOne, Bool.false_eq_true] at h <;> exact ⟨by simp [elemSize, szOne], by simp [alignment, szOne]⟩
+
+section
+variable {E : Env0} {K : Contracts} {G : Type} {I : CW E.C (WT G) → store → Prop}
+variable [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»] [«$R_idot.Impl»]
+  [«$R_idot_add.Impl»] [«$R_iq15mulr.Impl»] [«$R_trunc_u.Impl»] [«$R_trunc_s.Impl»]
+  [«$R_swizzle.Impl»] [«$R_laneselect.Impl»] [«$relaxed_trunc_R».Impl] [«$hostcall.Impl»]
+
+theorem intAt_ld {s : store} {m : moduleinst} {p n x : Nat} : IntAt (membytes s m) p n x → p + n ≤ mlen s m ∧ sld n s m x0 p = x := by
+  rintro ⟨h, rfl⟩
+  rw [membytes_len] at h
+  refine ⟨h, ?_⟩
+  rw [membytes_txt h, txt_bytes h, fromBytes_map]; rfl
+
+theorem holds_ld {cx : Opts} {s : store} {m : moduleinst} {t : ValType} (ht : isOne t) {a : Val} (hf : Fits AnyH t a) {p : Nat} {L : Blks}
+    (h : Holds cx (membytes s m) t p a L) : AtOne t a (sld (szOne t) s m x0 p) := by
+  cases t <;> simp only [isOne, Bool.false_eq_true] at ht <;> cases a <;> simp only [Fits] at hf <;> simp only [Holds] at h <;> simp only [szOne, AtOne]
+  case char.char c => exact (intAt_ld h.2).2
+  case bool.bool b => obtain ⟨-, x, h1, rfl⟩ := h; obtain ⟨-, rfl⟩ := intAt_ld h1; rfl
+  all_goals
+    obtain ⟨-, x, h1, h2⟩ := h
+    rw [(intAt_ld h1).2]
+    first
+    | omega
+    | (unfold toSigned at h2; split at h2 <;> omega)
+
+/-- 결과 하나를 `q`에 쓴 뒤의 저장소 -/
+structure Wrote (m : moduleinst) (t : ValType) (q : Nat) (a : Val) (s s' : store) : Prop where
+  eff : Eff m s s' fun x => x < q ∨ q + szOne t ≤ x
+  len : mlen s' m = mlen s m
+  glob : ∀ x, sgval s' m x = sgval s m x
+  val : AtOne t a (sld (szOne t) s' m x0 q)
+
+/-- 결과(없거나 하나)를 `out`에 쓴다 -/
+def WroteL (m : moduleinst) (ts : List ValType) (out : Iter) (rs : List Val) (s s' : store) : Prop := match ts, rs with
+  | [t], [a] => ∀ q, out = [(.i32, q)] → Wrote m t q a s s'
+  | _, _ => s' = s
+
+/-- 결과의 자리가 바르다 -/
+def OutOk (m : moduleinst) (ts : List ValType) (out : Iter) (s : store) : Prop := match ts with
+  | [t] => ∃ q, out = [(.i32, q)] ∧ szOne t ∣ q ∧ q + szOne t ≤ mlen s m ∧ q < 2 ^ 32 ∧ MemOk s m x0
+  | _ => out = []
+
+theorem lower_one {cn : Canon} {T : Prop} {m : moduleinst} (h0 : m.MEMS[0]? = some 0) (hz : cn.cx.mem = 0) {cx : Opts} (hc : CxOk cx cn) (h64 : cx.mem64 = false) {ts : List ValType} (h1 : ts.all isOne ∧ ts.length ≤ 1)
+    {rs : List Val} (hv : FitsL AnyH ts rs) {out : Iter} {s : store} (ho : OutOk m ts out s) :
+    VWP K cn T (lowerFlatValues cx 0 rs ts (some out)) (fun flat s' => flat = [] ∧ WroteL m ts out rs s s') s := by
+  match ts, rs, hv with
+  | [], [], _ => exact ⟨rfl, rfl⟩
+  | [t], [a], hv =>
+    simp only [List.all_cons, List.all_nil, Bool.and_true] at h1
+    obtain ⟨q, rfl, h2, h3, h4, h5⟩ := ho
+    obtain ⟨e1, e2⟩ := size_one (cx := cx) h1.1
+    have hp : PlainTs [t] = true ∧ ScalarTs [t] = true := by have := h1.1; cases t <;> simp only [isOne, Bool.false_eq_true] at this <;> exact ⟨rfl, rfl⟩
+    have e3 : alignment cx (.tuple [t]) = szOne t := by simp only [alignment, alignmentTuple, e2]; cases t <;> rfl
+    have e4 : elemSize cx (.tuple [t]) = szOne t := by
+      have := h1.1
+      cases t <;> simp only [isOne, Bool.false_eq_true] at this <;> simp [elemSize, elemSizeTuple, alignmentTuple, alignment, alignTo, szOne]
+    have h6 := lower_scalars_out (K := K) (T := T) (cx := cx) h0 hz hc (max := 0) hp.1 hp.2 (by rw [ones_len (by simpa using h1.1)]; simp) hv h5 (vi := [(.i32, q)]) (q := q)
+      (by unfold Opts.ptrType; rw [h64]; exact ⟨.i32, q, rfl, rfl, rfl⟩) (by rw [e3]; exact h2) (by rw [e4]; exact h3)
+    refine vwp_mono ?_ h6
+    rintro flat s' ⟨rfl, h7, h8, h9, L, h10, -, h11⟩
+    refine ⟨rfl, fun q' e => ?_⟩
+    cases e
+    rw [e4] at h7
+    rw [e3] at h10
+    simp only [HoldsTuple, nm] at h11
+    obtain ⟨-, L1, L2, -, h12, -⟩ := h11
+    rw [e2, ← h10] at h12
+    exact ⟨h7, h8, h9, holds_ld h1.1 hv.1 h12⟩
+  | _ :: _ :: _, _, _ => have := h1.2; simp at this
+
+
+/-! ## import의 진행 -/
+
+theorem ones_plain : ∀ {ts : List ValType}, ts.all isOne → PlainTs ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    have := ones_plain h.2
+    unfold PlainTs; rw [this, Bool.and_true]
+    have := h.1
+    cases t <;> simp only [isOne, Bool.false_eq_true] at this <;> rfl
+
+theorem ones_scalar : ∀ {ts : List ValType}, ts.all isOne → ScalarTs ts = true
+  | [], _ => rfl
+  | t :: ts, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at h
+    have := ones_scalar h.2
+    unfold ScalarTs; rw [this, Bool.and_true]
+    have := h.1
+    cases t <;> simp only [isOne, Bool.false_eq_true] at this <;> rfl
+
+/-- 평탄 값 하나짜리 타입들의 import: 인자 `args`, 결과의 자리 `out` -/
+structure Ones (E : Env0) (ft : FuncType) (c : Canon) (xs : List (CoreValType × Nat)) (args : List Val) (out : Iter) (s : store) : Prop where
+  cx : c.cx.mem = 0 ∧ c.cx.mem64 = false
+  one : ft.params.all isOne ∧ ft.result.all isOne ∧ ft.result.length ≤ 1
+  par : ft.params.length ≤ MAX_FLAT_ASYNC_PARAMS
+  xs : ∃ ys, (List.zipWith Lib.one ft.params args).mapM valNat = some ys ∧ xs = ys ++ out
+  args : FitsL AnyH ft.params args
+  out : OutOk E.mi ft.result out s
+
+theorem lift_ones (h0 : E.mi.MEMS[0]? = some 0) {ft : FuncType} {c : Canon} {xs : List (CoreValType × Nat)} {args : List Val} {out : Iter} {s : store} (h : Ones E ft c xs args out s) {o : Nat} {T : Prop}
+    {Q : List Val × Iter → store → Prop} (hQ : Q (args, out) s) :
+    VWP K c T (liftFlatValues { c.cx with direction := .lift, scope := o } MAX_FLAT_ASYNC_PARAMS ft.params xs) Q s := by
+  obtain ⟨ys, h1, rfl⟩ := h.xs
+  obtain ⟨zs, h2, -, h3⟩ := res_one (cx := { c.cx with direction := .lift, scope := o }) (M := membytes s E.mi) (b := false) (i := 0) h.one.1 h.args
+  rw [h1] at h2; cases h2
+  have hr : ResAt { c.cx with direction := .lift, scope := o } MAX_FLAT_ASYNC_PARAMS (membytes s E.mi) false ft.params ys args [] := by
+    unfold ResAt; rw [if_neg (by rw [ones_len h.one.1]; exact Nat.not_lt.mpr h.par)]; exact h3
+  obtain ⟨ws, h4, h5⟩ := ev_vals (cx := { c.cx with direction := .lift, scope := o }) (r := out) h.cx.1 hr (.inr (by simp [SmallB]))
+  have h5 := same_one h.one.1 h.args h5
+  subst h5
+  rcases h4 with h4 | ⟨hT, h4⟩
+  · exact vwp_eval h0 h4 (fun h => by cases h) fun a ha => by cases ha; exact hQ
+  · exact vwp_eval h0 h4 (fun _ => hT) fun a ha => by cases ha
+
+/-- 불변식 `φ`가 비동기로 부른 import들의 진행을 견딘다 -/
+theorem moves_ones (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {φ : CW E.C (WT G) → store → Prop}
+    (hx : ∀ W s o x, φ W s → W.V.ob o = some (.subtask x) → x.state.resolved = false → x.cancelReq = false ∧ x.site.maxParams = MAX_FLAT_ASYNC_PARAMS ∧ x.site.maxResults = 0 ∧ x.site.ft.result.all isOne ∧ x.site.ft.result.length ≤ 1)
+    (hs : ∀ W s o x, φ W s → W.V.ob o = some (.subtask x) → x.state = .STARTING →
+      Room E W ∧ ∃ args out, Ones E x.site.ft x.site.canon x.site.flatArgs args out s ∧ E.C.ok W.w (.importCall o x.site.name args) ∧
+        φ { W with w := E.C.next W.w (.importCall o x.site.name args), V := W.V.setO o (some (.subtask { pend x with state := .STARTED, site := { x.site with flatArgs := out } })) } s)
+    (hr : ∀ W s o x rs, φ W s → W.V.ob o = some (.subtask x) → x.state = .STARTED → E.C.req W.w (.importRet o rs) → FitsL AnyH x.site.ft.result rs →
+      let W' : CW E.C (WT G) := { W with w := E.C.next W.w (.importRet o rs), V := W.V.setO o (some (.subtask { pend x with state := .RETURNED, flat := [] })) }
+      Room E W' ∧ (x.site.canon.cx.mem = 0 ∧ x.site.canon.cx.mem64 = false) ∧ OutOk E.mi x.site.ft.result x.site.flatArgs s ∧
+        ∀ s', WroteL E.mi x.site.ft.result x.site.flatArgs rs s s' → φ W' s')
+    (hn : ∀ W s, φ W s → ∀ u e, W.V.ob u ≠ some (.send e)) : Moves E K φ := by
+  have pe : ∀ x : SubtaskObj, (pend x).site = x.site := fun x => by unfold pend; split <;> rfl
+  refine ⟨?_, ?_, fun W' s v o' _ h3 => (hC.err _ _ _ h3).elim, fun W' s c _ => hC.cancel _ _, fun W' s a b c d _ => hC.ends _ _ _ _ _, ?_, fun W s o e h => hn W s h o e⟩
+  · intro W s o x h h1 h2
+    obtain ⟨-, h3, -⟩ := hx W s o x h h1 (by rw [h2]; rfl)
+    obtain ⟨h4, args, out, h5, h6, h7⟩ := hs W s o x h h1 h2
+    refine ⟨h4, (UWP.of (V := _) (Q := fun a s' => a = (args, out) ∧ s' = s) ?_).mono ?_⟩
+    · rw [h3]; exact lift_ones h0 h5 ⟨rfl, rfl⟩
+    · rintro _ _ _ ⟨rfl, rfl, rfl⟩
+      refine ⟨_, by simp [upd]; rfl, h6, ?_⟩
+      simpa only [HV.setO, upd_upd, pe] using h7
+  · intro W s o x rs h h1 h2 h3 h4
+    obtain ⟨-, -, h5, h7⟩ := hx W s o x h h1 (by rw [h2]; rfl)
+    obtain ⟨hs', -, h4⟩ := h4
+    have hf : FitsL AnyH x.site.ft.result rs := given_fits h4 (ones_plain h7.1)
+    obtain ⟨h6, h8, h9, h10⟩ := hr W s o x rs h h1 h2 h3 hf
+    refine ⟨h6, (UWP.of (V := _) (Q := fun a s' => a = [] ∧ WroteL E.mi x.site.ft.result x.site.flatArgs rs s s') ?_).mono ?_⟩
+    · rw [h5]; exact lower_one (cx := lowerCx x o) h0 h8.1 ⟨h8.1, rfl⟩ h8.2 h7 hf h9
+    · rintro _ _ s' ⟨rfl, rfl, h11⟩
+      refine ⟨_, by simp [upd]; rfl, ?_⟩
+      simpa only [HV.setO, upd_upd, pe] using h10 s' h11
+  · intro W s o x h h1 h2 h3 _
+    rw [(hx W s o x h h1 h3).1] at h2; cases h2
+
+
+/-- `x0`에서 부른 일이 바깥에 알려진 뒤의 명세 상태 -/
+def called (C : RSpec) (w : C.W) (o : Nat) (x0 : SubtaskObj) (args : List Val) : C.W := if x0.state = .STARTING then C.next w (.importCall o x0.site.name args) else w
+
+/-- 비동기로 부른 import 하나(객체 `o`)가 나아가는 동안의 세상. `Wb`: 부르기 전(또는 마지막으로 사건을 받은 때)의 세상, `x0`: 그때의 모습 -/
+inductive Flight (C : RSpec) (mi : moduleinst) (Wb : CW C (WT G)) (o : Nat) (x0 : SubtaskObj) (args : List Val) (out : Iter) (s0 : store) : CW C (WT G) → store → Prop
+  | same : Flight C mi Wb o x0 args out s0 { Wb with V := Wb.V.setO o (some (.subtask x0)) } s0
+  | started : x0.state = .STARTING → Flight C mi Wb o x0 args out s0
+      { Wb with w := C.next Wb.w (.importCall o x0.site.name args), V := Wb.V.setO o (some (.subtask { pend x0 with state := .STARTED, site := { x0.site with flatArgs := out } })) } s0
+  | returned {rs s} : FitsL AnyH x0.site.ft.result rs → WroteL mi x0.site.ft.result out rs s0 s →
+      C.req (called C Wb.w o x0 args) (.importRet o rs) → Flight C mi Wb o x0 args out s0
+        { Wb with w := C.next (called C Wb.w o x0 args) (.importRet o rs), V := Wb.V.setO o (some (.subtask { pend x0 with state := .RETURNED, site := { x0.site with flatArgs := out }, flat := [] })) } s
+
+/-- 나아가는 import가 견디는 것 -/
+structure FlightOk (E : Env0) (Wb : CW E.C (WT G)) (o : Nat) (x0 : SubtaskObj) (args : List Val) (out : Iter) (s0 : store) : Prop where
+  quiet : Quiet Wb.V
+  ncan : x0.cancelReq = false
+  lim : x0.site.maxParams = MAX_FLAT_ASYNC_PARAMS ∧ x0.site.maxResults = 0
+  st : x0.state = .STARTING ∧ Ones E x0.site.ft x0.site.canon x0.site.flatArgs args out s0 ∧ E.C.ok Wb.w (.importCall o x0.site.name args) ∨
+    x0.state = .STARTED ∧ x0.site.flatArgs = out ∧ (x0.site.canon.cx.mem = 0 ∧ x0.site.canon.cx.mem64 = false) ∧ (x0.site.ft.result.all isOne ∧ x0.site.ft.result.length ≤ 1) ∧ OutOk E.mi x0.site.ft.result out s0
+  room : ∀ w, Wb.nt < TMAX ∨ E.C.ok w .trap
+
+theorem pend_pend (x : SubtaskObj) (st : SubtaskState) (si : LowerSite) : pend { pend x with state := st, site := si } = { pend x with state := st, site := si } := by
+  cases h : x.progress <;> simp [pend, h]
+
+theorem pend_site (x : SubtaskObj) (st : SubtaskState) (f : List Nat) : ({ pend x with state := st, site := { x.site with flatArgs := x.site.flatArgs }, flat := f } : SubtaskObj) = { pend x with state := st, flat := f } := by
+  cases h : x.progress <;> simp [pend, h]
+
+theorem moves_flight (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {Wb : CW E.C (WT G)} {o : Nat} {x0 : SubtaskObj} {args : List Val} {out : Iter} {s0 : store} (h : FlightOk E Wb o x0 args out s0) :
+    Moves E K (Flight E.C E.mi Wb o x0 args out s0) := by
+  have hty : x0.site.ft.result.all isOne ∧ x0.site.ft.result.length ≤ 1 := by
+    rcases h.st with h | h
+    · exact h.2.1.one.2
+    · exact h.2.2.2.1
+  have hcx : x0.site.canon.cx.mem = 0 ∧ x0.site.canon.cx.mem64 = false := by
+    rcases h.st with h | h
+    · exact h.2.1.cx
+    · exact h.2.2.1
+  have hout : OutOk E.mi x0.site.ft.result out s0 := by
+    rcases h.st with h | h
+    · exact h.2.1.out
+    · exact h.2.2.2.2
+  have oth : ∀ {W s u x}, Flight E.C E.mi Wb o x0 args out s0 W s → W.V.ob u = some (.subtask x) → x.state.resolved = false → u = o := by
+    intro W s u x h1 h2 h3
+    refine Classical.byContradiction fun e => ?_
+    have : W.V.ob u = Wb.V.ob u := by cases h1 <;> exact setO_ne e
+    rw [this] at h2
+    have := h.quiet.1 u x h2; rw [h3] at this; cases this
+  refine moves_ones hC h0 ?_ ?_ ?_ ?_
+  · intro W s u x h1 h2 h3
+    obtain rfl := oth h1 h2 h3
+    have pn : (pend x0).cancelReq = false := by unfold pend; split <;> exact h.ncan
+    have ps : (pend x0).site = x0.site := by unfold pend; split <;> rfl
+    cases h1 <;> (dsimp only at h2; rw [setO_eq] at h2; cases h2)
+    · exact ⟨h.ncan, h.lim.1, h.lim.2, hty⟩
+    · exact ⟨pn, h.lim.1, h.lim.2, hty⟩
+    · cases h3
+  · intro W s u x h1 h2 h3
+    obtain rfl := oth h1 h2 (by rw [h3]; rfl)
+    cases h1 with
+    | same =>
+      dsimp only at h2; rw [setO_eq] at h2; cases h2
+      rcases h.st with ⟨-, h4, h5⟩ | ⟨h4, -⟩
+      · refine ⟨h.room _, args, out, h4, h5, ?_⟩
+        have := Flight.started (C := E.C) (mi := E.mi) (Wb := Wb) (o := u) (x0 := x0) (args := args) (out := out) (s0 := s0) h3
+        simpa only [HV.setO, upd_upd] using this
+      · rw [h3] at h4; cases h4
+    | started _ => dsimp only at h2; rw [setO_eq] at h2; cases h2; cases h3
+    | returned _ _ _ => dsimp only at h2; rw [setO_eq] at h2; cases h2; cases h3
+  · intro W s u x rs h1 h2 h3 h4 h5
+    obtain rfl := oth h1 h2 (by rw [h3]; rfl)
+    cases h1 with
+    | same =>
+      dsimp only at h2 h4; rw [setO_eq] at h2; cases h2
+      rcases h.st with ⟨h6, -⟩ | ⟨h6, h7, -⟩
+      · rw [h3] at h6; cases h6
+      · refine ⟨h.room _, hcx, h7 ▸ hout, fun s' h8 => ?_⟩
+        have := Flight.returned (C := E.C) (mi := E.mi) (Wb := Wb) (o := u) (x0 := x0) (args := args) (out := out) (s0 := s0) h5 (h7 ▸ h8) (by unfold called; rw [if_neg (by rw [h3]; simp)]; exact h4)
+        unfold called at this; rw [if_neg (by rw [h3]; simp)] at this
+        rw [← h7, pend_site] at this
+        simp only [HV.setO, upd_upd] at this ⊢
+        rw [h7] at this
+        exact this
+    | started h6 =>
+      dsimp only at h2 h4; rw [setO_eq] at h2; cases h2
+      refine ⟨h.room _, hcx, hout, fun s' h8 => ?_⟩
+      have := Flight.returned (C := E.C) (mi := E.mi) (Wb := Wb) (o := u) (x0 := x0) (args := args) (out := out) (s0 := s0) h5 h8 (by unfold called; rw [if_pos h6]; exact h4)
+      unfold called at this; rw [if_pos h6] at this
+      simpa only [HV.setO, upd_upd, pend_pend] using this
+    | returned _ _ _ => dsimp only at h2; rw [setO_eq] at h2; cases h2; cases h3
+  · intro W s h1 u e
+    by_cases e1 : u = o
+    · subst e1; cases h1 <;> (dsimp only; rw [setO_eq]; simp)
+    · have : W.V.ob u = Wb.V.ob u := by cases h1 <;> exact setO_ne e1
+      rw [this]; exact h.quiet.2 _ _
+
+/-- **비동기로 부른 import** (`[async-lower]`) -/
+theorem func_async (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {name : String} {ft : FuncType} {c : Canon} {xs : List (CoreValType × Nat)} {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G}
+    (args : List Val) (out : Iter) (hc : c.cx.async_ = true) (hq : Quiet W.V) (ho : Ones E ft c xs args out s) (hr : ∀ w, W.nt < TMAX ∨ E.C.ok w .trap) (hk : ∀ o, E.C.ok W.w (.importCall o name args)) (hn : W.V.n < TMAX)
+    (h1 : ∀ o rs s', W.V.ob o = none → E.C.req (E.C.next W.w (.importCall o name args)) (.importRet o rs) → FitsL AnyH ft.result rs → WroteL E.mi ft.result out rs s s' →
+      Q [(.i32, 2)] r { W with w := after E W.w o name args rs } s')
+    (h2 : ∀ o i, W.V.ob o = none → 0 < i → i < 2 ^ 28 → W.V.hd i = none → 
+      Q [(.i32, 0 ||| (i <<< 4))] r { W with V := { W.V.setO o (some (.subtask { subNew name ft c xs with progress := some i })) with hd := upd W.V.hd i (some o), n := W.V.n + 1 } } s ∧
+      Q [(.i32, 1 ||| (i <<< 4))] r { W with w := E.C.next W.w (.importCall o name args), V := { W.V.setO o (some (.subtask { subNew name ft c out with state := .STARTED, progress := some i })) with hd := upd W.V.hd i (some o), n := W.V.n + 1 } } s) :
+    FuncOk E K I name ft c xs r W s Q := by
+  intro o hfr
+  refine ⟨_, moves_flight (Wb := W) (o := o) (x0 := subNew name ft c xs) (args := args) (out := out) (s0 := s) hC h0
+    ⟨hq, rfl, by unfold subNew; rw [hc]; exact ⟨rfl, rfl⟩, .inl ⟨rfl, ho, hk o⟩, hr⟩, .same, ?_⟩
+  rintro W2 s2 hF
+  have hgone : ∀ x y : Obj, HV.gone { W.V.setO o (some x) with ob := upd (W.V.setO o (some x)).ob o (some y) } o = W.V := by
+    intro x y
+    unfold HV.gone HV.setO
+    dsimp only
+    rw [upd_upd, upd_upd, show upd W.V.ob o none = W.V.ob by rw [← hfr]; funext i; unfold upd; split <;> simp_all]
+  cases hF with
+  | same =>
+    refine ⟨_, setO_eq, fun _ => ?_⟩
+    rw [if_neg (by rw [hc]; simp), if_neg (by simp [subNew, SubtaskState.resolved])]
+    refine ⟨.inr hn, fun i a1 a2 a3 => ?_⟩
+    have := (h2 o i hfr a1 a2 a3).1
+    simp only [HV.setO, upd_upd] at this ⊢
+    exact this
+  | started _ =>
+    refine ⟨_, setO_eq, fun _ => ?_⟩
+    rw [if_neg (by rw [hc]; simp), if_neg (by simp [SubtaskState.resolved])]
+    refine ⟨.inr hn, fun i a1 a2 a3 => ?_⟩
+    have := (h2 o i hfr a1 a2 a3).2
+    simp only [HV.setO, upd_upd] at this ⊢
+    exact this
+  | returned h3 h4 h5 =>
+    refine ⟨_, setO_eq, fun _ => ?_⟩
+    rw [if_neg (by rw [hc]; simp), if_pos (by simp [SubtaskState.resolved])]
+    refine ⟨_, [], setO_eq, rfl, by simp, _, by simp [upd]; rfl, rfl, ?_⟩
+    simp only [List.foldl_nil]
+    rw [hgone]
+    exact h1 o _ s2 hfr h5 h3 h4
+
+
+/-! ## 비동기 export -/
+
+/-- `task.return` -/
+theorem ret_one (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType} {xs : List (CoreValType × Nat)} {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G} (res : List Val) (hrt : ValType.beqList rts r.ex.ft.result = true)
+    (h1 : r.ex.canon.cx.async_ = true ∧ c.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c.cx.mem = 0 ∧ r.ex.canon.cx.mem = 0) (h2 : r.ex.ft.result.all isOne ∧ r.ex.ft.result.length ≤ 16) (hr : Room E W)
+    (hx : (List.zipWith Lib.one r.ex.ft.result res).mapM valNat = some xs) (hf : FitsL AnyH r.ex.ft.result res)
+    (h3 : r.ret = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res)) (h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } W3 s3) :
+    TaskRetOk E K cn rts c xs r W s Q := by
+  refine ⟨h1.1, hrt, h1.2.1, by rw [h1.2.2.1, h1.2.2.2], hr, ?_⟩
+  obtain ⟨ys, g1, -, g3⟩ := res_one (cx := { c.cx with direction := .lift, scope := r.task }) (M := membytes s E.mi) (b := false) (i := 0) h2.1 hf
+  rw [hx] at g1; cases g1
+  refine (UWP.of (lift_vals (cx := { c.cx with direction := .lift, scope := r.task }) (L := []) (e := false) (vs := res) h0 h1.2.2.1 ?_ (.inr (by simp [SmallB])) (Q := fun a s' => s' = s ∧ a.1 = res) fun ws h => ⟨rfl, same_one h2.1 hf h⟩)).mono ?_
+  · unfold ResAt; rw [if_neg (by rw [ones_len h2.1]; exact Nat.not_lt.mpr h2.2)]; exact g3
+  · rintro ⟨_, _⟩ V2 s2 ⟨rfl, rfl, rfl⟩
+    exact ⟨h3.1, h3.2.1, h3.2.2, h4⟩
+
+/-- 콜백이나 코어 함수가 값 하나를 돌려준다 -/
+def Back1 (E : Env0) (I : CW E.C (WT G) → store → Prop) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := ∃ p, p < 2 ^ 32 ∧ vs' = [i32c p] ∧ After E I r' W' s' p
+
+theorem Back1.rs {vs' : List val} {r' : CS} {W' : CW E.C (WT G)} {s' : store} (h : Back1 E I vs' r' W' s') : ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p := by
+  obtain ⟨p, -, rfl, h⟩ := h
+  rintro rs hrs
+  cases hrs
+  exact ⟨p, rfl, h⟩
+
+/-- **콜백 export의 첫 호출** (줄을 설 일이 없을 때) -/
+theorem exp_cb (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e : Export} {cb : String} (h1 : e.ft.async_ = true) (h2 : e.canon.cx.async_ = true ∧ e.canon.cx.mem = 0) (h3 : e.canon.callback = some cb)
+    (h4 : e.ft.params.all isOne ∧ e.ft.params.length ≤ 16)
+    (hb : ∀ W s task args, I W s → W.L (task + 2) = none → W.V.nb task = 0 → E.C.req W.w (.call (task + 1) nm args) → FitsL AnyH e.ft.params args →
+      let W0 : CW E.C (WT G) := { W with w := E.C.next W.w (.call (task + 1) nm args) }
+      let W1 : CW E.C (WT G) := { W0 with nt := W.nt + 1, ex := some (task + 2) }
+      (W.V.bp ≤ 0 ∧ W.ex = none ∧ W.V.nw = 0) ∧ Quiet W.V ∧ Room E W0 ∧ Room E W1 ∧ CoreC E K I e.core (List.zipWith Lib.one e.ft.params args) { task := task, ex := e } W1 s (Back1 E I)) :
+    ExpOk E K I nm e := by
+  refine ⟨fun h => (by rw [h1] at h; cases h), fun W s task args hI hL hnb hreq hg => ?_⟩
+  obtain ⟨hs, -, hg⟩ := hg
+  have hfit := given_fits hg (ones_plain h4.1)
+  obtain ⟨⟨a1, a2, a3⟩, a4, a5, a6, a7⟩ := hb W s task args hI hL hnb hreq hfit
+  have nb : ¬ Blk E e { W with w := E.C.next W.w (.call (task + 1) nm args) } := by
+    unfold Blk; dsimp only; rintro (h | ⟨-, h⟩ | h)
+    · omega
+    · exact h a2
+    · omega
+  refine ⟨fun _ => ⟨a5, ?_⟩, fun _ h => (nb h).elim⟩
+  have he : Exc e = true := by unfold Exc; rw [h1, h3]; simp
+  unfold BodyOk
+  dsimp only
+  rw [he]
+  refine trn_quiet hC a4 ⟨a6, ?_⟩
+  have e1 : (flattenFunctype { e.canon.cx with direction := .lift, scope := task } e.ft).params = flattenTypes { e.canon.cx with direction := .lower, scope := task } e.ft.params := by
+    unfold flattenFunctype
+    dsimp only
+    rw [if_neg (by rw [h2.1]; simp)]
+    exact if_neg (by rw [show Opts.reverseDirection { e.canon.cx with direction := .lift, scope := task } = { e.canon.cx with direction := .lower, scope := task } from rfl, ones_len h4.1]; exact Nat.not_lt.mpr h4.2)
+  rw [e1]
+  have hl : (flattenTypes { e.canon.cx with direction := .lower, scope := task } e.ft.params).length ≤ MAX_FLAT_PARAMS := by rw [ones_len h4.1]; exact h4.2
+  refine (UWP.of (lower_scalars (cx := { e.canon.cx with direction := .lower, scope := task }) (m := E.mi) h0 h2.2 ⟨h2.2, rfl⟩ (ones_plain h4.1) (ones_scalar h4.1) hl hfit none)).mono ?_
+  rintro flat V2 s2 ⟨rfl, rfl, -, h5⟩ vs hv
+  rw [args_one h4.1 h5 hfit hv]
+  refine a7.mono fun _ _ _ _ _ _ h rs hrs => ?_
+  rw [if_neg (by rw [h2.1]; simp), h3]
+  exact h.rs rs hrs
+
+theorem take_mono {V : HV} {T : Prop} {tk : Nat → Prop} {o : Nat} {Q Q' : Nat × Nat × Nat → HV → Prop} (h : ∀ ev V', Q ev V' → Q' ev V') (h1 : TakeEv V T tk o Q) : TakeEv V T tk o Q' := by
+  unfold TakeEv at *
+  cases h2 : V.ob o with
+  | none => rw [h2] at h1; exact h1
+  | some y =>
+    rw [h2] at h1
+    cases y with
+    | subtask x =>
+      dsimp only at h1 ⊢
+      cases h3 : x.w.pending with
+      | none => trivial
+      | some p =>
+        rw [h3] at h1
+        cases p with
+        | subtask i =>
+          dsimp only at h1 ⊢
+          split at h1
+          · rename_i h4; rw [if_pos h4]; exact HV.op_mono (fun _ _ => h _ _) h1
+          · rename_i h4; rw [if_neg h4]; exact h _ _ h1
+        | _ => exact h1
+    | send => exact h1
+    | _ => trivial
+
+theorem cb_ok {cb : String} {e : Export}
+    (h : ∀ W s g r, I W s → r.ex = e → W.ex = none →
+      let W1 : CW E.C (WT G) := { W with L := upd W.L (r.task + 2) none, ex := some (r.task + 2) }
+      let Go (ev : Nat × Nat × Nat) (V : HV) : Prop := CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r { W1 with V := V } s (Back1 E I)
+      (W.L (r.task + 2) = some ⟨g, r, .yield⟩ → Go (EventCode.NONE, 0, 0) W.V) ∧
+      ∀ ws, W.L (r.task + 2) = some ⟨g, r, .set ws⟩ → ∃ es n, W.V.ob ws = some (.wset es n) ∧ ∀ o ∈ es, TakeEv { W.V with ob := upd W.V.ob ws (some (.wset es (n - 1))) } (CanTrap E W) (· = r.task) o Go) :
+    CbOk E K I cb e := by
+  intro W s g r k h1 h2 h3 h4
+  obtain ⟨h5, h6⟩ := h W s g r h1 h3 h4
+  have go : ∀ {ev : Nat × Nat × Nat} {W2 : CW E.C (WT G)}, CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r W2 s (Back1 E I) → ∀ vs, CarriesAll (Ev3 ev) vs →
+      CoreC E K I cb vs r W2 s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p := by
+    rintro ⟨a, b, c⟩ W2 h7 vs ⟨h8, h9⟩
+    match vs, h8 with
+    | [v1, v2, v3], _ =>
+      have e1 := (carries_i32 (h9 ((.i32, a), v1) (by simp [Ev3]))).2
+      have e2 := (carries_i32 (h9 ((.i32, b), v2) (by simp [Ev3]))).2
+      have e3 := (carries_i32 (h9 ((.i32, c), v3) (by simp [Ev3]))).2
+      subst e1 e2 e3
+      exact h7.mono fun _ _ _ _ _ _ h => h.rs
+  cases k with
+  | core | enter => trivial
+  | yield => exact go (h5 h2)
+  | set ws =>
+    obtain ⟨es, n, h7, h8⟩ := h6 ws h2
+    refine ⟨es, n, h7, fun o ho => ?_⟩
+    exact take_mono (fun _ _ => go) (h8 o ho)
+
+
+/-! ## 내장 함수 -/
+
+theorem carr0 {vs : List val} (h : CarriesAll [] vs) : vs = [] := List.eq_nil_of_length_eq_zero h.1.symm
+theorem carr1 {x : Nat} {vs : List val} (h : CarriesAll [(.i32, x)] vs) : vs = [i32c x] := by
+  obtain ⟨h1, h2⟩ := h
+  match vs, h1 with
+  | [v], _ => have e : v = i32c x := (carries_i32 (h2 ((.i32, x), v) (by simp))).2; rw [e]
+
+section
+variable {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G}
+
+theorem ws_new (hn : W.V.n < TMAX) (h : ∀ o i, W.V.ob o = none → 0 < i → i < 2 ^ 28 → W.V.hd i = none →
+      Q [(.i32, i)] r { W with V := { W.V with hd := upd W.V.hd i (some o), n := W.V.n + 1, ob := upd W.V.ob o (some (.wset [] 0)) } } s) : WsNewOk E r W s Q :=
+  fun o h1 => ⟨.inr hn, fun i h2 h3 h4 => h o i h1 h2 h3 h4⟩
+
+/-- 묶음에 없던 하위 호출을 묶음에 넣는다 -/
+theorem join_set {t t' : CoreValType} {i si o ws n : Nat} {x : SubtaskObj} {es : List Nat} (h1 : W.V.hd i = some o) (h2 : W.V.ob o = some (.subtask x)) (h3 : x.w.wset = none ∧ x.w.hasSyncWaiter = false)
+    (h4 : si ≠ 0) (h5 : W.V.hd si = some ws) (h6 : W.V.ob ws = some (.wset es n))
+    (h : Q [] r { W with V := { W.V with ob := upd (upd W.V.ob o (some (.subtask { x with w := { x.w with wset := some ws } }))) ws (some (.wset (es ++ [o]) n)) } } s) :
+    JoinOk E [(t, i), (t', si)] r W s Q := by
+  have e1 : W.V.wt o = some x.w := by unfold HV.wt; rw [h2]
+  refine ⟨t, i, t', si, o, x.w, rfl, rfl, h1, e1, h3.2, ?_⟩
+  rw [if_neg h4]
+  refine ⟨ws, es, n, h5, h6, x.w, e1, ?_⟩
+  rw [h3.1]
+  refine ⟨es, n, h6, ?_⟩
+  unfold HV.setW HV.setO
+  rw [h2]
+  exact h
+
+/-- 끝난 하위 호출을 버린다 -/
+theorem sub_drop {t : CoreValType} {i o ws n : Nat} {x : SubtaskObj} {es : List Nat} (h1 : W.V.hd i = some o) (h2 : W.V.ob o = some (.subtask x)) (h3 : x.lenders = none ∧ x.w.wset = some ws ∧ x.state.resolved = true)
+    (h4 : W.V.ob ws = some (.wset es n)) (h5 : o ≠ ws)
+    (h : Q [] r { W with V := { W.V with hd := upd W.V.hd i none, n := W.V.n - 1, ob := upd (upd W.V.ob ws (some (.wset (es.erase o) n))) o none } } s) :
+    SubDropOk E [(t, i)] r W s Q := by
+  refine ⟨t, i, o, x, rfl, h1, h2, h3.1, x.w, by unfold HV.wt; dsimp only; rw [h2], ?_⟩
+  rw [h3.2.1]
+  refine ⟨es, n, h4, ?_⟩
+  have e1 : upd W.V.ob ws (some (.wset (es.erase o) n)) o = some (.subtask x) := by simp only [upd]; rw [if_neg h5]; exact h2
+  unfold HV.join2 HV.setW HV.setO
+  dsimp only
+  rw [e1]
+  refine .inr ⟨.subtask { x with w := { x.w with wset := none } }, by simp only [upd, if_true], h3.2.2, ?_⟩
+  unfold HV.setO
+  dsimp only
+  rw [upd_upd]
+  exact h
+
+theorem ws_drop {t : CoreValType} {i ws : Nat} (h1 : W.V.hd i = some ws) (h2 : W.V.ob ws = some (.wset [] 0))
+    (h : Q [] r { W with V := { W.V with hd := upd W.V.hd i none, n := W.V.n - 1, ob := upd W.V.ob ws none } } s) : WsDropOk E [(t, i)] r W s Q := ⟨t, i, ws, rfl, h1, h2, h⟩
+
+end
+
+/-- 그림이 같다: `apply hv_ext` 뒤 `upd`를 펼친다 -/
+theorem hv_ext {V V' : HV} (h1 : ∀ i, V.hd i = V'.hd i) (h2 : V.n = V'.n) (h3 : ∀ o, V.ob o = V'.ob o) (h4 : ∀ o, V.nb o = V'.nb o) (h5 : V.bp = V'.bp) (h6 : V.nw = V'.nw) : V = V' := by
+  obtain ⟨a, b, c, d, e, f⟩ := V
+  obtain ⟨a', b', c', d', e', f'⟩ := V'
+  obtain rfl : a = a' := funext h1
+  obtain rfl : c = c' := funext h3
+  obtain rfl : d = d' := funext h4
+  dsimp only at h2 h5 h6; subst h2 h5 h6; rfl
+
+end
+end Jeongbon.Assemble.React

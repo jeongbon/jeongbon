@@ -1,0 +1,9 @@
+name = "loops"
+defaultTargets = ["LoopsEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "LoopsEx"

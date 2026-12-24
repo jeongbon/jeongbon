@@ -1,0 +1,673 @@
+/- 손으로 쓴 내장 정의 (신뢰 대상, design.md 8.2·8.4).
+   SpecTec 명세가 선언만 한 함수(hint(builtin))를 채운다. 생성기가 IL 순서의 그 자리에 끼워 넣고,
+   시그니처는 생성기가 IL에서 쓴다. 몸은 매개변수를 IL 순서대로 받는 `fun`이다.
+   원천: document/core/exec/numerics.rst (수치), 0.3-aux.seq, 3.0-numerics.relaxed, 4.0 (호스트).
+   원칙: 공식 문서의 식을 그대로 옮긴다. "역함수"는 정의 그대로 고전 선택으로 쓴다.
+   문서끼리 어긋나는 구석은 허용 결과를 넓히는 쪽(합집합)을 고른다. 결과를 넓히면 증명이
+   어려워질 뿐 거짓 보장은 생기지 않는다. -/
+
+-- @skip $inv_concat_
+-- @skip $inv_concatn_
+
+-- @variable $ND
+-- @variable $R_fmadd
+-- @variable $R_fmin
+-- @variable $R_fmax
+-- @variable $R_idot
+-- @variable $R_idot_add
+-- @variable $R_iq15mulr
+-- @variable $R_trunc_u
+-- @variable $R_trunc_s
+-- @variable $R_swizzle
+-- @variable $R_laneselect
+
+-- @def $s33_to_u32
+/-! ## 수치 보조 정의 (exec/numerics.rst) -/
+
+/-- `uN` 값의 자연수 -/
+def uval {N : Nat} : uN N → Nat
+  | uN.«%» i => i
+/-- 자연수를 `N`비트 정수로 (2^N으로 나눈 나머지) -/
+def mkuN (N : Nat) (i : Nat) : uN N := uN.«%» (i % 2 ^ N)
+def sval {N : Nat} : sN N → Int
+  | sN.«%» i => i
+/-- signed_N (numerics.rst "Sign Interpretation") -/
+def sgnN (N : Nat) (i : Nat) : Int := if i < 2 ^ (N - 1) then (i : Int) else (i : Int) - (2 ^ N : Nat)
+/-- signed_N⁻¹: 범위 안의 정수를 2의 보수로 -/
+def unsgnN (N : Nat) (j : Int) : Nat := (j % ((2 ^ N : Nat) : Int)).toNat
+/-- sat_u_N, sat_s_N -/
+def satU (N : Nat) (j : Int) : Nat := if j < 0 then 0 else if j > ((2 ^ N - 1 : Nat) : Int) then 2 ^ N - 1 else j.toNat
+def satS (N : Nat) (j : Int) : Int :=
+  if j < -((2 ^ (N - 1) : Nat) : Int) then -((2 ^ (N - 1) : Nat) : Int)
+  else if j > ((2 ^ (N - 1) - 1 : Nat) : Int) then ((2 ^ (N - 1) - 1 : Nat) : Int) else j
+/-- trunc(±q): 0 쪽으로 자른 정수 -/
+def ratTrunc (q : Rat) : Int := if q < 0 then -((-q).floor) else q.floor
+
+/-- ibits_N(i) = d_{N-1} … d_0 (큰 자리부터) -/
+def bitsOf (N i : Nat) : List bit := (List.range N).reverse.map fun k => bit.«%» (i / 2 ^ k % 2)
+def bitv : bit → Nat
+  | bit.«%» b => b
+def ofBits (ds : List bit) : Nat := ds.foldl (fun a d => 2 * a + bitv d) 0
+/-- littleendian (numerics.rst "Storage"): 8비트씩 끊어 바이트로, 순서를 뒤집는다 -/
+def littleEndian : List bit → List byte
+  | d0 :: d1 :: d2 :: d3 :: d4 :: d5 :: d6 :: d7 :: ds =>
+    littleEndian ds ++ [byte.«%» (ofBits [d0, d1, d2, d3, d4, d5, d6, d7])]
+  | _ => []
+
+/-- relaxed(R)[A_0, …, A_n] (numerics.rst "Relaxed Operations", 3.0-numerics.relaxed):
+결정 프로필이 아니면 A_R, 결정 프로필이면 A_0 -/
+def rlx {α : Type} (r : Nat) (xs : List α) (d : α) : α :=
+  if «$ND» = true then xs.getD r d else xs.getD 0 d
+def r2 : relaxed2 → Nat
+  | relaxed2.«%» i => i
+def r4 : relaxed4 → Nat
+  | relaxed4.«%» i => i
+-- @body
+fun (i : s33) => mkuN 32 (unsgnN 32 (sval i))
+
+-- @def $ibits_
+fun (N : N) (i : iN N) => bitsOf N (uval i)
+
+-- @def $fbits_
+/-! ## 부동소수점 보조 정의 -/
+
+/-- M = signif(N), E = expon(N). N이 32, 64가 아니면 적격한 fN 값이 없다 -/
+def sigM (N : Nat) : Nat := («$M» N).getD 0
+def expE (N : Nat) : Nat := («$E» N).getD 0
+def fbias (N : Nat) : Nat := 2 ^ (expE N - 1) - 1
+/-- 2의 정수 거듭제곱 -/
+def pow2 (e : Int) : Rat := if 0 ≤ e then ((2 ^ e.toNat : Nat) : Rat) else 1 / ((2 ^ (-e).toNat : Nat) : Rat)
+/-- 부정 부호인가 -/
+def fneg? {N : Nat} : fN N → Bool
+  | fN.POS _ => false
+  | fN.NEG _ => true
+def fmag {N : Nat} : fN N → fNmag N
+  | fN.POS a => a
+  | fN.NEG a => a
+def fmk {N : Nat} (neg : Bool) (a : fNmag N) : fN N := if neg then fN.NEG a else fN.POS a
+def fflip {N : Nat} (z : fN N) : fN N := fmk (!fneg? z) (fmag z)
+def fInf (N : Nat) (neg : Bool) : fN N := fmk neg fNmag.INF
+def fZero (N : Nat) (neg : Bool) : fN N := fmk neg (fNmag.SUBNORM 0)
+def isNan {N : Nat} (z : fN N) : Bool := match fmag z with | fNmag.NAN _ => true | _ => false
+def isInf {N : Nat} (z : fN N) : Bool := match fmag z with | fNmag.INF => true | _ => false
+/-- 유리수 크기 q (NaN, 무한대가 아님) -/
+def isFin {N : Nat} (z : fN N) : Bool := !isNan z && !isInf z
+/-- 크기의 유리수 값: (1 + m·2^-M)·2^e, (0 + m·2^-M)·2^e (e = 2 - 2^(E-1)) -/
+def magQ {N : Nat} : fNmag N → Rat
+  | fNmag.NORM m e => (1 + (m : Rat) * pow2 (-(sigM N : Int))) * pow2 e
+  | fNmag.SUBNORM m => ((m : Rat) * pow2 (-(sigM N : Int))) * pow2 (2 - ((2 ^ (expE N - 1) : Nat) : Int))
+  | _ => 0
+def qOf {N : Nat} (z : fN N) : Rat := magQ (fmag z)
+/-- 부호 붙은 값 -/
+def vOf {N : Nat} (z : fN N) : Rat := if fneg? z then -(qOf z) else qOf z
+def isZero {N : Nat} (z : fN N) : Bool := isFin z && decide (qOf z = 0)
+def mantissa {N : Nat} : fNmag N → Nat
+  | fNmag.NORM m _ => m
+  | fNmag.SUBNORM m => m
+  | fNmag.NAN m => m
+  | fNmag.INF => 0
+def nanPayload {N : Nat} (z : fN N) : Nat := mantissa (fmag z)
+def canonN (N : Nat) : Nat := 2 ^ (sigM N - 1)
+
+/-- nans_N{z*} (numerics.rst "NaN Propagation"). 결과는 허용 집합의 목록이다. -/
+def nansL (N : Nat) (zs : List (fN N)) : List (fN N) :=
+  if «$ND» = true then
+    if zs.all (fun z => !isNan z || decide (nanPayload z = canonN N)) then
+      [fN.POS (fNmag.NAN (canonN N)), fN.NEG (fNmag.NAN (canonN N))]
+    else (List.range (2 ^ sigM N - canonN N)).flatMap fun k =>
+      [fN.POS (fNmag.NAN (canonN N + k)), fN.NEG (fNmag.NAN (canonN N + k))]
+  else [fN.POS (fNmag.NAN (canonN N))]
+
+/-- 실수 r은 유리수와의 비교로 나타낸다 (데데킨트 절단): `r q`는 r과 q의 대소. -/
+abbrev Real' := Rat → Ordering
+def rcmp (a b : Rat) : Ordering := if a < b then .lt else if a = b then .eq else .gt
+def ofRat (r : Rat) : Real' := fun q => rcmp r q
+/-- √q (q > 0) -/
+def sqrtR (q : Rat) : Real' := fun p => if p < 0 then .gt else rcmp q (p * p)
+
+/-- exact_N: 유한 부동소수점 값으로 정확히 나타나는 유리수 -/
+def exactQ (N : Nat) (q : Rat) : Prop := ∃ z : fN N, fN.wf N z ∧ isFin z = true ∧ vOf z = q
+/-- limit_N = 2^(2^(expon(N)-1)) -/
+def limitQ (N : Nat) : Rat := ((2 ^ (2 ^ (expE N - 1)) : Nat) : Rat)
+def candQ (N : Nat) (q : Rat) : Prop := exactQ N q ∨ q = limitQ N ∨ q = -limitQ N
+/-- even_N: 가수 m이 짝수, 한계 수는 짝수로 친다 -/
+def evenQ (N : Nat) (q : Rat) : Prop :=
+  q = limitQ N ∨ q = -limitQ N ∨
+  ∃ z : fN N, fN.wf N z ∧ isFin z = true ∧ vOf z = q ∧ mantissa (fmag z) % 2 = 0
+/-- 0이 아닌 정확한 값의 부동소수점 표현 (유일하다) -/
+def exactF (N : Nat) (q : Rat) : fN N :=
+  if h : ∃ z : fN N, fN.wf N z ∧ isFin z = true ∧ vOf z = q then Classical.choose h else fInf N false
+/-- rectify_N(r, z) -/
+def rectify (N : Nat) (r : Real') (z : Rat) : fN N :=
+  if z = limitQ N then fInf N false
+  else if z = -limitQ N then fInf N true
+  else if z = 0 then (if r 0 = .lt then fZero N true else fZero N false)
+  else exactF N z
+/-- ieee_N(r) (numerics.rst "Rounding"): 가장 가까운 짝수로 반올림 -/
+def ieeeR (N : Nat) (r : Real') : fN N :=
+  if r 0 = .eq then fZero N false
+  else if h : ∃ q, exactQ N q ∧ r q = .eq then exactF N (Classical.choose h)
+  else if r (limitQ N) ≠ .lt then fInf N false
+  else if r (-limitQ N) ≠ .gt then fInf N true
+  else if h : ∃ p : Rat × Rat, candQ N p.1 ∧ candQ N p.2 ∧ p.1 < p.2 ∧
+      (∀ q, candQ N q → q ≤ p.1 ∨ q ≥ p.2) ∧ r p.1 = .gt ∧ r p.2 = .lt then
+    let z1 := (Classical.choose h).1
+    let z2 := (Classical.choose h).2
+    let mid := (z1 + z2) / 2
+    if r mid = .lt then rectify N r z1
+    else if r mid = .gt then rectify N r z2
+    else if evenQ N z1 then rectify N r z1
+    else rectify N r z2
+  else fZero N false
+def ieeeQ (N : Nat) (q : Rat) : fN N := ieeeR N (ofRat q)
+
+/-- fbits_N (numerics.rst "Floating-Point" 표현) -/
+def fbitsOf (N : Nat) (z : fN N) : List bit :=
+  let E := expE N
+  let M := sigM N
+  let s := bit.«%» (if fneg? z then 1 else 0)
+  match fmag z with
+  | fNmag.NORM m e => s :: (bitsOf E (e + (fbias N : Int)).toNat ++ bitsOf M m)
+  | fNmag.SUBNORM m => s :: (bitsOf E 0 ++ bitsOf M m)
+  | fNmag.INF => s :: (bitsOf E (2 ^ E - 1) ++ bitsOf M 0)
+  | fNmag.NAN n => s :: (bitsOf E (2 ^ E - 1) ++ bitsOf M n)
+
+/-- fma_N (IEEE 754 fusedMultiplyAdd, numerics.rst "fma"). 0 부호가 문서끼리 어긋나는 구석은 둘 다 허용한다 -/
+def fmaL (N : Nat) (z1 z2 z3 : fN N) : List (fN N) :=
+  if isNan z1 || isNan z2 || isNan z3 then nansL N [z1, z2, z3]
+  else if (isInf z1 && isZero z2) || (isZero z1 && isInf z2) then nansL N []
+  else
+    let ps := fneg? z1 != fneg? z2
+    let pinf := isInf z1 || isInf z2
+    if pinf && isInf z3 && (ps != fneg? z3) then nansL N []
+    else if pinf then [fInf N ps]
+    else if isInf z3 then [z3]
+    else if isZero z3 && (isZero z1 || isZero z2) then
+      if isZero z1 && isZero z2 then [fZero N (ps && fneg? z3)]
+      else [fZero N (ps && fneg? z3), fZero N false]
+    else [ieeeQ N (vOf z1 * vOf z2 + vOf z3)]
+-- @body
+fun (N : N) (z : fN N) => fbitsOf N z
+
+-- @def $ibytes_
+fun (N : N) (i : iN N) => littleEndian (bitsOf N (uval i))
+
+-- @def $fbytes_
+fun (N : N) (z : fN N) => littleEndian (fbitsOf N z)
+
+-- @def $nbytes_
+-- @body
+fun (t : numtype) (c : num_ t) => match t, c with
+  | numtype.I32, c => «$ibytes_» _ c
+  | numtype.I64, c => «$ibytes_» _ c
+  | numtype.F32, c => «$fbytes_» _ c
+  | numtype.F64, c => «$fbytes_» _ c
+
+-- @def $vbytes_
+fun (t : vectype) (c : vec_ (vectype.to_Vnn t)) => match t, c with
+  | vectype.V128, c => «$ibytes_» _ c
+
+-- @def $zbytes_
+fun (t : storagetype) (c : lit_ t) => match t, c with
+  | storagetype.I32, c => «$nbytes_» numtype.I32 c
+  | storagetype.I64, c => «$nbytes_» numtype.I64 c
+  | storagetype.F32, c => «$nbytes_» numtype.F32 c
+  | storagetype.F64, c => «$nbytes_» numtype.F64 c
+  | storagetype.V128, c => «$vbytes_» vectype.V128 c
+  | storagetype.I8, c => «$ibytes_» _ c
+  | storagetype.I16, c => «$ibytes_» _ c
+  | _, _ => []
+
+-- @def $cbytes_
+fun (t : Cnn) (c : lit_ (Cnn.to_storagetype t)) => «$zbytes_» (Cnn.to_storagetype t) c
+
+-- @def? $inv_ibits_
+fun (N : N) (ds : List bit) =>
+  if h : ∃ i : iN N, iN.wf N i ∧ «$ibits_» N i = ds then some (Classical.choose h) else none
+
+-- @def? $inv_fbits_
+fun (N : N) (ds : List bit) =>
+  if h : ∃ z : fN N, fN.wf N z ∧ «$fbits_» N z = ds then some (Classical.choose h) else none
+
+-- @def? $inv_ibytes_
+fun (N : N) (bs : List byte) =>
+  if h : ∃ i : iN N, iN.wf N i ∧ «$ibytes_» N i = bs then some (Classical.choose h) else none
+
+-- @def? $inv_fbytes_
+fun (N : N) (bs : List byte) =>
+  if h : ∃ z : fN N, fN.wf N z ∧ «$fbytes_» N z = bs then some (Classical.choose h) else none
+
+-- @def? $inv_nbytes_
+fun (t : numtype) (bs : List byte) =>
+  if h : ∃ c : num_ t, num_.wf t c ∧ «$nbytes_» t c = bs then some (Classical.choose h) else none
+
+-- @def? $inv_vbytes_
+fun (t : vectype) (bs : List byte) =>
+  if h : ∃ c : vec_ (vectype.to_Vnn t), vec_.wf (vectype.to_Vnn t) c ∧ «$vbytes_» t c = bs then
+    some (Classical.choose h) else none
+
+-- @def? $inv_zbytes_
+fun (t : storagetype) (bs : List byte) =>
+  if h : ∃ c : lit_ t, lit_.wf t c ∧ «$zbytes_» t c = bs then some (Classical.choose h) else none
+
+-- @def? $inv_cbytes_
+fun (t : Cnn) (bs : List byte) =>
+  if h : ∃ c : lit_ (Cnn.to_storagetype t), lit_.wf (Cnn.to_storagetype t) c ∧ «$cbytes_» t c = bs then
+    some (Classical.choose h) else none
+
+-- @def $truncz
+fun (q : Rat) => ratTrunc q
+
+-- @def $ceilz
+fun (q : Rat) => q.ceil
+
+-- @def $iclz_
+fun (N : N) (i : iN N) => mkuN N ((bitsOf N (uval i)).takeWhile (fun d => bitv d == 0)).length
+
+-- @def $ictz_
+fun (N : N) (i : iN N) => mkuN N ((bitsOf N (uval i)).reverse.takeWhile (fun d => bitv d == 0)).length
+
+-- @def $ipopcnt_
+fun (N : N) (i : iN N) => mkuN N ((bitsOf N (uval i)).filter (fun d => bitv d == 1)).length
+
+-- @def $iq15mulr_sat_
+fun (N : N) (s : sx) (i1 i2 : iN N) => match s with
+  | sx.S => mkuN N (unsgnN N (satS N ((sgnN N (uval i1) * sgnN N (uval i2) + 2 ^ 14) / 2 ^ 15)))
+  | sx.U => mkuN N (satU N (((uval i1 * uval i2 + 2 ^ 14) / 2 ^ 15 : Nat) : Int))
+
+-- @def $irelaxed_q15mulr_
+fun (N : N) (s : sx) (i1 i2 : iN N) =>
+  let lo := unsgnN N (-((2 ^ (N - 1) : Nat) : Int))
+  match s with
+  | sx.S =>
+    if uval i1 = lo ∧ uval i2 = lo then
+      [rlx (r2 «$R_iq15mulr») [mkuN N (2 ^ (N - 1) - 1), mkuN N lo] (mkuN N 0)]
+    else [«$iq15mulr_sat_» N sx.S i1 i2]
+  | sx.U => [«$iq15mulr_sat_» N sx.U i1 i2]
+
+-- @def $iavgr_
+fun (N : N) (s : sx) (i1 i2 : iN N) => match s with
+  | sx.U => mkuN N (ratTrunc ((((uval i1 + uval i2 + 1 : Nat) : Int) : Rat) / 2)).toNat
+  | sx.S => mkuN N (unsgnN N (ratTrunc (((sgnN N (uval i1) + sgnN N (uval i2) + 1 : Int) : Rat) / 2)))
+
+-- @def $inot_
+fun (N : N) (i : iN N) => mkuN N (ofBits ((bitsOf N (uval i)).map fun d => bit.«%» (1 - bitv d)))
+
+-- @def $irev_
+fun (N : N) (i : iN N) => mkuN N (ofBits (bitsOf N (uval i)).reverse)
+
+-- @def $iand_
+fun (N : N) (i1 i2 : iN N) =>
+  mkuN N (ofBits (List.zipWith (fun a b => bit.«%» (bitv a * bitv b)) (bitsOf N (uval i1)) (bitsOf N (uval i2))))
+
+-- @def $iandnot_
+fun (N : N) (i1 i2 : iN N) => «$iand_» N i1 («$inot_» N i2)
+
+-- @def $ior_
+fun (N : N) (i1 i2 : iN N) =>
+  mkuN N (ofBits (List.zipWith (fun a b => bit.«%» (max (bitv a) (bitv b))) (bitsOf N (uval i1)) (bitsOf N (uval i2))))
+
+-- @def $ixor_
+fun (N : N) (i1 i2 : iN N) =>
+  mkuN N (ofBits (List.zipWith (fun a b => bit.«%» ((bitv a + bitv b) % 2)) (bitsOf N (uval i1)) (bitsOf N (uval i2))))
+
+-- @def $ishl_
+fun (N : N) (i1 i2 : iN N) =>
+  let k := uval i2 % N
+  let d := bitsOf N (uval i1)
+  mkuN N (ofBits (d.drop k ++ List.replicate k (bit.«%» 0)))
+
+-- @def $ishr_
+fun (N : N) (s : sx) (i1 i2 : iN N) =>
+  let k := uval i2 % N
+  let d := bitsOf N (uval i1)
+  match s with
+  | sx.U => mkuN N (ofBits (List.replicate k (bit.«%» 0) ++ d.take (N - k)))
+  | sx.S => mkuN N (ofBits (List.replicate (k + 1) (d.headD (bit.«%» 0)) ++ (d.drop 1).take (N - k - 1)))
+
+-- @def $irotl_
+fun (N : N) (i1 i2 : iN N) =>
+  let k := uval i2 % N
+  let d := bitsOf N (uval i1)
+  mkuN N (ofBits (d.drop k ++ d.take k))
+
+-- @def $irotr_
+fun (N : N) (i1 i2 : iN N) =>
+  let k := uval i2 % N
+  let d := bitsOf N (uval i1)
+  mkuN N (ofBits (d.drop (N - k) ++ d.take (N - k)))
+
+-- @def $ibitselect_
+fun (N : N) (i1 i2 i3 : iN N) => «$ior_» N («$iand_» N i1 i3) («$iand_» N i2 («$inot_» N i3))
+
+-- @def $irelaxed_laneselect_
+fun (N : N) (i1 i2 i3 : iN N) =>
+  let hi := uval («$ishr_» N sx.U i3 (mkuN N (N - 1)))
+  let ext := mkuN N (if hi = 1 then 2 ^ N - 1 else 0)
+  [«$ibitselect_» N i1 i2 (rlx (r2 «$R_laneselect») [i3, ext] i3)]
+
+-- @def $fabs_
+fun (N : N) (z : fN N) => [fmk false (fmag z)]
+
+-- @def $fneg_
+fun (N : N) (z : fN N) => [fflip z]
+
+-- @def $fsqrt_
+fun (N : N) (z : fN N) =>
+  if isNan z then nansL N [z]
+  else if isInf z && fneg? z then nansL N []
+  else if isInf z then [fInf N false]
+  else if isZero z then [z]
+  else if fneg? z then nansL N []
+  else [ieeeR N (sqrtR (qOf z))]
+
+-- @def $fceil_
+fun (N : N) (z : fN N) =>
+  if isNan z then nansL N [z]
+  else if isInf z || isZero z then [z]
+  else if fneg? z && qOf z < 1 then [fZero N true]
+  else [ieeeQ N (vOf z).ceil]
+
+-- @def $ffloor_
+fun (N : N) (z : fN N) =>
+  if isNan z then nansL N [z]
+  else if isInf z || isZero z then [z]
+  else if !fneg? z && qOf z < 1 then [fZero N false]
+  else [ieeeQ N (vOf z).floor]
+
+-- @def $ftrunc_
+fun (N : N) (z : fN N) =>
+  if isNan z then nansL N [z]
+  else if isInf z || isZero z then [z]
+  else if qOf z < 1 then [fZero N (fneg? z)]
+  else [ieeeQ N (if fneg? z then -((qOf z).floor : Rat) else ((qOf z).floor : Rat))]
+
+-- @def $fnearest_
+fun (N : N) (z : fN N) =>
+  if isNan z then nansL N [z]
+  else if isInf z || isZero z then [z]
+  else if qOf z ≤ 1 / 2 then [fZero N (fneg? z)]
+  else
+    let q := qOf z
+    let fl := q.floor
+    let i : Int := if q - fl < 1 / 2 then fl else if q - fl > 1 / 2 then fl + 1 else if fl % 2 = 0 then fl else fl + 1
+    [ieeeQ N (if fneg? z then -(i : Rat) else (i : Rat))]
+
+-- @def $fadd_
+fun (N : N) (z1 z2 : fN N) =>
+  if isNan z1 || isNan z2 then nansL N [z1, z2]
+  else if isInf z1 && isInf z2 && fneg? z1 != fneg? z2 then nansL N []
+  else if isInf z1 && isInf z2 then [z1]
+  else if isInf z2 then [z2]
+  else if isInf z1 then [z1]
+  else if isZero z1 && isZero z2 && fneg? z1 != fneg? z2 then [fZero N false]
+  else if isZero z1 && isZero z2 then [z1]
+  else if isZero z2 then [z1]
+  else if isZero z1 then [z2]
+  else if fneg? z1 != fneg? z2 && qOf z1 = qOf z2 then [fZero N false]
+  else [ieeeQ N (vOf z1 + vOf z2)]
+
+-- @def $fsub_
+fun (N : N) (z1 z2 : fN N) =>
+  if isNan z1 || isNan z2 then nansL N [z1, z2]
+  else if isInf z1 && isInf z2 && fneg? z1 == fneg? z2 then nansL N []
+  else if isInf z1 && isInf z2 then [z1]
+  else if isInf z2 then [fflip z2]
+  else if isInf z1 then [z1]
+  else if isZero z1 && isZero z2 && fneg? z1 == fneg? z2 then [fZero N false]
+  else if isZero z1 && isZero z2 then [z1]
+  else if isZero z2 then [z1]
+  else if isZero z1 && fneg? z1 == fneg? z2 then [fflip z2]
+  else if fneg? z1 == fneg? z2 && qOf z1 = qOf z2 then [fZero N false]
+  else [ieeeQ N (vOf z1 - vOf z2)]
+
+-- @def $fmul_
+fun (N : N) (z1 z2 : fN N) =>
+  let same := fneg? z1 == fneg? z2
+  if isNan z1 || isNan z2 then nansL N [z1, z2]
+  else if (isInf z1 && isZero z2) || (isZero z1 && isInf z2) then nansL N []
+  else if isInf z1 || isInf z2 then [fInf N (!same)]
+  else if isZero z1 || isZero z2 then [fZero N (!same)]
+  else [ieeeQ N (vOf z1 * vOf z2)]
+
+-- @def $fdiv_
+fun (N : N) (z1 z2 : fN N) =>
+  let same := fneg? z1 == fneg? z2
+  if isNan z1 || isNan z2 then nansL N [z1, z2]
+  else if isInf z1 && isInf z2 then nansL N []
+  else if isZero z1 && isZero z2 then nansL N []
+  else if isInf z1 then [fInf N (!same)]
+  else if isInf z2 then [fZero N (!same)]
+  else if isZero z1 then [fZero N (!same)]
+  else if isZero z2 then [fInf N (!same)]
+  else [ieeeQ N (vOf z1 / vOf z2)]
+
+-- @def $fmin_
+fun (N : N) (z1 z2 : fN N) =>
+  if isNan z1 || isNan z2 then nansL N [z1, z2]
+  else if isInf z1 && !fneg? z1 then [z2]
+  else if isInf z1 then [z1]
+  else if isInf z2 && !fneg? z2 then [z1]
+  else if isInf z2 then [z2]
+  else if isZero z1 && isZero z2 && fneg? z1 != fneg? z2 then [fZero N true]
+  else if vOf z1 ≤ vOf z2 then [z1]
+  else [z2]
+
+-- @def $fmax_
+fun (N : N) (z1 z2 : fN N) =>
+  if isNan z1 || isNan z2 then nansL N [z1, z2]
+  else if isInf z1 && !fneg? z1 then [z1]
+  else if isInf z1 then [z2]
+  else if isInf z2 && !fneg? z2 then [z2]
+  else if isInf z2 then [z1]
+  else if isZero z1 && isZero z2 && fneg? z1 != fneg? z2 then [fZero N false]
+  else if vOf z1 ≥ vOf z2 then [z1]
+  else [z2]
+
+-- @def $flt_
+fun (N : N) (z1 z2 : fN N) => mkuN 32 (fltN N z1 z2)
+
+-- @def $fpmin_
+/-- flt_N (numerics.rst "flt") -/
+def fltN (N : Nat) (z1 z2 : fN N) : Nat :=
+  if isNan z1 || isNan z2 then 0
+  else if z1 = z2 then 0
+  else if isInf z1 then (if fneg? z1 then 1 else 0)
+  else if isInf z2 then (if fneg? z2 then 0 else 1)
+  else if isZero z1 && isZero z2 then 0
+  else if vOf z1 < vOf z2 then 1 else 0
+-- @body
+fun (N : N) (z1 z2 : fN N) => if fltN N z2 z1 = 1 then [z2] else [z1]
+
+-- @def $fpmax_
+fun (N : N) (z1 z2 : fN N) => if fltN N z1 z2 = 1 then [z2] else [z1]
+
+-- @def $frelaxed_min_
+fun (N : N) (z1 z2 : fN N) =>
+  if isNan z1 then
+    rlx (r4 «$R_fmin») [«$fmin_» N z1 z2, [fN.POS (fmag z1), fN.NEG (fmag z1)], [z2], [z2]] []
+  else if isNan z2 then
+    rlx (r4 «$R_fmin») [«$fmin_» N z1 z2, [z1], [fN.POS (fmag z2), fN.NEG (fmag z2)], [z1]] []
+  else if isZero z1 && isZero z2 && fneg? z1 != fneg? z2 then
+    rlx (r4 «$R_fmin») [«$fmin_» N z1 z2, [z1], [z2], [fZero N true]] []
+  else «$fmin_» N z1 z2
+
+-- @def $frelaxed_max_
+fun (N : N) (z1 z2 : fN N) =>
+  if isNan z1 then
+    rlx (r4 «$R_fmax») [«$fmax_» N z1 z2, [fN.POS (fmag z1), fN.NEG (fmag z1)], [z2], [z2]] []
+  else if isNan z2 then
+    rlx (r4 «$R_fmax») [«$fmax_» N z1 z2, [z1], [fN.POS (fmag z2), fN.NEG (fmag z2)], [z1]] []
+  else if isZero z1 && isZero z2 && fneg? z1 != fneg? z2 then
+    rlx (r4 «$R_fmax») [«$fmax_» N z1 z2, [z1], [z2], [fZero N false]] []
+  else «$fmax_» N z1 z2
+
+-- @def $fcopysign_
+fun (N : N) (z1 z2 : fN N) => [fmk (fneg? z2) (fmag z1)]
+
+-- @def $feq_
+fun (N : N) (z1 z2 : fN N) => mkuN 32 (
+  if isNan z1 || isNan z2 then 0
+  else if isZero z1 && isZero z2 then 1
+  else if z1 = z2 then 1 else 0)
+
+-- @def $fne_
+fun (N : N) (z1 z2 : fN N) => mkuN 32 (
+  if isNan z1 || isNan z2 then 1
+  else if isZero z1 && isZero z2 then 0
+  else if z1 = z2 then 0 else 1)
+
+-- @def $fgt_
+fun (N : N) (z1 z2 : fN N) => mkuN 32 (
+  if isNan z1 || isNan z2 then 0
+  else if z1 = z2 then 0
+  else if isInf z1 then (if fneg? z1 then 0 else 1)
+  else if isInf z2 then (if fneg? z2 then 1 else 0)
+  else if isZero z1 && isZero z2 then 0
+  else if vOf z1 > vOf z2 then 1 else 0)
+
+-- @def $fle_
+fun (N : N) (z1 z2 : fN N) => mkuN 32 (
+  if isNan z1 || isNan z2 then 0
+  else if z1 = z2 then 1
+  else if isInf z1 then (if fneg? z1 then 1 else 0)
+  else if isInf z2 then (if fneg? z2 then 0 else 1)
+  else if isZero z1 && isZero z2 then 1
+  else if vOf z1 ≤ vOf z2 then 1 else 0)
+
+-- @def $fge_
+fun (N : N) (z1 z2 : fN N) => mkuN 32 (
+  if isNan z1 || isNan z2 then 0
+  else if z1 = z2 then 1
+  else if isInf z1 then (if fneg? z1 then 0 else 1)
+  else if isInf z2 then (if fneg? z2 then 1 else 0)
+  else if isZero z1 && isZero z2 then 1
+  else if vOf z1 ≥ vOf z2 then 1 else 0)
+
+-- @def $frelaxed_madd_
+fun (N : N) (z1 z2 z3 : fN N) =>
+  rlx (r2 «$R_fmadd»)
+    [(«$fmul_» N z1 z2).flatMap (fun p => «$fadd_» N p z3), fmaL N z1 z2 z3] []
+
+-- @def $frelaxed_nmadd_
+fun (N : N) (z1 z2 z3 : fN N) => «$frelaxed_madd_» N (fflip z1) z2 z3
+
+-- @def $wrap__
+fun (M : N) (N : N) (i : iN M) => mkuN N (uval i % 2 ^ N)
+
+-- @def $extend__
+fun (M : N) (N : N) (s : sx) (i : iN M) => match s with
+  | sx.U => mkuN N (uval i)
+  | sx.S => mkuN N (unsgnN N (sgnN M (uval i)))
+
+-- @def $trunc__
+fun (M : N) (N : N) (s : sx) (z : fN M) =>
+  if !isFin z then none
+  else
+    let t := ratTrunc (vOf z)
+    match s with
+    | sx.U => if -1 < t ∧ t < ((2 ^ N : Nat) : Int) then some (mkuN N t.toNat) else none
+    | sx.S =>
+      if -((2 ^ (N - 1) : Nat) : Int) - 1 < t ∧ t < ((2 ^ (N - 1) : Nat) : Int) then some (mkuN N (unsgnN N t))
+      else none
+
+-- @def $trunc_sat__
+fun (M : N) (N : N) (s : sx) (z : fN M) => some (match s with
+  | sx.U =>
+    if isNan z then mkuN N 0
+    else if isInf z then (if fneg? z then mkuN N 0 else mkuN N (2 ^ N - 1))
+    else mkuN N (satU N (ratTrunc (vOf z)))
+  | sx.S =>
+    if isNan z then mkuN N 0
+    else if isInf z then (if fneg? z then mkuN N (unsgnN N (-((2 ^ (N - 1) : Nat) : Int))) else mkuN N (2 ^ (N - 1) - 1))
+    else mkuN N (unsgnN N (satS N (ratTrunc (vOf z)))))
+
+-- @def $relaxed_trunc__
+/-- relaxed_trunc의 범위 밖 결과 R (numerics.rst "relaxed_trunc"): 구현이 정하는 값 -/
+class «$relaxed_trunc_R».Impl where
+  val : (M N : Nat) → sx → fN M → Nat
+
+variable [«$relaxed_trunc_R».Impl]
+-- @body
+fun (M : N) (N : N) (s : sx) (z : fN M) =>
+  let inRange := match s with
+    | sx.U => isFin z && decide (0 ≤ ratTrunc (vOf z) ∧ ratTrunc (vOf z) < ((2 ^ N : Nat) : Int))
+    | sx.S => isFin z && decide (-((2 ^ (N - 1) : Nat) : Int) ≤ ratTrunc (vOf z) ∧ ratTrunc (vOf z) < ((2 ^ (N - 1) : Nat) : Int))
+  if inRange then «$trunc__» M N s z
+  else
+    let r := match s with | sx.U => r2 «$R_trunc_u» | sx.S => r2 «$R_trunc_s»
+    rlx r [«$trunc_sat__» M N s z, some (mkuN N («$relaxed_trunc_R».Impl.val M N s z))] none
+
+-- @def $demote__
+fun (M : N) (N : N) (z : fN M) =>
+  if isNan z then (if nanPayload z = canonN M then nansL N [] else nansL N [fN.POS (fNmag.NAN 1)])
+  else if isInf z then [fInf N (fneg? z)]
+  else if isZero z then [fZero N (fneg? z)]
+  else [ieeeQ N (vOf z)]
+
+-- @def $promote__
+fun (M : N) (N : N) (z : fN M) =>
+  if isNan z then (if nanPayload z = canonN M then nansL N [] else nansL N [fN.POS (fNmag.NAN 1)])
+  else if isInf z then [fInf N (fneg? z)]
+  else if isZero z then [fZero N (fneg? z)]
+  else [ieeeQ N (vOf z)]
+
+-- @def $convert__
+fun (M : N) (N : N) (s : sx) (i : iN M) => match s with
+  | sx.U => ieeeQ N ((uval i : Nat) : Rat)
+  | sx.S => ieeeQ N ((sgnN M (uval i) : Int) : Rat)
+
+-- @def $narrow__
+fun (M : N) (N : N) (s : sx) (i : iN M) => match s with
+  | sx.S => mkuN N (unsgnN N (satS N (sgnN M (uval i))))
+  | sx.U => mkuN N (satU N (sgnN M (uval i)))
+
+-- @def $reinterpret__
+/-- bits_t (numerics.rst "Representations") -/
+def nbitsOf (t : numtype) (c : num_ t) : List bit := match t, c with
+  | numtype.I32, c => «$ibits_» _ c
+  | numtype.I64, c => «$ibits_» _ c
+  | numtype.F32, c => «$fbits_» _ c
+  | numtype.F64, c => «$fbits_» _ c
+def numDefault : (t : numtype) → num_ t
+  | numtype.I32 => mkuN _ 0
+  | numtype.I64 => mkuN _ 0
+  | numtype.F32 => fZero _ false
+  | numtype.F64 => fZero _ false
+-- @body
+fun (t1 t2 : numtype) (c : num_ t1) =>
+  if h : ∃ c' : num_ t2, num_.wf t2 c' ∧ nbitsOf t2 c' = nbitsOf t1 c then Classical.choose h else numDefault t2
+
+-- @def $lanes_
+/-- bytes_t (lane) -/
+def lbytesOf (t : lanetype) (c : lane_ t) : List byte := match t, c with
+  | lanetype.I32, c => «$ibytes_» _ c
+  | lanetype.I64, c => «$ibytes_» _ c
+  | lanetype.I8, c => «$ibytes_» _ c
+  | lanetype.I16, c => «$ibytes_» _ c
+  | lanetype.F32, c => «$fbytes_» _ c
+  | lanetype.F64, c => «$fbytes_» _ c
+def laneDefault : (t : lanetype) → lane_ t
+  | lanetype.I32 => mkuN _ 0
+  | lanetype.I64 => mkuN _ 0
+  | lanetype.I8 => mkuN _ 0
+  | lanetype.I16 => mkuN _ 0
+  | lanetype.F32 => fZero _ false
+  | lanetype.F64 => fZero _ false
+def dimv : dim → Nat
+  | dim.«%» k => k
+/-- bytes_t⁻¹ -/
+def laneOfBytes (t : lanetype) (bs : List byte) : lane_ t :=
+  if h : ∃ c : lane_ t, lane_.wf t c ∧ lbytesOf t c = bs then Classical.choose h else laneDefault t
+-- @body
+fun (sh : shape) (c : vec_ Vnn.V128) =>
+  let t := «$lanetype» sh
+  let w := «$lsize» t / 8
+  let bs := «$ibytes_» _ c
+  (List.range (dimv («$dim» sh))).map fun i => laneOfBytes t ((bs.drop (i * w)).take w)
+
+-- @def? $inv_lanes_
+fun (sh : shape) (cs : List (lane_ («$lanetype» sh))) =>
+  if h : ∃ v : vec_ Vnn.V128, vec_.wf Vnn.V128 v ∧ «$lanes_» sh v = cs then some (Classical.choose h) else none
+
+-- @variable $hostcall

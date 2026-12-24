@@ -1,0 +1,442 @@
+import Jeongbon.Rules.LockRun
+import Jeongbon.Elab.Infer
+import Jeongbon.Lib.Mem
+
+/-!
+# 스레드 증명 엘라보레이터 (무신뢰, design.md 8.6)
+
+- `tw_go`: 다음 원자 명령(또는 함수 끝)까지 순차 실행기로 간다. 남는 목표는 `TW … [FRAME …]`이거나 함수 끝의 조건이다.
+- 문맥에 있어야 하는 것: 메모리 번호 `m.MEMS[0]? = some a`, 공유 `Shr S a`, 길이 `(smbytes S m x0).length = …`.
+  쓰기를 지난 저장소에서는 저절로 옮겨진다.
+-/
+
+namespace Jeongbon.Logic.Conc
+open Jeongbon.Wasm Jeongbon.Wasm.ScDrf Relaxed RA Obl Jeongbon.Assemble Jeongbon.Rules Jeongbon.Elab Jeongbon.Lib
+set_option linter.unusedSectionVars false
+
+/-- 유령 상태가 필요 없는 모듈 -/
+instance unitRA : RA Unit where
+  op _ _ := ()
+  unit := ()
+  valid _ := True
+  op_assoc _ _ _ := rfl
+  op_comm _ _ := rfl
+  unit_op _ := rfl
+  valid_op _ _ _ := trivial
+  valid_unit := trivial
+
+/-- 메모리 `a`의 바이트 `[lo, hi)` -/
+def rng (a lo hi : Nat) : Nat × Nat → Bool := fun c => decide (c.1 = a ∧ lo ≤ c.2 ∧ c.2 < hi)
+
+@[simp] theorem rng_iff {a lo hi : Nat} {c : Nat × Nat} : rng a lo hi c = true ↔ c.1 = a ∧ lo ≤ c.2 ∧ c.2 < hi := by simp [rng]
+
+theorem splice_len' (l : List byte) (ea : Nat) (bs : List byte) : (splice l ea bs).length = l.length := by
+  unfold splice; split
+  · simp; omega
+  · rfl
+
+@[simp] theorem shr_smemSet {S : store} {mi : moduleinst} {x : idx} {ea a : Nat} {bs : List byte} :
+    Shr (smemSet S mi x ea bs) a ↔ Shr S a := by
+  unfold smemSet
+  cases mi.MEMS[uval x]? with
+  | none => rfl
+  | some b =>
+    simp only
+    cases hb : S.MEMS[b]? with
+    | none => rfl
+    | some m =>
+      simp only [Shr, List.getElem?_set]
+      by_cases e : b = a
+      · subst e
+        have := (List.getElem?_eq_some_iff.mp hb).1
+        rw [hb]; simp [this, isShared]
+      · simp [e]
+
+theorem len_smemSet' {S : store} {mi : moduleinst} {x y : idx} {ea : Nat} {bs : List byte} :
+    (smbytes (smemSet S mi x ea bs) mi y).length = (smbytes S mi y).length := by
+  unfold smemSet smbytes
+  cases hx : mi.MEMS[uval x]? with
+  | none => rfl
+  | some a =>
+    simp only
+    cases hb : S.MEMS[a]? with
+    | none => rfl
+    | some m =>
+      cases hy : mi.MEMS[uval y]? with
+      | none => rfl
+      | some b =>
+        simp only [List.getElem?_set]
+        by_cases e : a = b
+        · subst e
+          have := (List.getElem?_eq_some_iff.mp hb).1
+          rw [hb]; simpa [this] using splice_len' ..
+        · simp [e]
+
+theorem virt_smemSet {S : store} {mi : moduleinst} {x : idx} {ea a : Nat} {bs : List byte} (hx : mi.MEMS[uval x]? = some a) (hsh : Shr S a) :
+    Virt S (smemSet S mi x ea bs) := by
+  unfold smemSet
+  rw [hx]
+  simp only
+  cases hb : S.MEMS[a]? with
+  | none => exact virt_refl _
+  | some m =>
+    refine ⟨rfl, by simp, fun b mb ms h1 h2 => ?_⟩
+    simp only [List.getElem?_set] at h2
+    by_cases e : a = b
+    · subst e
+      have h3 := (List.getElem?_eq_some_iff.mp hb).1
+      simp only [ite_true, h3, Option.some.injEq] at h2
+      rw [hb] at h1; cases h1; subst h2
+      refine ⟨rfl, (splice_len' ..).symm, fun h => ?_⟩
+      unfold Shr at hsh; rw [hb] at hsh; simp [h] at hsh
+    · simp only [e, ite_false] at h2; rw [h1] at h2; cases h2; exact ⟨rfl, rfl, fun _ => rfl⟩
+
+theorem kr_smemSet_any {S : store} {mi : moduleinst} {x : idx} {ea : Nat} {bs : List byte} : KR False S (smemSet S mi x ea bs) := by
+  refine ⟨fun a => ?_, fun a => shr_smemSet, fun h => h.elim⟩
+  unfold smemSet
+  cases mi.MEMS[uval x]? with
+  | none => rfl
+  | some b =>
+    simp only
+    cases hb : S.MEMS[b]? with
+    | none => rfl
+    | some m =>
+      simp only [bytesOf, List.getElem?_set]
+      by_cases e : b = a
+      · subst e
+        have := (List.getElem?_eq_some_iff.mp hb).1
+        rw [hb]
+        simpa [this] using splice_len' ..
+      · simp [e]
+
+/-- 바이트가 같으면 그 구간의 목록도 같다: 락의 불변식이 지킨 영역에만 기대는 것을 보일 때 쓴다 -/
+theorem slice_congr {S S' : store} {a o k : Nat} (h : ∀ i, o ≤ i → i < o + k → bval S a i = bval S' a i) :
+    slice (bytesOf S a) o k = slice (bytesOf S' a) o k := by
+  apply List.ext_getElem?
+  intro i
+  by_cases hi : i < k
+  · have := h (o + i) (by omega) (by omega)
+    rw [bval_slice hi, bval_slice hi] at this
+    cases h1 : (slice (bytesOf S a) o k)[i]? <;> cases h2 : (slice (bytesOf S' a) o k)[i]? <;> rw [h1, h2] at this <;> simp at this ⊢
+    exact byteVal_inj this
+  · rw [List.getElem?_eq_none (by unfold slice; simp; omega), List.getElem?_eq_none (by unfold slice; simp; omega)]
+
+theorem sld_congr {S S' : store} {mi : moduleinst} {a e k : Nat} (hm : mi.MEMS[0]? = some a) (h : ∀ i, e ≤ i → i < e + k → bval S a i = bval S' a i) :
+    sld k S mi x0 e = sld k S' mi x0 e := by
+  have hx : maddr ⟨[], mi⟩ x0 = some a := by unfold maddr; rw [uNval_uval]; exact hm
+  have e1 := sld_slice hx S e k
+  have e2 := sld_slice hx S' e k
+  rw [slice_congr h] at e1
+  exact e1.symm.trans e2
+
+theorem bval_some {S : store} {mi : moduleinst} {a k : Nat} (hm : mi.MEMS[0]? = some a) (h : k < (smbytes S mi x0).length) : (bval S a k).isSome := by
+  have hx : maddr ⟨[], mi⟩ x0 = some a := by unfold maddr; rw [uNval_uval]; exact hm
+  have h1 : k < (bytesOf S a).length := by rw [← smbytes_bytesOf hx]; exact h
+  unfold bval; simp [h1]
+
+/-- 0인 자리의 바이트는 모두 0 -/
+theorem bval_zero {S : store} {mi : moduleinst} {a e k : Nat} (hm : mi.MEMS[0]? = some a) (hl : e + k ≤ (smbytes S mi x0).length) (h : sld k S mi x0 e = 0) :
+    ∀ i, e ≤ i → i < e + k → bval S a i = some 0 := by
+  intro i h1 h2
+  have hx : maddr ⟨[], mi⟩ x0 = some a := by unfold maddr; rw [uNval_uval]; exact hm
+  have hz := zb_iff.1 ((sld_slice hx S e k).trans h)
+  rw [smbytes_bytesOf hx] at hl
+  have hb := bval_slice (S := S) (a := a) (o := e) (show i - e < k by omega)
+  rw [show e + (i - e) = i by omega] at hb
+  have hl' : (slice (bytesOf S a) e k).length = k := slice_len hl
+  rw [hb, List.getElem?_eq_getElem (by rw [hl']; omega)]
+  simp only [Option.map_some, Option.some.injEq]
+  exact hz _ (List.getElem_mem _)
+
+/-- 가상 변화는 길이와 공유 여부를 지킨다 -/
+theorem virt_facts {S S' : store} {mi : moduleinst} {a : Nat} (hm : mi.MEMS[0]? = some a) (hV : Virt S S') (hs : Shr S a) :
+    Shr S' a ∧ (smbytes S' mi x0).length = (smbytes S mi x0).length := by
+  have hx : maddr ⟨[], mi⟩ x0 = some a := by unfold maddr; rw [uNval_uval]; exact hm
+  refine ⟨(shr_virt hV).2 hs, ?_⟩
+  have e1 := smbytes_bytesOf hx (S := S)
+  have e2 := smbytes_bytesOf hx (S := S')
+  simp only at e1 e2
+  rw [e1, e2]; exact (virt_len hV a).symm
+
+section
+variable {S : ConcSpec} {U : Type} [RA U] {kp : Prop} {c : Option Cls} {r : TR S.A U} {S0 S1 : store} {f : frame} {x : idx} {a : Nat}
+
+theorem acc_rt {ea n : Nat} {w : Bool} (hx : f.MODULE.MEMS[uval x]? = some a) (h : ∀ k, ea ≤ k → k < ea + n → r.π (a, k) = some 1) :
+    (Rt S kp r c S0).down.acc (.mem (maddr f x) (some ea) n w) := by
+  have : maddr f x = some a := by unfold maddr; rw [uNval_uval]; exact hx
+  rw [this]
+  exact .inr fun k h1 h2 _ => ⟨1, h k h1 h2, fun _ => rfl⟩
+
+theorem keep_rt {f' : frame} {ea : Nat} {bs : List byte} (hx : f.MODULE.MEMS[uval x]? = some a) (hsh : Shr S1 a) :
+    Keep (Rt S kp r c S0).down (.«%;%» S1 f) (.«%;%» (smemSet S1 f.MODULE x ea bs) f') := .inr (.of_virt (virt_smemSet hx hsh))
+
+theorem mayWrite_rt (hx : f.MODULE.MEMS[uval x]? = some a) : MayWrite (Rt S kp r c S0).down f.MODULE x (Shr · a) :=
+  ⟨fun _ _ _ h => .of_virt (virt_smemSet hx h), fun _ _ _ h => shr_smemSet.2 h⟩
+
+end
+
+theorem mem_x0 {mi : moduleinst} {a : Nat} (h : mi.MEMS[0]? = some a) : mi.MEMS[uval x0]? = some a := h
+
+theorem πall_own {s : store} {a k : Nat} (h : Shr s a) : πall s (a, k) = some 1 := if_pos h
+theorem shr_of {s : store} {a : Nat} (h : Shr s a) : Shr s a := h
+
+/-- 권한: `r.π (a, k) = some 1` -/
+syntax "tw_pi" : tactic
+macro_rules
+  | `(tactic| tw_pi) => `(tactic| first
+      | assumption
+      | (intros; exact πall_own (by assumption))
+      | (intro _k _h1 _h2; simp only [TR.lock, TR.unlock, callR, rng_iff, inY] at *; first | (rw [if_pos (by omega)]) | (simp; omega))
+      | (intro _k _h1 _h2; apply_assumption <;> omega))
+
+macro_rules
+  | `(tactic| wpe_hook) => `(tactic| first
+      | (refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done)
+      | (refine keep_rt (mem_x0 (by assumption)) ?_; (try simp only [shr_smemSet]); assumption)
+      | exact mayWrite_rt (mem_x0 (by assumption))
+      | (with_reducible refine shr_of ?_; (try simp only [shr_smemSet]); assumption)
+      | (intro _i _hi; refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done))
+
+/-! ## 원자 명령의 규칙을 고르는 전술 -/
+
+open Lean Meta Elab Tactic in
+/-- 목록에서 다음 redex: (앞의 값들, 명령) -/
+partial def redexOf (l : Expr) : MetaM (Option (List Expr × Expr)) := do
+  let some es ← listElems l | return none
+  let mut vs := []
+  for e in es do
+    if ← isValExpr e then vs := vs ++ [e]
+    else
+      let e ← whnf e
+      match e.getAppFn.constName? with
+      | some n =>
+        if n == ``instr.«LABEL_%{%}%» || n == ``instr.«FRAME_%{%}%» || n == ``instr.«HANDLER_%{%}%» then return ← redexOf e.appArg!
+        return some (vs, e)
+      | none => return none
+  return none
+
+open Lean Meta Elab Tactic in
+/-- `TW` 목표의 다음 원자 명령: (V0, 값 인자들, t, so, x, ao, 바이트 수) -/
+def twRedex : TacticM (List Expr × List Expr × Name × Expr × Expr × Expr × Expr × Nat) := do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  unless t.getAppFn.isConstOf ``TW do throwError "tw: TW 목표가 아님"
+  let some (vs, i) ← redexOf t.appArg! | throwError "tw: 다음 명령이 없음"
+  let some n := i.getAppFn.constName? | throwError "tw: 명령 아님"
+  let a := i.getAppArgs
+  let nb : Nat := if n == ``instr.«ATOMIC.STORE» then 2 else if n == ``instr.«ATOMIC.CMPXCHG» then 3 else if n == ``instr.«ATOMIC.LOAD» then 1 else 2
+  if n == ``instr.«MEMORY.ATOMIC.NOTIFY» then
+    return (vs.take (vs.length - 2), vs.drop (vs.length - 2), n, mkConst ``Inn.I32, mkConst ``Inn.I32, a[0]!, a[1]!, 4)
+  let tt ← whnf a[0]!
+  let so ← whnf a[1]!
+  let x := a[a.size - 2]!
+  let ao := a[a.size - 1]!
+  let k ← if so.isAppOf ``Option.some then do
+      let some b ← (evalNat (← whnf (← whnf so.appArg!).appArg!)).run | throwError "tw: 크기"
+      pure (b / 8)
+    else pure (if tt.isConstOf ``Inn.I32 then 4 else 8)
+  return (vs.take (vs.length - nb), vs.drop (vs.length - nb), n, tt, so, x, ao, k)
+
+/-- 원자 규칙의 부수 조건. 저장소의 길이 `(smbytes S m x0).length = n`은 문맥에 있다. -/
+syntax "tw_side" : tactic
+macro_rules
+  | `(tactic| tw_side) => `(tactic| (
+      (try simp only [shr_smemSet, len_smemSet'])
+      first
+      | with_reducible assumption
+      | with_reducible rfl
+      | decide
+      | (intro _; rfl)
+      | (constructor <;> first | decide | (simp; done) | (simp; omega) | omega)
+      | (intros; refine Nat.le_trans ?_ ‹1000 ≤ ConcSpec.depth _›; simp [sdepth]; done)
+      | tw_pi
+      | (intro _i _h; simp [callR, TR.lock, TR.unlock, rng, inY] at _h ⊢; done)
+      | (intro _i _h; simp [callR, TR.lock, TR.unlock, rng, inY] at _h ⊢; omega)
+      | (intro _a _k _q _h; simp [callR, TR.lock, TR.unlock, rng] at _h; done)
+      | (intro _a _k _q _h; (try simp only [shr_smemSet]); simp [callR, TR.lock, TR.unlock, rng] at _h; obtain ⟨⟨_e, _⟩, _⟩ := _h; subst _e; assumption)
+      | (intros; rfl)
+      | (simp [callR, TR.lock, TR.unlock]; done)
+      | (intro _ _h; simp only [rng_iff] at _h; simp [*]; omega)
+      | wpe_side
+      | (simp (disch := wpe_mem) only [wpe_ld]; first | done | rfl)
+      | (simp [*]; omega)))
+
+open Lean Meta Elab Tactic in
+/-- 이어 갈 목표(`TW`, `WPA`로 끝나는 것)는 부수 조건이 아니다 -/
+elab "tw_is_side" : tactic => withMainContext do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  if (t.find? fun e => e.isConstOf ``TW || e.isConstOf ``WPA).isSome then throwError "tw: 이어 갈 목표"
+
+theorem cn_32 (v : Nat) : instr.CONST (Inn.to_numtype .I32) (cn .I32 v) = .CONST .I32 (uN.«%» v) := rfl
+theorem cn_64 (v : Nat) : instr.CONST (Inn.to_numtype .I64) (cn .I64 v) = .CONST .I64 (uN.«%» v) := rfl
+
+/-- 명령 목록을 평평하게 -/
+macro "tw_flat" : tactic => `(tactic| (try simp only [List.nil_append, List.append_nil, List.cons_append, cn_32, cn_64, Option.toList, List.length_nil, List.length_cons, Nat.reduceAdd, Nat.add_zero, sld_four]))
+
+/-- `focus F l = some (?g, vs, i, ?k)` 계산 -/
+macro "tw_focus" : tactic => `(tactic| (
+  simp only [focus, focusAt, instrVal?, Option.map_some, List.nil_append, List.cons_append]
+  rfl))
+
+open Lean Meta Elab Tactic in
+/-- 락 얻기. 남는 목표: 얻은 뒤, 실패해서 머리로 돌아오는 순차 구간. -/
+elab "tw_lock " L:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let (v0, vs, n, t, so, x, ao, k) ← twRedex
+  unless n == ``instr.«ATOMIC.CMPXCHG» do throwError "tw_lock: 비교 교환이 아님"
+  let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) v0)
+  let num (e : Expr) : MetaM Expr := do
+    let c ← whnf (← whnf e).appArg!
+    return c.appArg!
+  let m ← Term.exprToSyntax (← num vs[0]!)
+  let v ← Term.exprToSyntax (← num vs[2]!)
+  let t ← Term.exprToSyntax t
+  let x ← Term.exprToSyntax x
+  let ao ← Term.exprToSyntax ao
+  let so ← Term.exprToSyntax so
+  let k := Syntax.mkNumLit (toString k)
+  evalTactic (← `(tactic| (
+    apply tw_lock_cas (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $m) (v := $v) $L
+    case hfo => tw_focus
+    case hk' => exact fun _ => rfl
+    all_goals (try dsimp only [uval])
+    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, kn0]; rfl)
+    any_goals (tw_is_side; tw_side)
+    any_goals (tw_flat))))
+
+theorem frame_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : frame.wf f := by cases h; assumption
+theorem store_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : store.wf S := by cases h; assumption
+
+theorem lin_ret {S : ConcSpec} {a a' : S.A} {nm : String} {args vs : List val} (h1 : S.ok a nm args vs) (h2 : a' = S.next a nm args vs) :
+    Lin S a a' (.pend nm args) (.done vs) := .inr ⟨_, _, _, rfl, h1, rfl, h2⟩
+
+open Lean Meta Elab Tactic in
+/-- 락 놓기: 상태를 `a'`으로 하고 놓는다. `ret vs`가 있으면 이 순간에 호출이 결과 `vs`로 일어난 것으로 한다.
+남는 목표: `lin`(명세의 `ok`와 `next`), `hInv`(불변식), `ok`(놓은 뒤). -/
+def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let (v0, vs, n, t, so, x, ao, k) ← twRedex
+  unless n == ``instr.«ATOMIC.STORE» do throwError "tw_unlock: 원자 쓰기가 아님"
+  let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) v0)
+  let m ← Term.exprToSyntax (← whnf (← whnf vs[0]!).appArg!).appArg!
+  let t ← Term.exprToSyntax t
+  let x ← Term.exprToSyntax x
+  let ao ← Term.exprToSyntax ao
+  let so ← Term.exprToSyntax so
+  let k := Syntax.mkNumLit (toString k)
+  let lin ← match ret with
+    | some vs => `(lin_ret (vs := $vs) ?_ ?_)
+    | none => `(.inl ⟨rfl, rfl⟩)
+  evalTactic (← `(tactic| (
+    apply tw_unlock_store (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $m) (s' := $a') $L
+    case hfo => tw_focus
+    case hk' => rfl
+    all_goals (try dsimp only [uval])
+    case hkn => first | rfl | (simp [callR, TR.lock, TR.unlock, kn0]; rfl)
+    case htok => rfl
+    case' hlin => refine $lin
+    any_goals (tw_is_side; tw_side)
+    any_goals (tw_flat))))
+
+elab "tw_unlock " L:term " to " a:term : tactic => twUnlock L a none
+elab "tw_unlock " L:term " to " a:term " ret " vs:term : tactic => twUnlock L a (some vs)
+
+theorem tw_reframe {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 f : frame} {n : Nat} {b : List instr} {S0 S1 : store}
+    (hz : state.wf (.«%;%» S0 f)) (h : state.wf (.«%;%» S1 f) → TW S I K busy kp Φ c r (.«%;%» S1 f0) [.«FRAME_%{%}%» n f b]) :
+    state.wf (.«%;%» S1 f0) → TW S I K busy kp Φ c r (.«%;%» S1 f0) [.«FRAME_%{%}%» n f b] :=
+  fun h1 => h (.«%;%» (store_of_wf h1) (frame_of_wf hz))
+
+theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) : WfL [.«FRAME_%{%}%» n f b] := by
+  simp only [WfL, List.mem_singleton, forall_eq]; exact .«FRAME_%{%}%» (frame_of_wf hz) hb
+
+open Lean Meta Elab Tactic in
+/-- 자기 것(아직 아무와도 나누지 않은 바이트)에 하는 원자 명령: 보통 읽기·쓰기처럼 센다.
+비교 교환은 `ok`(기대한 값)와 `no`(다른 값) 두 목표, 쓰기와 깨우기는 `ok` 하나. -/
+elab "tw_own_step" : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let (v0, vs, n, t, so, x, ao, k) ← twRedex
+  let v0 ← Term.exprToSyntax (← mkListLit (mkConst ``instr) v0)
+  let num (e : Expr) : MetaM Expr := do return (← whnf (← whnf e).appArg!).appArg!
+  let nums ← vs.mapM fun e => do Term.exprToSyntax (← num e)
+  let t ← Term.exprToSyntax t
+  let x ← Term.exprToSyntax x
+  let ao ← Term.exprToSyntax ao
+  let so ← Term.exprToSyntax so
+  let k := Syntax.mkNumLit (toString k)
+  let fin ← `(tactic| (
+    case hfo => tw_focus
+    all_goals (try dsimp only [uval])
+    any_goals (tw_is_side; first | (refine wfl_frame (by assumption) ?_; wpe_side) | tw_side)
+    any_goals (tw_flat)
+    any_goals (first | (refine tw_reframe (by assumption) ?_) | (intro _he; refine tw_reframe (by assumption) ?_) | skip)))
+  if n == ``instr.«ATOMIC.CMPXCHG» then
+    evalTactic (← `(tactic| apply tw_own_cas (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (e := $(nums[1]!)) (v := $(nums[2]!)) (store_of_wf (by assumption))))
+  else if n == ``instr.«ATOMIC.STORE» then
+    evalTactic (← `(tactic| apply tw_own_store (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!)) (store_of_wf (by assumption))))
+  else if n == ``instr.«MEMORY.ATOMIC.NOTIFY» then
+    evalTactic (← `(tactic| apply tw_wake (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (kk := $(nums[1]!))))
+  else throwError "tw_own_step: 규칙이 없는 명령 {n}"
+  evalTactic fin
+
+
+theorem land_end' {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop}
+    {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {r : TR S.A U} {f0 : frame} {n : Nat} {b : List instr} {S0 : store} {z : state}
+    (S1 : store) (vs : List val) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
+    (hQ : store.wf S1 → Φ r (.«%;%» S1 f0) (vs.map val.to_instr)) : Land S I K busy kp Φ none r f0 n S0 z b :=
+  land_end hf0 h fun S' ws ⟨h1, h2⟩ h3 => by subst h1; subst h2; exact hQ h3
+
+open Lean Meta Elab Tactic in
+/-- 앞 구간에서 연 구현 인스턴스를 지운다. 남겨 두면 다음 구간의 것과 섞인다. -/
+elab "tw_close" : tactic => withMainContext do
+  let mut fs := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    if (← isClass? d.type).isSome && d.userName.hasMacroScopes then fs := fs.push d.fvarId
+  replaceMainGoal [← (← getMainGoal).tryClearMany fs]
+
+/-- 멈춘 자리에서 `TW` 목표로 -/
+macro "tw_land" : tactic => `(tactic| (
+  refine land_mk ?_ fun _ => ?_
+  · first | assumption | wpe_side
+  tw_flat))
+
+open Lean Meta Elab Tactic in
+/-- `WPA I …` 목표를 연다 -/
+elab "tw_open" : tactic => withMainContext do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  unless t.isAppOf ``WPA do throwError "tw_open: WPA 목표가 아님"
+  let i ← Term.exprToSyntax (t.getArg! 0)
+  evalTactic (← `(tactic| (tw_close; unfold WPA; useI $i, noHost)))
+
+open Lean Meta Elab Tactic in
+/-- 함수의 끝 `Land … (값들)`: 결과 값들을 읽고 사후조건만 남긴다 -/
+elab "tw_end" : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  unless t.isAppOf ``Land do throwError "tw_end: 함수 끝이 아님"
+  let a := t.getAppArgs
+  let some n ← (evalNat a[a.size - 4]!).run | throwError "tw_end: 결과 수"
+  let S1 := (← whnf a[a.size - 2]!).getAppArgs[0]!
+  let some es ← listElems a[a.size - 1]! | throwError "tw_end: 목록 아님"
+  let mut vs := #[]
+  for e in es do
+    let e ← whnfR e
+    if let some v ← instrToVal? e then vs := vs.push v
+    else if e.isConstOf ``instr.RETURN then break
+    else throwError "tw_end: 값이 아님"
+  let vl ← Term.exprToSyntax (← mkListLit (mkConst ``val) (vs.extract (vs.size - n) vs.size).toList)
+  let S1 ← Term.exprToSyntax S1
+  evalTactic (← `(tactic| (
+    refine land_end' $S1 $vl (by assumption) ?_ ?_
+    · wpe_fnend
+      all_goals first | wpe_side | exact ⟨rfl, rfl⟩
+    intro _hw
+    first | (refine ⟨.«%;%» _hw (by assumption), rfl, _, rfl, .inl ?_⟩; rfl) | skip)))
+
+/-- 다음 원자 명령이나 함수 끝까지 -/
+macro "tw_go" : tactic => `(tactic| (
+  refine tw_run (by assumption) (frame_of_wf (by assumption)) (by tw_side) ?_
+  tw_open
+  wpe))
+
+end Jeongbon.Logic.Conc

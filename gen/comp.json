@@ -1,0 +1,282 @@
+{
+"«$free_heaptype»": {
+"kind": "EQ",
+"type": "(heaptype' : heaptype) → free"
+},
+"«$subst_storagetype»": {
+"kind": "LE",
+"type": "(storagetype' : storagetype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (storagetype)"
+},
+"«$subst_heaptype»": {
+"kind": "LE",
+"type": "(heaptype' : heaptype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (heaptype)"
+},
+"«$unrolldt»": {
+"kind": "LE",
+"type": "(deftype' : deftype) → Option (subtype)"
+},
+"«$subst_all_tagtype»": {
+"kind": "LE",
+"type": "(tagtype' : tagtype) → («_» : List (typeuse)) → Option (tagtype)"
+},
+"«$rollrt»": {
+"kind": "LE",
+"type": "(typeidx' : typeidx) → (rectype' : rectype) → Option (rectype)"
+},
+"«$free_global»": {
+"kind": "LE",
+"type": "(global' : global) → Option (free)"
+},
+"«$minus_recs»": {
+"kind": "LE",
+"type": "(«_» : List (typevar)) → (_' : List (typeuse)) → Option (Option ((List (typevar)) × (List (typeuse))))"
+},
+"«$before»": {
+"kind": "EQ",
+"type": "(typeuse' : typeuse) → (nat : Nat) → Option (Bool)"
+},
+"«$free_table»": {
+"kind": "LE",
+"type": "(table' : table) → Option (free)"
+},
+"«$subst_tagtype»": {
+"kind": "LE",
+"type": "(tagtype' : tagtype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (tagtype)"
+},
+"«$free_elemmode»": {
+"kind": "LE",
+"type": "(elemmode' : elemmode) → Option (free)"
+},
+"«$subst_moduletype»": {
+"kind": "LE",
+"type": "(moduletype' : moduletype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (moduletype)"
+},
+"«$subst_typeuse»": {
+"kind": "LE",
+"type": "(typeuse' : typeuse) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (typeuse)"
+},
+"«$subst_subtype»": {
+"kind": "LE",
+"type": "(subtype' : subtype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (subtype)"
+},
+"«$subst_typevar»": {
+"kind": "LE",
+"type": "(typevar' : typevar) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (typeuse)"
+},
+"«$free_type»": {
+"kind": "EQ",
+"type": "(type' : type) → free"
+},
+"«$clos_tagtype»": {
+"kind": "LE",
+"type": "(context' : context) → (tagtype' : tagtype) → Option (tagtype)"
+},
+"«$subst_all_deftype»": {
+"kind": "LE",
+"type": "(deftype' : deftype) → («_» : List (typeuse)) → Option (deftype)"
+},
+"«$subst_reftype»": {
+"kind": "LE",
+"type": "(reftype' : reftype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (reftype)"
+},
+"«$subst_externtype»": {
+"kind": "LE",
+"type": "(externtype' : externtype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (externtype)"
+},
+"«$subst_all_externtype»": {
+"kind": "LE",
+"type": "(externtype' : externtype) → («_» : List (typeuse)) → Option (externtype)"
+},
+"«$free_tabletype»": {
+"kind": "EQ",
+"type": "(tabletype' : tabletype) → free"
+},
+"«$free_import»": {
+"kind": "EQ",
+"type": "(import' : «import») → free"
+},
+"«$free_rectype»": {
+"kind": "EQ",
+"type": "(rectype' : rectype) → free"
+},
+"«$clos_moduletype»": {
+"kind": "LE",
+"type": "(context' : context) → (moduletype' : moduletype) → Option (moduletype)"
+},
+"«$fzero»": {
+"kind": "EQ",
+"type": "(N' : N) → Option (fN (N'))"
+},
+"«$free_tag»": {
+"kind": "EQ",
+"type": "(tag' : tag) → free"
+},
+"«$subst_globaltype»": {
+"kind": "LE",
+"type": "(globaltype' : globaltype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (globaltype)"
+},
+"«$subst_valtype»": {
+"kind": "LE",
+"type": "(valtype' : valtype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (valtype)"
+},
+"«$free_func»": {
+"kind": "LE",
+"type": "(func' : func) → Option (free)"
+},
+"«$subst_comptype»": {
+"kind": "LE",
+"type": "(comptype' : comptype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (comptype)"
+},
+"«$globalsxt»": {
+"kind": "LE",
+"type": "(«_» : List (externtype)) → Option (List (globaltype))"
+},
+"«$subst_rectype»": {
+"kind": "LE",
+"type": "(rectype' : rectype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (rectype)"
+},
+"«$is_packtype»": {
+"kind": "EQ",
+"type": "(storagetype' : storagetype) → Bool"
+},
+"«$funcsxt»": {
+"kind": "LE",
+"type": "(«_» : List (externtype)) → Option (List (deftype))"
+},
+"«$free_module»": {
+"kind": "LE",
+"type": "(module' : module) → Option (free)"
+},
+"«$funcidx_module»": {
+"kind": "LE",
+"type": "(module' : module) → Option (List (funcidx))"
+},
+"«$free_externtype»": {
+"kind": "EQ",
+"type": "(externtype' : externtype) → free"
+},
+"«$memsxt»": {
+"kind": "LE",
+"type": "(«_» : List (externtype)) → Option (List (memtype))"
+},
+"«$free_data»": {
+"kind": "LE",
+"type": "(data' : data) → Option (free)"
+},
+"«$free_datamode»": {
+"kind": "LE",
+"type": "(datamode' : datamode) → Option (free)"
+},
+"«$free_block»": {
+"kind": "LE",
+"type": "(«_» : List (instr)) → Option (free)"
+},
+"«$clos_externtype»": {
+"kind": "LE",
+"type": "(context' : context) → (externtype' : externtype) → Option (externtype)"
+},
+"«$unrollrt»": {
+"kind": "LE",
+"type": "(rectype' : rectype) → Option (rectype)"
+},
+"«$tagsxt»": {
+"kind": "LE",
+"type": "(«_» : List (externtype)) → Option (List (tagtype))"
+},
+"«$free_local»": {
+"kind": "EQ",
+"type": "(local' : «local») → free"
+},
+"«$free_elem»": {
+"kind": "LE",
+"type": "(elem' : elem) → Option (free)"
+},
+"«$subst_tabletype»": {
+"kind": "LE",
+"type": "(tabletype' : tabletype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (tabletype)"
+},
+"«$free_blocktype»": {
+"kind": "EQ",
+"type": "(blocktype' : blocktype) → free"
+},
+"«$tablesxt»": {
+"kind": "LE",
+"type": "(«_» : List (externtype)) → Option (List (tabletype))"
+},
+"«$free_tagtype»": {
+"kind": "EQ",
+"type": "(tagtype' : tagtype) → free"
+},
+"«$unrollht_»": {
+"kind": "LE",
+"type": "(context' : context) → (heaptype' : heaptype) → Option (subtype)"
+},
+"«$clos_deftype»": {
+"kind": "LE",
+"type": "(context' : context) → (deftype' : deftype) → Option (deftype)"
+},
+"«$free_globaltype»": {
+"kind": "EQ",
+"type": "(globaltype' : globaltype) → free"
+},
+"«$funcidx_nonfuncs»": {
+"kind": "LE",
+"type": "(nonfuncs' : nonfuncs) → Option (List (funcidx))"
+},
+"«$subst_all_moduletype»": {
+"kind": "LE",
+"type": "(moduletype' : moduletype) → («_» : List (typeuse)) → Option (moduletype)"
+},
+"«$clos_deftypes»": {
+"kind": "LE",
+"type": "(«_» : List (deftype)) → Option (List (deftype))"
+},
+"«$free_instr»": {
+"kind": "LE",
+"type": "(instr' : instr) → Option (free)"
+},
+"«$rolldt»": {
+"kind": "LE",
+"type": "(typeidx' : typeidx) → (rectype' : rectype) → Option (List (deftype))"
+},
+"«$free_reftype»": {
+"kind": "EQ",
+"type": "(reftype' : reftype) → free"
+},
+"«$shift_labelidxs»": {
+"kind": "LE",
+"type": "(«_» : List (labelidx)) → Option (List (labelidx))"
+},
+"«$free_valtype»": {
+"kind": "EQ",
+"type": "(valtype' : valtype) → free"
+},
+"«$free_expr»": {
+"kind": "LE",
+"type": "(expr' : expr) → Option (free)"
+},
+"«$subst_deftype»": {
+"kind": "LE",
+"type": "(deftype' : deftype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (deftype)"
+},
+"«$default_»": {
+"kind": "EQ",
+"type": "(valtype' : valtype) → Option (Option (val))"
+},
+"«$subst_fieldtype»": {
+"kind": "LE",
+"type": "(fieldtype' : fieldtype) → («_» : List (typevar)) → (_' : List (typeuse)) → Option (fieldtype)"
+},
+"«$minat»": {
+"kind": "EQ",
+"type": "(addrtype' : addrtype) → (addrtype'' : addrtype) → Option (addrtype)"
+},
+"«$with_locals»": {
+"kind": "LE",
+"type": "(context' : context) → («_» : List (localidx)) → (_' : List (localtype)) → Option (context)"
+},
+"«$free_typeuse»": {
+"kind": "EQ",
+"type": "(typeuse' : typeuse) → free"
+}
+}

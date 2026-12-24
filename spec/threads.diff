@@ -1,0 +1,553 @@
+diff -ru wasm-3.0/1.2-syntax.types.spectec ../../../spec/wasm-3.0-threads/1.2-syntax.types.spectec
+--- wasm-3.0/1.2-syntax.types.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/1.2-syntax.types.spectec	2026-12-07 16:18:06
+@@ -129,7 +129,8 @@
+ 
+ syntax tagtype hint(desc "tag type") = typeuse
+ syntax globaltype hint(desc "global type") = mut? valtype
+-syntax memtype hint(desc "memory type") = addrtype limits PAGE
++syntax share hint(desc "sharing") = SHARED | UNSHARED  ;; threads
++syntax memtype hint(desc "memory type") = addrtype limits PAGE share
+ syntax tabletype hint(desc "table type") = addrtype limits reftype
+ syntax datatype hint(desc "data type") = OK hint(macro "%data")
+ syntax elemtype hint(desc "element type") = reftype
+@@ -414,7 +415,7 @@
+ 
+ def $subst_tagtype(tu', tv*, tu*) = $subst_typeuse(tu', tv*, tu*)
+ def $subst_globaltype((mut? t), tv*, tu*) = mut? $subst_valtype(t, tv*, tu*)
+-def $subst_memtype((at lim PAGE), tv*, tu*) = at lim PAGE
++def $subst_memtype((at lim PAGE share), tv*, tu*) = at lim PAGE share
+ def $subst_tabletype((at lim rt), tv*, tu*) = at lim $subst_reftype(rt, tv*, tu*)
+ 
+ def $subst_externtype((TAG jt), tv*, tu*) = TAG $subst_tagtype(jt, tv*, tu*)
+@@ -556,7 +557,7 @@
+ 
+ def $free_globaltype(mut? valtype) = $free_valtype(valtype)
+ 
+-def $free_memtype(addrtype limits PAGE) = $free_addrtype(addrtype)
++def $free_memtype(addrtype limits PAGE share) = $free_addrtype(addrtype)
+  
+ def $free_tabletype(addrtype limits reftype) =
+   $free_addrtype(addrtype) ++ $free_reftype(reftype)
+diff -ru wasm-3.0/1.3-syntax.instructions.spectec ../../../spec/wasm-3.0-threads/1.3-syntax.instructions.spectec
+--- wasm-3.0/1.3-syntax.instructions.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/1.3-syntax.instructions.spectec	2026-12-07 16:18:21
+@@ -306,6 +306,23 @@
+   | MEMORY.INIT memidx dataidx
+   | ...
+ 
++;; threads
++syntax atomicop hint(desc "atomic operator") = ADD | SUB | AND | OR | XOR | XCHG
++
++def $atomsize(numtype, sz?) : nat  hint(show $size(%,%))
++def $atomsize(nt, eps) = $size(nt)
++def $atomsize(nt, n) = n
++
++syntax instr/atomic hint(desc "atomic memory instruction") = ...
++  | ATOMIC.LOAD Inn sz? memidx memarg              hint(show %.ATOMIC.LOAD#% % %)
++  | ATOMIC.STORE Inn sz? memidx memarg             hint(show %.ATOMIC.STORE#% % %)
++  | ATOMIC.RMW Inn sz? atomicop memidx memarg      hint(show %.ATOMIC.RMW#%.% % %)
++  | ATOMIC.CMPXCHG Inn sz? memidx memarg           hint(show %.ATOMIC.RMW#%.CMPXCHG % %)
++  | MEMORY.ATOMIC.NOTIFY memidx memarg
++  | MEMORY.ATOMIC.WAIT Inn memidx memarg           hint(show MEMORY.ATOMIC.WAIT#% % %)
++  | ATOMIC.FENCE
++  | ...
++
+ syntax instr/data hint(desc "data instruction") = ...
+   | DATA.DROP dataidx
+   | ...
+@@ -586,6 +603,19 @@
+ def $free_instr(MEMORY.INIT memidx dataidx) =
+   $free_memidx(memidx) ++ $free_dataidx(dataidx)
+ def $free_instr(DATA.DROP dataidx) = $free_dataidx(dataidx)
++
++def $free_instr(ATOMIC.LOAD Inn sz? memidx memarg) =
++  $free_numtype(Inn) ++ $free_memidx(memidx)
++def $free_instr(ATOMIC.STORE Inn sz? memidx memarg) =
++  $free_numtype(Inn) ++ $free_memidx(memidx)
++def $free_instr(ATOMIC.RMW Inn sz? atomicop memidx memarg) =
++  $free_numtype(Inn) ++ $free_memidx(memidx)
++def $free_instr(ATOMIC.CMPXCHG Inn sz? memidx memarg) =
++  $free_numtype(Inn) ++ $free_memidx(memidx)
++def $free_instr(MEMORY.ATOMIC.NOTIFY memidx memarg) = $free_memidx(memidx)
++def $free_instr(MEMORY.ATOMIC.WAIT Inn memidx memarg) =
++  $free_numtype(Inn) ++ $free_memidx(memidx)
++def $free_instr(ATOMIC.FENCE) = {}
+ 
+ 
+ def $shift_labelidxs(labelidx*) : labelidx*
+diff -ru wasm-3.0/2.1-validation.types.spectec ../../../spec/wasm-3.0-threads/2.1-validation.types.spectec
+--- wasm-3.0/2.1-validation.types.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/2.1-validation.types.spectec	2026-12-07 16:18:06
+@@ -225,9 +225,14 @@
+   C |- MUT? t : OK
+   -- Valtype_ok: C |- t : OK
+ 
+-rule Memtype_ok:
+-  C |- addrtype limits PAGE : OK
++rule Memtype_ok/unshared:
++  C |- addrtype limits PAGE UNSHARED : OK
+   -- Limits_ok: C |- limits : $(2^($size(addrtype) - 16))
++
++;; threads: a shared memory must have a maximum
++rule Memtype_ok/shared:
++  C |- addrtype `[n .. m] PAGE SHARED : OK
++  -- Limits_ok: C |- `[n .. m] : $(2^($size(addrtype) - 16))
+ 
+ rule Tabletype_ok:
+   C |- addrtype limits reftype : OK
+diff -ru wasm-3.0/2.2-validation.subtyping.spectec ../../../spec/wasm-3.0-threads/2.2-validation.subtyping.spectec
+--- wasm-3.0/2.2-validation.subtyping.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/2.2-validation.subtyping.spectec	2026-12-07 16:18:06
+@@ -237,7 +237,7 @@
+   -- Valtype_sub: C |- valtype_2 <: valtype_1
+ 
+ rule Memtype_sub:
+-  C |- addrtype limits_1 PAGE <: addrtype limits_2 PAGE
++  C |- addrtype limits_1 PAGE share <: addrtype limits_2 PAGE share
+   -- Limits_sub: C |- limits_1 <: limits_2
+ 
+ rule Tabletype_sub:
+diff -ru wasm-3.0/2.3-validation.instructions.spectec ../../../spec/wasm-3.0-threads/2.3-validation.instructions.spectec
+--- wasm-3.0/2.3-validation.instructions.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/2.3-validation.instructions.spectec	2026-12-07 16:21:36
+@@ -415,34 +415,85 @@
+ 
+ rule Instr_ok/memory.size:
+   C |- MEMORY.SIZE x : eps -> at
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+ 
+ rule Instr_ok/memory.grow:
+   C |- MEMORY.GROW x : at -> at
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+ 
+ rule Instr_ok/memory.fill:
+   C |- MEMORY.FILL x : at I32 at -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+ 
+ rule Instr_ok/memory.copy:
+   C |- MEMORY.COPY x_1 x_2 : at_1 at_2 $minat(at_1, at_2) -> eps
+-  -- if C.MEMS[x_1] = at_1 lim_1 PAGE
+-  -- if C.MEMS[x_2] = at_2 lim_2 PAGE
++  -- if C.MEMS[x_1] = at_1 lim_1 PAGE share_1
++  -- if C.MEMS[x_2] = at_2 lim_2 PAGE share_2
+ 
+ rule Instr_ok/memory.init:
+   C |- MEMORY.INIT x y : at I32 I32 -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- if C.DATAS[y] = OK
+ 
+ rule Instr_ok/data.drop:
+   C |- DATA.DROP x : eps -> eps
+   -- if C.DATAS[x] = OK
+ 
++
++;; Atomic memory instructions (threads)
++;; An atomic access must be naturally aligned: 2^align = N/8.
++
++rule Instr_ok/atomic.load:
++  C |- ATOMIC.LOAD Inn sz? x memarg : at -> Inn
++  -- if C.MEMS[x] = at lim PAGE share
++  -- (if sz < $size(Inn))?
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(2^(memarg.ALIGN) = N/8)
++  -- Memarg_ok: |- memarg : at -> N
++
++rule Instr_ok/atomic.store:
++  C |- ATOMIC.STORE Inn sz? x memarg : at Inn -> eps
++  -- if C.MEMS[x] = at lim PAGE share
++  -- (if sz < $size(Inn))?
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(2^(memarg.ALIGN) = N/8)
++  -- Memarg_ok: |- memarg : at -> N
++
++rule Instr_ok/atomic.rmw:
++  C |- ATOMIC.RMW Inn sz? atomicop x memarg : at Inn -> Inn
++  -- if C.MEMS[x] = at lim PAGE share
++  -- (if sz < $size(Inn))?
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(2^(memarg.ALIGN) = N/8)
++  -- Memarg_ok: |- memarg : at -> N
++
++rule Instr_ok/atomic.cmpxchg:
++  C |- ATOMIC.CMPXCHG Inn sz? x memarg : at Inn Inn -> Inn
++  -- if C.MEMS[x] = at lim PAGE share
++  -- (if sz < $size(Inn))?
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(2^(memarg.ALIGN) = N/8)
++  -- Memarg_ok: |- memarg : at -> N
++
++rule Instr_ok/memory.atomic.notify:
++  C |- MEMORY.ATOMIC.NOTIFY x memarg : at I32 -> I32
++  -- if C.MEMS[x] = at lim PAGE share
++  -- if $(2^(memarg.ALIGN) = 4)
++  -- Memarg_ok: |- memarg : at -> 32
++
++rule Instr_ok/memory.atomic.wait:
++  C |- MEMORY.ATOMIC.WAIT Inn x memarg : at Inn I64 -> I32
++  -- if C.MEMS[x] = at lim PAGE share
++  -- if $(2^(memarg.ALIGN) = $size(Inn)/8)
++  -- Memarg_ok: |- memarg : at -> $size(Inn)
++
++rule Instr_ok/atomic.fence:
++  C |- ATOMIC.FENCE : eps -> eps
++
+ (;
+ rule Instr_ok/load:
+   C |- LOAD nt (K _ sx)? x memarg : at -> nt
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- if $(2^(memarg.ALIGN) <= $size(nt)/8)
+   -- if $(2^(memarg.ALIGN) <= N/8 < $size(nt)/8)?
+   -- if K? = eps \/ nt = Inn
+@@ -450,18 +501,18 @@
+ 
+ rule Instr_ok/load-num:
+   C |- LOAD nt x memarg : at -> nt
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> $size(nt)
+ 
+ rule Instr_ok/load-pack:
+   C |- LOAD Inn (K _ sx) x memarg : at -> Inn
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> K
+ 
+ (;
+ rule Instr_ok/store:
+   C |- STORE nt K? x memarg : at nt -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- if $(2^(memarg.ALIGN) <= $size(nt)/8)
+   -- if $(2^(memarg.ALIGN) <= K/8 < $size(nt)/8)?
+   -- if K? = eps \/ nt = Inn
+@@ -469,48 +520,48 @@
+ 
+ rule Instr_ok/store-num:
+   C |- STORE nt x memarg : at nt -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> $size(nt)
+ 
+ rule Instr_ok/store-pack:
+   C |- STORE Inn K x memarg : at Inn -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> K
+ 
+ rule Instr_ok/vload-num:
+   C |- VLOAD V128 x memarg : at -> V128
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> $vsize(V128)
+ 
+ rule Instr_ok/vload-pack:
+   C |- VLOAD V128 (SHAPE N X M _ sx) x memarg : at -> V128
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> $(N*M)
+ 
+ rule Instr_ok/vload-splat:
+   C |- VLOAD V128 (SPLAT N) x memarg : at -> V128
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> N
+ 
+ rule Instr_ok/vload-zero:
+   C |- VLOAD V128 (ZERO N) x memarg : at -> V128
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> N
+ 
+ rule Instr_ok/vload_lane:
+   C |- VLOAD_LANE V128 N x memarg i : at V128 -> V128
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> N
+   -- if $(i < 128/N)
+ 
+ rule Instr_ok/vstore:
+   C |- VSTORE V128 x memarg : at V128 -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> $vsize(V128)
+ 
+ rule Instr_ok/vstore_lane:
+   C |- VSTORE_LANE V128 N x memarg i : at V128 -> eps
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Memarg_ok: |- memarg : at -> N
+   -- if $(i < 128/N)
+ 
+diff -ru wasm-3.0/2.4-validation.modules.spectec ../../../spec/wasm-3.0-threads/2.4-validation.modules.spectec
+--- wasm-3.0/2.4-validation.modules.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/2.4-validation.modules.spectec	2026-12-07 16:18:06
+@@ -75,7 +75,7 @@
+ 
+ rule Datamode_ok/active:
+   C |- ACTIVE x expr : OK
+-  -- if C.MEMS[x] = at lim PAGE
++  -- if C.MEMS[x] = at lim PAGE share
+   -- Expr_ok_const: C |- expr : at CONST
+ 
+ rule Elemmode_ok/passive:
+diff -ru wasm-3.0/4.0-execution.configurations.spectec ../../../spec/wasm-3.0-threads/4.0-execution.configurations.spectec
+--- wasm-3.0/4.0-execution.configurations.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/4.0-execution.configurations.spectec	2026-12-07 16:18:06
+@@ -312,8 +312,8 @@
+   -- if i' <= $(2^$size(at) - 1)
+ 
+ def $growmem(meminst, n) = meminst'
+-  -- if meminst = { TYPE (at `[i .. j?] PAGE), BYTES b* }
+-  -- if meminst' = { TYPE (at `[i' .. j?] PAGE), BYTES b* (0x00)^(n * $($(64 * $Ki))) }
++  -- if meminst = { TYPE (at `[i .. j?] PAGE share), BYTES b* }
++  -- if meminst' = { TYPE (at `[i' .. j?] PAGE share), BYTES b* (0x00)^(n * $($(64 * $Ki))) }
+   -- if $(i' = |b*| / (64 * $Ki) + n)
+   -- (if i' <= j)?
+   -- if i' <= $(2^($size(at) - 16))
+diff -ru wasm-3.0/4.3-execution.instructions.spectec ../../../spec/wasm-3.0-threads/4.3-execution.instructions.spectec
+--- wasm-3.0/4.3-execution.instructions.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/4.3-execution.instructions.spectec	2026-12-07 16:21:36
+@@ -555,10 +555,100 @@
+   -- if b* = $ibytes_(N, $lanes_(Jnn X M, c)[j])
+ 
+ 
++;; Atomic memory instructions (threads)
++;; These rules are the sequential behaviour on the store. On a shared memory the thread
++;; transition runs them on a snapshot and emits the actions of the relaxed memory model.
++;; memory.atomic.wait and memory.atomic.notify on a shared memory have no rule here:
++;; they synchronise with other threads and are defined by the thread transition.
++
++def $atomicop_(N, atomicop, iN(N), iN(N)) : iN(N)
++def $atomicop_(N, ADD, i_1, i_2) = $iadd_(N, i_1, i_2)
++def $atomicop_(N, SUB, i_1, i_2) = $isub_(N, i_1, i_2)
++def $atomicop_(N, AND, i_1, i_2) = $iand_(N, i_1, i_2)
++def $atomicop_(N, OR, i_1, i_2) = $ior_(N, i_1, i_2)
++def $atomicop_(N, XOR, i_1, i_2) = $ixor_(N, i_1, i_2)
++def $atomicop_(N, XCHG, i_1, i_2) = i_2
++
++rule Step_read/atomic.load-trap:
++  z; (CONST at i) (ATOMIC.LOAD Inn sz? x ao)  ~>  TRAP
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(i + ao.OFFSET + N/8 > |$mem(z, x).BYTES|) \/ $((i + ao.OFFSET) \ (N/8)) =/= 0
++
++rule Step_read/atomic.load-val:
++  z; (CONST at i) (ATOMIC.LOAD Inn sz? x ao)  ~>  (CONST Inn $extend__(N, $size(Inn), U, c))
++  -- if N = $atomsize(Inn, sz?)
++  -- if $((i + ao.OFFSET) \ (N/8)) = 0
++  -- if $ibytes_(N, c) = $mem(z, x).BYTES[i + ao.OFFSET : N/8]
++
++rule Step/atomic.store-trap:
++  z; (CONST at i) (CONST Inn c) (ATOMIC.STORE Inn sz? x ao)  ~>  z; TRAP
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(i + ao.OFFSET + N/8 > |$mem(z, x).BYTES|) \/ $((i + ao.OFFSET) \ (N/8)) =/= 0
++
++rule Step/atomic.store-val:
++  z; (CONST at i) (CONST Inn c) (ATOMIC.STORE Inn sz? x ao)  ~>  $with_mem(z, x, $(i + ao.OFFSET), $(N/8), b*); eps
++  -- if N = $atomsize(Inn, sz?)
++  -- if $((i + ao.OFFSET) \ (N/8)) = 0
++  -- if $(i + ao.OFFSET + N/8 <= |$mem(z, x).BYTES|)
++  -- if b* = $ibytes_(N, $wrap__($size(Inn), N, c))
++
++rule Step/atomic.rmw-trap:
++  z; (CONST at i) (CONST Inn c) (ATOMIC.RMW Inn sz? op x ao)  ~>  z; TRAP
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(i + ao.OFFSET + N/8 > |$mem(z, x).BYTES|) \/ $((i + ao.OFFSET) \ (N/8)) =/= 0
++
++rule Step/atomic.rmw-val:
++  z; (CONST at i) (CONST Inn c_2) (ATOMIC.RMW Inn sz? op x ao)  ~>  $with_mem(z, x, $(i + ao.OFFSET), $(N/8), b*); (CONST Inn c_1)
++  -- if N = $atomsize(Inn, sz?)
++  -- if $((i + ao.OFFSET) \ (N/8)) = 0
++  -- if $ibytes_(N, c_r) = $mem(z, x).BYTES[i + ao.OFFSET : N/8]
++  -- if c_1 = $extend__(N, $size(Inn), U, c_r)
++  -- if b* = $ibytes_(N, $wrap__($size(Inn), N, $atomicop_($size(Inn), op, c_1, c_2)))
++
++rule Step/atomic.cmpxchg-trap:
++  z; (CONST at i) (CONST Inn c_2) (CONST Inn c_3) (ATOMIC.CMPXCHG Inn sz? x ao)  ~>  z; TRAP
++  -- if N = $atomsize(Inn, sz?)
++  -- if $(i + ao.OFFSET + N/8 > |$mem(z, x).BYTES|) \/ $((i + ao.OFFSET) \ (N/8)) =/= 0
++
++rule Step/atomic.cmpxchg-eq:
++  z; (CONST at i) (CONST Inn c_2) (CONST Inn c_3) (ATOMIC.CMPXCHG Inn sz? x ao)  ~>  $with_mem(z, x, $(i + ao.OFFSET), $(N/8), b*); (CONST Inn $extend__(N, $size(Inn), U, c_r))
++  -- if N = $atomsize(Inn, sz?)
++  -- if $((i + ao.OFFSET) \ (N/8)) = 0
++  -- if $ibytes_(N, c_r) = $mem(z, x).BYTES[i + ao.OFFSET : N/8]
++  -- if c_r = $wrap__($size(Inn), N, c_2)
++  -- if b* = $ibytes_(N, $wrap__($size(Inn), N, c_3))
++
++rule Step/atomic.cmpxchg-ne:
++  z; (CONST at i) (CONST Inn c_2) (CONST Inn c_3) (ATOMIC.CMPXCHG Inn sz? x ao)  ~>  $with_mem(z, x, $(i + ao.OFFSET), $(N/8), b*); (CONST Inn $extend__(N, $size(Inn), U, c_r))
++  -- if N = $atomsize(Inn, sz?)
++  -- if $((i + ao.OFFSET) \ (N/8)) = 0
++  -- if $ibytes_(N, c_r) = $mem(z, x).BYTES[i + ao.OFFSET : N/8]
++  -- if c_r =/= $wrap__($size(Inn), N, c_2)
++  -- if b* = $ibytes_(N, c_r)
++
++rule Step_read/memory.atomic.notify-trap:
++  z; (CONST at i) (CONST I32 k) (MEMORY.ATOMIC.NOTIFY x ao)  ~>  TRAP
++  -- if $mem(z, x).TYPE = at lim PAGE UNSHARED
++  -- if $(i + ao.OFFSET + 4 > |$mem(z, x).BYTES|) \/ $((i + ao.OFFSET) \ 4) =/= 0
++
++rule Step_read/memory.atomic.notify-val:
++  z; (CONST at i) (CONST I32 k) (MEMORY.ATOMIC.NOTIFY x ao)  ~>  (CONST I32 0)
++  -- if $mem(z, x).TYPE = at lim PAGE UNSHARED
++  -- if $(i + ao.OFFSET + 4 <= |$mem(z, x).BYTES|)
++  -- if $((i + ao.OFFSET) \ 4) = 0
++
++rule Step_read/memory.atomic.wait-unshared:
++  z; (CONST at i) (CONST Inn c) (CONST I64 k) (MEMORY.ATOMIC.WAIT Inn x ao)  ~>  TRAP
++  -- if $mem(z, x).TYPE = at lim PAGE UNSHARED
++
++rule Step_pure/atomic.fence:
++  ATOMIC.FENCE  ~>  eps
++
++
+ rule Step_read/memory.size:
+   z; (MEMORY.SIZE x)  ~>  (CONST at n)
+   -- if $(n * $($(64 * $Ki))) = |$mem(z, x).BYTES|
+-  -- if $mem(z, x).TYPE = at lim PAGE
++  -- if $mem(z, x).TYPE = at lim PAGE share
+ 
+ 
+ rule Step/memory.grow-succeed:
+diff -ru wasm-3.0/4.4-execution.modules.spectec ../../../spec/wasm-3.0-threads/4.4-execution.modules.spectec
+--- wasm-3.0/4.4-execution.modules.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/4.4-execution.modules.spectec	2026-12-07 16:18:06
+@@ -35,9 +35,9 @@
+   -- if (s_2, ga'*) = $allocglobals(s_1, globaltype'*, val'*)
+ 
+ def $allocmem(store, memtype) : (store, memaddr)
+-def $allocmem(s, at `[i .. j?] PAGE) = (s ++ {MEMS meminst}, |s.MEMS|)
++def $allocmem(s, at `[i .. j?] PAGE share) = (s ++ {MEMS meminst}, |s.MEMS|)
+   ---- ----
+-  -- if meminst = { TYPE (at `[i .. j?] PAGE), BYTES (0x00)^(i * $($(64 * $Ki))) }
++  -- if meminst = { TYPE (at `[i .. j?] PAGE share), BYTES (0x00)^(i * $($(64 * $Ki))) }
+ 
+ def $allocmems(store, memtype*) : (store, memaddr*) hint(show $allocmem*#((%,%))) hint(prose_allocxs)
+ def $allocmems(s, eps) = (s, eps)
+diff -ru wasm-3.0/5.2-binary.types.spectec ../../../spec/wasm-3.0-threads/5.2-binary.types.spectec
+--- wasm-3.0/5.2-binary.types.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/5.2-binary.types.spectec	2026-12-07 16:18:06
+@@ -93,7 +93,10 @@
+   | t:Bvaltype mut?:Bmut => mut? t
+ 
+ grammar Bmemtype : memtype =
+-  | (at,lim):Blimits => at lim PAGE
++  | (at,lim):Blimits => at lim PAGE UNSHARED
++  ;; threads: limits flag bit 1 marks a shared memory, which has a maximum
++  | 0x03 n:Bu64 m:Bu64 => I32 `[n .. m] PAGE SHARED
++  | 0x07 n:Bu64 m:Bu64 => I64 `[n .. m] PAGE SHARED
+ 
+ grammar Btabletype : tabletype =
+   | rt:Breftype (at,lim):Blimits => at lim rt
+diff -ru wasm-3.0/5.3-binary.instructions.spectec ../../../spec/wasm-3.0-threads/5.3-binary.instructions.spectec
+--- wasm-3.0/5.3-binary.instructions.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/5.3-binary.instructions.spectec	2026-12-07 16:18:53
+@@ -134,6 +134,79 @@
+   | ...
+ 
+ 
++;; Atomic memory instructions (threads)
++
++grammar Binstr/atomic : instr = ...
++  | 0xFE 0:Bu32 (x,ao):Bmemarg => MEMORY.ATOMIC.NOTIFY x ao
++  | 0xFE 1:Bu32 (x,ao):Bmemarg => MEMORY.ATOMIC.WAIT I32 x ao
++  | 0xFE 2:Bu32 (x,ao):Bmemarg => MEMORY.ATOMIC.WAIT I64 x ao
++  | 0xFE 3:Bu32 0x00 => ATOMIC.FENCE
++  | 0xFE 16:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I32 eps x ao
++  | 0xFE 17:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I64 eps x ao
++  | 0xFE 18:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I32 `8 x ao
++  | 0xFE 19:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I32 `16 x ao
++  | 0xFE 20:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I64 `8 x ao
++  | 0xFE 21:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I64 `16 x ao
++  | 0xFE 22:Bu32 (x,ao):Bmemarg => ATOMIC.LOAD I64 `32 x ao
++  | 0xFE 23:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I32 eps x ao
++  | 0xFE 24:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I64 eps x ao
++  | 0xFE 25:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I32 `8 x ao
++  | 0xFE 26:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I32 `16 x ao
++  | 0xFE 27:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I64 `8 x ao
++  | 0xFE 28:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I64 `16 x ao
++  | 0xFE 29:Bu32 (x,ao):Bmemarg => ATOMIC.STORE I64 `32 x ao
++  | 0xFE 30:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 eps ADD x ao
++  | 0xFE 31:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 eps ADD x ao
++  | 0xFE 32:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `8 ADD x ao
++  | 0xFE 33:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `16 ADD x ao
++  | 0xFE 34:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `8 ADD x ao
++  | 0xFE 35:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `16 ADD x ao
++  | 0xFE 36:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `32 ADD x ao
++  | 0xFE 37:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 eps SUB x ao
++  | 0xFE 38:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 eps SUB x ao
++  | 0xFE 39:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `8 SUB x ao
++  | 0xFE 40:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `16 SUB x ao
++  | 0xFE 41:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `8 SUB x ao
++  | 0xFE 42:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `16 SUB x ao
++  | 0xFE 43:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `32 SUB x ao
++  | 0xFE 44:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 eps AND x ao
++  | 0xFE 45:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 eps AND x ao
++  | 0xFE 46:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `8 AND x ao
++  | 0xFE 47:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `16 AND x ao
++  | 0xFE 48:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `8 AND x ao
++  | 0xFE 49:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `16 AND x ao
++  | 0xFE 50:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `32 AND x ao
++  | 0xFE 51:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 eps OR x ao
++  | 0xFE 52:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 eps OR x ao
++  | 0xFE 53:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `8 OR x ao
++  | 0xFE 54:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `16 OR x ao
++  | 0xFE 55:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `8 OR x ao
++  | 0xFE 56:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `16 OR x ao
++  | 0xFE 57:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `32 OR x ao
++  | 0xFE 58:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 eps XOR x ao
++  | 0xFE 59:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 eps XOR x ao
++  | 0xFE 60:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `8 XOR x ao
++  | 0xFE 61:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `16 XOR x ao
++  | 0xFE 62:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `8 XOR x ao
++  | 0xFE 63:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `16 XOR x ao
++  | 0xFE 64:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `32 XOR x ao
++  | 0xFE 65:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 eps XCHG x ao
++  | 0xFE 66:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 eps XCHG x ao
++  | 0xFE 67:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `8 XCHG x ao
++  | 0xFE 68:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I32 `16 XCHG x ao
++  | 0xFE 69:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `8 XCHG x ao
++  | 0xFE 70:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `16 XCHG x ao
++  | 0xFE 71:Bu32 (x,ao):Bmemarg => ATOMIC.RMW I64 `32 XCHG x ao
++  | 0xFE 72:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I32 eps x ao
++  | 0xFE 73:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I64 eps x ao
++  | 0xFE 74:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I32 `8 x ao
++  | 0xFE 75:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I32 `16 x ao
++  | 0xFE 76:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I64 `8 x ao
++  | 0xFE 77:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I64 `16 x ao
++  | 0xFE 78:Bu32 (x,ao):Bmemarg => ATOMIC.CMPXCHG I64 `32 x ao
++  | ...
++
++
+ ;; Reference instructions
+ 
+ grammar Binstr/ref : instr = ...
+diff -ru wasm-3.0/7.1-soundness.configurations.spectec ../../../spec/wasm-3.0-threads/7.1-soundness.configurations.spectec
+--- wasm-3.0/7.1-soundness.configurations.spectec	2026-12-06 20:40:14
++++ ../../../spec/wasm-3.0-threads/7.1-soundness.configurations.spectec	2026-12-07 16:18:06
+@@ -105,8 +105,8 @@
+   -- Val_ok: s |- val : t
+ 
+ rule Meminst_ok:
+-  s |- {TYPE at `[n..m?] PAGE, BYTES b*} : at `[n..m?] PAGE
+-  -- Memtype_ok: {} |- at `[n..m?] PAGE : OK
++  s |- {TYPE at `[n..m?] PAGE share, BYTES b*} : at `[n..m?] PAGE share
++  -- Memtype_ok: {} |- at `[n..m?] PAGE share : OK
+   -- if |b*| = $(n * $($(64 * $Ki)))
+ 
+ rule Tableinst_ok:
+@@ -285,7 +285,7 @@
+   -- if mut? = MUT \/ val = val'
+ 
+ rule Extend_meminst:
+-  {TYPE at `[n..m?] PAGE, BYTES b*} `<= {TYPE at `[n'..m?] PAGE, BYTES b'*}
++  {TYPE at `[n..m?] PAGE share, BYTES b*} `<= {TYPE at `[n'..m?] PAGE share, BYTES b'*}
+   -- if n <= n'
+   -- if |b*| <= |b'*|
+ 
