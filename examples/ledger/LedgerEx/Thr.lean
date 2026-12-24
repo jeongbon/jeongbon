@@ -6,6 +6,10 @@ import Jeongbon.Elab.Par
 namespace LedgerEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Rules Jeongbon.Lib Jeongbon.Elab
 
+theorem i32_lt {n : Nat} (hn : val.wf (.CONST .I32 (uN.«%» n))) : n < 2 ^ 32 := by
+  cases hn with
+  | CONST h => exact num_wf_i32.1 h
+
 /-- 뮤텍스의 위치와 지키는 영역(합계) -/
 abbrev y0 : ILoc := ⟨0, 65536, 4⟩
 abbrev D0 : Nat × Nat → Bool := rng 0 65548 65552

@@ -241,7 +241,7 @@ partial def redexOf (l : Expr) : MetaM (Option (List Expr × Expr)) := do
 open Lean Meta Elab Tactic in
 /-- `TW` 목표의 다음 원자 명령: (V0, 값 인자들, t, so, x, ao, 바이트 수) -/
 def twRedex : TacticM (List Expr × List Expr × Name × Expr × Expr × Expr × Expr × Nat) := do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.getAppFn.isConstOf ``TW do throwError "tw: TW 목표가 아님"
   let l := t.appArg!
   let some (vs, i) ← redexOf (if l.isAppOfArity ``plug 2 then l.appArg! else l) | throwError "tw: 다음 명령이 없음"
@@ -266,7 +266,7 @@ theorem πs_of {S : store} {π : Perm} {b : Nat} (h : ∀ a k q, π (a, k) = som
 open Lean Meta Elab Tactic in
 /-- 다음 명령이 읽고 고쳐 쓰는 명령이면 그 연산 -/
 def twOp : TacticM Expr := do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   let l := t.appArg!
   let some (_, i) ← redexOf (if l.isAppOfArity ``plug 2 then l.appArg! else l) | return mkConst ``atomicop.ADD
   if i.isAppOf ``instr.«ATOMIC.RMW» then return i.getArg! 2 else return mkConst ``atomicop.ADD
@@ -301,7 +301,7 @@ macro_rules
 open Lean Meta Elab Tactic in
 /-- 이어 갈 목표(`TW`, `WPA`로 끝나는 것)는 부수 조건이 아니다 -/
 elab "tw_is_side" : tactic => withMainContext do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   if (t.find? fun e => e.isConstOf ``TW || e.isConstOf ``WPA).isSome then throwError "tw: 이어 갈 목표"
 
 theorem cn_32 (v : Nat) : instr.CONST (Inn.to_numtype .I32) (cn .I32 v) = .CONST .I32 (uN.«%» v) := rfl
@@ -373,7 +373,7 @@ open Lean Meta Elab Tactic in
 elab "tw_atom " L:term : tactic => withMainContext do
   evalTactic (← `(tactic| wpe_flat))
   let v ← twAtV
-  let a := (← instantiateMVars (← (← getMainGoal).getType)).getAppArgs
+  let a := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData.getAppArgs
   let S ← Term.exprToSyntax a[0]!
   let U ← Term.exprToSyntax a[1]!
   evalTactic (← `(tactic| (
@@ -386,7 +386,7 @@ open Lean Meta Elab Tactic in
 /-- 락 단어에서 `memory.atomic.wait32`. 남는 목표: `ne`(값이 달라 바로 돌아옴), `woke`(깨어남, 빚을 진다), `late`(제한 시간이 지남; 제한이 없으면 저절로 닫힌다). -/
 elab "tw_wait " L:term : tactic => withMainContext do
   evalTactic (← `(tactic| wpe_flat))
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   let l := t.appArg!
   let some (vs, i) ← redexOf (if l.isAppOfArity ``plug 2 then l.appArg! else l) | throwError "tw_wait: 다음 명령이 없음"
   unless i.isAppOf ``instr.«MEMORY.ATOMIC.WAIT» do throwError "tw_wait: 기다리는 명령이 아님"
@@ -396,7 +396,7 @@ elab "tw_wait " L:term : tactic => withMainContext do
   let x ← Term.exprToSyntax a[a.size - 2]!
   let ao ← Term.exprToSyntax a[a.size - 1]!
   evalTactic (← `(tactic| (
-    apply tw_wait_word (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (v := $(nums[1]!)) (tmo := $(nums[2]!)) $L rfl (by assumption) ?hx ?hfo ?hk' ?hv ?hv0 ?hC ?hkn ?hdb ?hsh ?hb ?hal ?hd ?ne ?woke ?late
+    apply tw_wait_word (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (v := $(nums[1]!)) (tmo := $(nums[2]!)) $L (by first | assumption | rfl) (by assumption) ?hx ?hfo ?hk' ?hv ?hv0 ?hC ?hkn ?hdb ?hsh ?hb ?hal ?hd ?ne ?woke ?late
     tw_lock_side
     any_goals (tw_flat)
     any_goals (first | (intro _h; exact absurd _h (by decide)) | skip))))
@@ -534,7 +534,7 @@ macro "tw_land" : tactic => `(tactic| (
 open Lean Meta Elab Tactic in
 /-- `WPA I …` 목표를 연다 -/
 elab "tw_open" : tactic => withMainContext do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.isAppOf ``WPA do throwError "tw_open: WPA 목표가 아님"
   let i ← Term.exprToSyntax (t.getArg! 0)
   evalTactic (← `(tactic| (tw_close; unfold WPA; useI $i, noHost)))
@@ -543,7 +543,7 @@ open Lean Meta Elab Tactic in
 /-- 함수의 끝 `Land … (값들)`: 결과 값들을 읽고 사후조건만 남긴다 -/
 elab "tw_end" : tactic => withMainContext do
   evalTactic (← `(tactic| wpe_flat))
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.isAppOf ``Land do throwError "tw_end: 함수 끝이 아님"
   let a := t.getAppArgs
   let some n ← (evalNat a[a.size - 4]!).run | throwError "tw_end: 결과 수"
@@ -632,7 +632,7 @@ open Lean Meta Elab Tactic in
 /-- 스레드 함수(`ThrFn`)를 부른다. 남는 목표: 그 계약(`P args …`), 이어질 증명이 그 안에 있다. -/
 elab "tw_call" : tactic => withMainContext do
   evalTactic (← `(tactic| wpe_flat))
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.getAppFn.isConstOf ``TW do throwError "tw_call: TW 목표가 아님"
   let some [fr] ← listElems t.appArg!.appArg! | throwError "tw_call: 프레임이 아님"
   let (ls, vs, R, y) ← callPath fr.appArg!
