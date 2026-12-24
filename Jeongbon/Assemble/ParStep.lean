@@ -218,7 +218,7 @@ def Hold (c : Cfg) (rs : Option Nat → PR S.A U) (ι : Nat) : Prop := ∃ v, c.
 
 /-- 한 스텝의 결과 -/
 def Res1 (M : ConcMod I m S U) (acts : Nat → Option (Actor × WAct)) (n : Nat) (c c' : Cfg) (rs : Option Nat → PR S.A U) (t : Nat) (yy : Actor × WAct) : Prop :=
-  NoRaceAt (upd acts n (some yy)) n ∧ (ScAt (upd acts n (some yy)) n → ∃ p' W', SIw (WSof M.K) (upd acts n (some yy)) (n + 1) (fun u => (setR rs (some t) p' u).o) W' ∧
+  NoRaceAt (upd acts n (some yy)) n ∧ (ScAt (upd acts n (some yy)) n → QueuesOk (upd acts n (some yy)) (n + 1) → ∃ p' W', SIw (WSof M.K) (upd acts n (some yy)) (n + 1) (fun u => (setR rs (some t) p' u).o) W' ∧
     PS M (upd acts n (some yy)) (n + 1) c' (setR rs (some t) p') W' ∧ PO M (some t) (c'.stacks t) p' ∧
     (yy.2.ev = none → c.stacks t ≠ [] ∧ c'.stacks t ≠ [] ∧ (rs (some t)).mea.Step (Hold c rs) p'.mea))
 
@@ -242,7 +242,7 @@ theorem step_plain {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : fram
     intro y hy; have := hP.acc y hy; rwa [hent.r] at this
   have hh : ((fun u => (rs u).o) (some t)).heap = hp (rs (some t)).r.π (rs (some t)).S0 := by show (rs (some t)).o.heap = _; rw [ho]; rfl
   have hown : owner (Actor.thread t) x = some t := rfl
-  refine ⟨siw_race hs (plain_acc hs h.datC hR rfl hown he hV hh hacc), fun hsc => ?_⟩
+  refine ⟨siw_race hs (plain_acc hs h.datC hR rfl hown he hV hh hacc), fun hsc _ => ?_⟩
   obtain ⟨S', hst, hV', hlen, hshr, hLC, hDC, hW⟩ := plain_step hs h.lenC h.datC hR rfl hown he hV hwS hh hπ hacc hsc
   obtain ⟨hwz, hkr, hdep, a1, hgood⟩ := hP.next _ _ hst
   have hwS' : store.wf S' := store_wf_of hwz

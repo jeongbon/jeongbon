@@ -108,7 +108,7 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
   have hkn1 : ((fun u => (rs u).o) (some t)).know ι = some (y, cb) := by show (rs (some t)).o.know ι = _; rw [hkn]; exact k1
   have hreg := (hs.know _ _ _ hkn1).1
   have hb : a.boot = none := Classical.byContradiction fun hc => by rw [(boot_empty h ht hc ι).1] at hreg; cases hreg
-  refine ⟨siw_race hs (atom_acc hs hR rfl hown he hreg hkn1 k2 ((shr_virt hV).1 k3) k4 k5), fun hsc => ?_⟩
+  refine ⟨siw_race hs (atom_acc hs hR rfl hown he hreg hkn1 k2 ((shr_virt hV).1 k3) k4 k5), fun hsc hqk => ?_⟩
   obtain ⟨f0, S2, S', bs, g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, hLC, hDC, g11, g12, g13, g14⟩ :=
     atom_step hs h.lenC h.datC hR rfl hown he hV hwS hreg hkn1
       (fun ι' y' c' h1 h2 h3 => ps_reg_uniq h hreg h1 h2 h3) k2 k3 k4 k5 k6 hsc
@@ -139,7 +139,7 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
       (sdepth l' ≤ S.depth ∨ Mt S p'.r p'.c) → GS S I M.K M.busy kp Φ p' (.«%;%» p'.S0 f') l' →
       Res1 M acts n c (c.setTop t (commit c.st s' x.mem) { a with frame := f', instrs := l' }) rs t (.thread t, x) := by
     intro p' er eS eo hmea hdep hGS
-    refine ⟨siw_race hs (atom_acc hs hR rfl hown he hreg hkn1 k2 ((shr_virt hV).1 k3) k4 k5), fun _ => ?_⟩
+    refine ⟨siw_race hs (atom_acc hs hR rfl hown he hreg hkn1 k2 ((shr_virt hV).1 k3) k4 k5), fun _ _ => ?_⟩
     have hW := g14 (r' := p'.o) (ri' := ri') (gi' := gi') (ki' := ki') (f1 := f1) jA.val
       (fun b k q v hq => by rw [eo] at hq; have := jA.fh b k q v hq; rwa [← hhp'] at this) (fun b k q v hq => by have := jA.fi b k q v hq; rwa [← hhp'] at this)
       (fun ι' p hp => by rw [eo] at hp; have := jA.kn ι' p hp; rwa [← hkn'] at this) (fun ι' p hp => by have := jA.kni ι' p hp; rwa [← hkn'] at this)
@@ -200,7 +200,7 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
     rw [hent.r] at hgood s1 s3
     refine (main ⟨r', putR S' (W.ri ι), p1.c, p1.T, g a1, r'.own (putR S' (W.ri ι))⟩ rfl rfl rfl
       (mea_back hent j1 rfl rfl (by show r'.hold = _; rw [hent.r, j3]; rfl) (by rw [j2]; exact h.bsy _ y cb f0 hreg g1 j5)) (.inl j4)
-      ⟨by show Good S I M.K M.busy kp Φ (g a1) p1.c r' _ _; rw [j1, j3]; exact hgood, fun k' hk' => ?_⟩).2 hsc
+      ⟨by show Good S I M.K M.busy kp Φ (g a1) p1.c r' _ _; rw [j1, j3]; exact hgood, fun k' hk' => ?_⟩).2 hsc hqk
     have hk'' : p1.c = some k' := hk'
     rw [j1] at hk''; cases hk''
     subst j3
@@ -208,10 +208,10 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
   · rcases hc' with rfl | ⟨rfl, d, j3, jd'⟩
     · -- 떠난다
       exact (main ⟨r', putR S' (W.ri ι), none, f a1, f a1, r'.own (putR S' (W.ri ι))⟩ rfl rfl rfl (mea_leave hent hG rfl ⟨f, a1, hf, rfl⟩) jd
-        ⟨jG, fun k' hk' => by cases hk'⟩).2 hsc
+        ⟨jG, fun k' hk' => by cases hk'⟩).2 hsc hqk
     · -- 머문다
       refine (main ⟨r', putR S' (W.ri ι), p1.c, p1.T, f a1, r'.own (putR S' (W.ri ι))⟩ rfl rfl rfl
-        (mea_child hent rfl rfl (by show r'.hold = _; rw [hent.r, j3]; rfl) ⟨f, a1, hf, rfl⟩) jd ⟨jG, fun k' hk' => ?_⟩).2 hsc
+        (mea_child hent rfl rfl (by show r'.hold = _; rw [hent.r, j3]; rfl) ⟨f, a1, hf, rfl⟩) jd ⟨jG, fun k' hk' => ?_⟩).2 hsc hqk
       obtain ⟨s1, s1', g, s2, s3, s4⟩ := hG.spin k' hk'
       rw [hent.r] at s1 s1' s3
       subst j3
