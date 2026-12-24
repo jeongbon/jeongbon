@@ -422,9 +422,6 @@ elab "tw_wake_pay " i:term : tactic => withMainContext do
 theorem frame_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : frame.wf f := by cases h; assumption
 theorem store_of_wf {S : store} {f : frame} (h : state.wf (.«%;%» S f)) : store.wf S := by cases h; assumption
 
-/-- 부른 함수가 돌아온 뒤의 상태 -/
-theorem wf_at {S S' : store} {f : frame} (h : state.wf (.«%;%» S f)) (h' : store.wf S') : state.wf (.«%;%» S' f) := .«%;%» h' (frame_of_wf h)
-
 theorem lin_ret {S : ConcSpec} {a a' : S.A} {nm : String} {args vs : List val} (h1 : S.ok a nm args vs) (h2 : a' = S.next a nm args vs) :
     Lin S a a' (.pend nm args) (.done vs) := .inr ⟨_, _, _, rfl, h1, rfl, h2⟩
 
@@ -525,11 +522,26 @@ macro_rules
       | (simp only [smemSet_FUNCS]; tw_funcs)
       | (refine (virt_fs (by assumption)).trans ?_; tw_funcs))
 
+/-- 부른 함수가 돌아온 뒤의 상태 -/
+theorem wf_at {S S' : store} {f : frame} (h : state.wf (.«%;%» S f)) (h' : store.wf S') : state.wf (.«%;%» S' f) := .«%;%» h' ((by cases h; assumption))
+
 /-- 멈춘 자리에서 `TW` 목표로 -/
 macro "tw_land" : tactic => `(tactic| (
-  refine land_mk ?_ fun _ => ?_
-  · first | assumption | wpe_side
+  first
+    | refine land_mk (by assumption) fun _ => ?_
+    | (refine land_mk' ?_ fun _ _ => ?_
+       · wpe_side)
   tw_flat))
+
+open Lean Meta Elab Tactic in
+/-- 부른 스레드 함수가 돌아온 뒤: 저장소의 적격성 `h`에서 지금 상태의 적격성을 얻는다 -/
+elab "tw_ret " h:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
+  unless t.getAppFn.isConstOf ``TW do throwError "tw_ret: TW 목표가 아님"
+  let some [fr] ← listElems t.appArg!.appArg! | throwError "tw_ret: 프레임이 아님"
+  let f ← Term.exprToSyntax fr.appFn!.appArg!
+  evalTactic (← `(tactic| have _hz := wf_at (f := $f) (by assumption) $h))
 
 open Lean Meta Elab Tactic in
 /-- `WPA I …` 목표를 연다 -/

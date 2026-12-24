@@ -32,7 +32,14 @@ theorem thread {I : Impl} {K busy} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 = 
   tw_go
   tw_end
   refine tw_done ?_
-  trace_state
-  sorry
+  rw [show filB 0 16 = leb 16 0 from rfl]
+  refine hΦ _ (store_of_wf (by assumption)) ?_ (by simpa using hsh) (by simpa only [len_smemSet'] using hlen) ?_ ?_ ?_
+  · simp only [smemSet_FUNCS]
+  · simp (disch := wpe_mem) only [wpe_ld]
+    rw [← sld_four, sld_set_in 4 16 0 rfl (by decide) (by simp only [len_smemSet', hlen]; try decide)]
+  · simp (disch := wpe_mem) only [wpe_ld]
+    rw [← sld_four, sld_set_in 4 16 4 rfl (by decide) (by simp only [len_smemSet', hlen]; try decide)]
+  · simp (disch := wpe_mem) only [wpe_ld]
+    rw [← sld_four, sld_set_in 4 16 12 rfl (by decide) (by simp only [len_smemSet', hlen]; try decide)]
 
 end LedgerEx.Fn.__wasm_init_memory

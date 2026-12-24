@@ -46,6 +46,10 @@ def Land (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.
 theorem land_mk (hz : state.wf (.«%;%» S1 f)) (h : KR kp S0 S1 → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b])) :
     Land S I K busy kp Φ c r f0 E n S0 (.«%;%» S1 f) b := ⟨hz, fun h1 _ => h h1⟩
 
+/-- 프레임이 바뀐 자리의 적격성도 넘긴다 -/
+theorem land_mk' (hz : state.wf (.«%;%» S1 f)) (h : state.wf (.«%;%» S1 f) → KR kp S0 S1 → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b])) :
+    Land S I K busy kp Φ c r f0 E n S0 (.«%;%» S1 f) b := ⟨hz, fun h1 _ => h hz h1⟩
+
 /-- 껍질과 프레임 안의 순차 구간. 끝의 조건은 프레임 안의 상태와 목록으로 적는다. -/
 theorem wpa_ctx {Ψ : state → List instr → Prop} {S1 : store} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (hd : 1 ≤ dp)
     (h : WPA I (Rd S kp r c S1 dp).down (fun z b => state.wf z ∧ Ψ z b) (.«%;%» S0 f) b) :
