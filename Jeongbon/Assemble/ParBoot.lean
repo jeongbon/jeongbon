@@ -38,14 +38,14 @@ theorem res_inst {t : Nat} {xs : List HostExtern} {s1 hn axs s2 f il} {x : WAct}
       (fun ι => ⟨(g5 ι).2.1, (g5 ι).2.2.1⟩) (fun ι => (g5 ι).1) (fun ι => (g5 ι).2.2.2) hgv
     obtain ⟨hLC, hDC⟩ := init_lenC (yy := (.host t, x)) hx he g6
     obtain ⟨tr, hgood⟩ := M.boot
-    let r' : TR S.A U := ⟨πall M.s0, fun _ => none, some S.init, M.g0, .idle, []⟩
+    let r' : TR S.A U := ⟨πall M.s0, fun _ => none, some S.init, M.g0, .idle, [], []⟩
     let p' : PR S.A U := ⟨r', M.s0, none, tr, tr, r'.own M.s0⟩
     have alive : ∀ u, u ≠ t → upd c.stacks t (⟨some c.insts.length, M.f0, M.is0, none, none⟩ :: c.stacks t) u = [] := fun u hu => by
       simp only [upd, hu, ite_false]; exact g3 u
     have hstk : upd c.stacks t (⟨some c.insts.length, M.f0, M.is0, none, none⟩ :: c.stacks t) t = [⟨some 0, M.f0, M.is0, none, none⟩] := by
       simp only [upd, ite_true, g3 t, g1]; rfl
     refine ⟨siw_race hs hA, fun _ => ⟨p', W, by rw [own_setR]; exact (siw_step hs hW).2, ⟨h.mdl, h.hn, M.s0wf, hLC, hDC, fun u hu => ?_, fun ι b k q v hq => ?_, ?_,
-      fun ι y cb f hr => (empty_no_reg g5 hr).elim, ⟨[t], fun u hu => ?_⟩, ?_⟩, ?_⟩⟩
+      fun ι y cb f hr => (empty_no_reg g5 hr).elim, fun u b w hb hw => ?_, ⟨[t], fun u hu => ?_⟩, ?_⟩, ?_⟩⟩
     · have hut : u = t := Classical.byContradiction fun hc => hu (alive u hc)
       subst hut; simp only [setR, ite_true]; exact virt_refl _
     · rw [(g5 ι).2.1] at hq; cases hq
@@ -61,12 +61,16 @@ theorem res_inst {t : Nat} {xs : List HostExtern} {s1 hn axs s2 f il} {x : WAct}
           cases hu'; rfl
         · rw [(g7 u).2] at hu; cases hu
       · rw [(g5 ι).2.2.1] at hb; cases hb
+    · have hb' : upd c.stacks t (⟨some c.insts.length, M.f0, M.is0, none, none⟩ :: c.stacks t) u = [b] := hb
+      by_cases hut : u = t
+      · subst hut; rw [hstk] at hb'; cases hb'; cases hw
+      · rw [alive u hut] at hb'; cases hb'
     · have hut : u = t := Classical.byContradiction fun hc => hu (alive u hc)
       rw [hut]; exact .head _
     · exact .boot t ⟨some 0, M.f0, M.is0, none, none⟩ hstk rfl (by show c.insts ++ _ = _; rw [g1]; rfl) ⟨[], by rw [hh]; simp⟩ alive g5
     · show PO M (some t) (upd c.stacks t _ t) p'
       rw [hstk]
-      refine .inr ⟨_, rfl, rfl, rfl, rfl, M.s0wf, fun b k q hq => ?_, .inl M.bootD, .inl ⟨rfl, rfl, hgood, fun k hk => by cases hk⟩⟩
+      refine .inr ⟨_, rfl, rfl, rfl, M.s0wf, fun b k q hq => ?_, .inl ⟨rfl, rfl, .inl ⟨rfl, .inl M.bootD, hgood, fun k hk => by cases hk⟩⟩⟩
       have hq' : πall M.s0 (b, k) = some q := hq
       unfold πall at hq'; split at hq'
       · assumption
@@ -99,9 +103,9 @@ theorem no_bootFailed {t i : Nat} {f : frame} {is : List instr} (hp : PO M (some
     (hh : (c.stacks t).head? = some ⟨some i, f, is, none, none⟩) (hor : is = [.TRAP] ∨ ∃ a, is = [.«REF.EXN_ADDR» a, .THROW_REF]) : False := by
   have ht := alive_one hp hh
   rw [ht] at hp
-  obtain ⟨-, -, -, -, h5, h6⟩ := po_boot hp rfl
+  obtain ⟨-, -, -, -, h5, h6⟩ := po_boot hp rfl rfl
   rcases hor with rfl | ⟨a, rfl⟩
-  · rcases gs_trap h6 with ⟨-, -, nm, args, h7, -⟩ | ⟨-, -, h7, -⟩
+  · rcases gs_trap h6 with ⟨-, -, -, nm, args, h7, -⟩ | ⟨-, -, h7, -⟩
     · rw [h5] at h7; cases h7
     · cases h7
   · obtain ⟨-, h7, -⟩ := gs_exn h6; cases h7
@@ -112,8 +116,8 @@ theorem res_booted {t i : Nat} {f : frame} {x : WAct} (hs : SIw (WSof M.K) acts 
     (hev : x.ev = some .instantiated) (hx : x.mem = []) : Res2 M acts n ((c.pop t).setPhase i .ready) rs t (.thread t, x) := by
   have ht := alive_one hpo hh
   rw [ht] at hpo
-  obtain ⟨rfl, k1, k2, k3, k4, k5⟩ := po_boot hpo rfl
-  obtain ⟨-, -, -, hbase, hho, hspl⟩ := gs_vals k5 (vs := []) rfl
+  obtain ⟨rfl, k1, k2, k3, k4, k5⟩ := po_boot hpo rfl rfl
+  obtain ⟨-, -, -, hbase, hho, -, hspl⟩ := gs_vals k5 (vs := []) rfl
   have hV := h.virt t (by rw [ht]; simp)
   have hq : QuietA x.mem := by rw [hx]; exact quiet_nil
   have hhi := hist_ev (acts := acts) (n := n) (yy := (.thread t, x)) hev
@@ -139,7 +143,7 @@ theorem res_booted {t i : Nat} {f : frame} {x : WAct} (hs : SIw (WSof M.K) acts 
       · rw [ht]; rfl
       · rename_i hu; exact g5 u hu
     refine ⟨p', W', by rw [own_setR]; exact b1, ⟨h.mdl, h.hn, h.wf, h3, h4, fun u hu => absurd (by rw [hstk]) hu, fun ι b k q v hq => ?_, ?_, fun ι y cb g hr hv hbz => ?_,
-      ⟨[], fun u hu => absurd (by rw [hstk]) hu⟩, ?_⟩, .inl ⟨by rw [hstk], k4, hho⟩⟩
+      fun u b w hb _ => (by rw [hstk] at hb; cases hb), ⟨[], fun u hu => absurd (by rw [hstk]) hu⟩, ?_⟩, .inl ⟨by rw [hstk], k4, hho⟩⟩
     · rcases b3 ι b k q v hq with h5 | ⟨q0, h5⟩
       · rw [(hE ι).2.1] at h5; cases h5
       · have h5' : (rs (some t)).o.heap (b, k) = .own q0 v := h5
@@ -169,11 +173,11 @@ theorem res_booted {t i : Nat} {f : frame} {x : WAct} (hs : SIw (WSof M.K) acts 
 
 /-- 어떤 스텝이든 상태 해석을 지키고, 조용한 스텝은 척도를 줄인다 -/
 theorem step_all {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) {c' : Cfg} {α : Actor} {x : WAct}
-    (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M acts n c rs W) (hst : WStep I e.engine c α x c')
+    (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M acts n c rs W) (hH : Hst acts n c) (hst : WStep I e.engine c α x c')
     (hho : HostOk e acts n α x) : ∃ t, owner α x = some t ∧ (PO M (some t) (c.stacks t) (rs (some t)) → Res1 M acts n c c' rs t (α, x)) := by
   have lift : ∀ {t yy c'}, (∃ ev, yy.2.ev = some ev) → Res2 M acts n c' rs t yy → Res1 M acts n c c' rs t yy := by
     intro t yy c' ⟨ev, hev⟩ h
-    exact ⟨h.1, fun hsc => by
+    exact ⟨h.1, fun hsc _ => by
       obtain ⟨p', W', h1, h2, h3⟩ := h.2 hsc
       exact ⟨p', W', h1, h2, h3, fun hn => by rw [hev] at hn; cases hn⟩⟩
   cases hst
@@ -213,33 +217,96 @@ theorem step_all {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.e
     · cases h8
     · cases h8; exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_call hs h hp h1 h3 h9 h10 h4 h5 h6 h7 rfl rfl)⟩
     · cases h8
-  case tau h1 h2 h3 h4 h5 h6 h7 => exact ⟨_, rfl, fun hp => res_tau hs h hp h1 h4 h6 h7⟩
-  case exhaust h1 h2 h3 h4 h5 h6 => exact ⟨_, rfl, fun hp => res_exhaust hs h hp hD h1 h4 h5 h6⟩
-  case notifyTrap h1 h2 h3 h4 h5 h6 h7 => exact ⟨_, rfl, fun hp => res_notifyTrap hs h hp h1 h4 h5 h6 h7⟩
-  case notify h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact ⟨_, rfl, fun hp => res_notify hs h hp h1 h4 h5 h9⟩
-  case ret h1 h2 h3 h4 h5 => exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_ret hs h hp h1 h2 h5 rfl rfl)⟩
-  case trap h1 h2 h3 h4 h5 => exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_trap hs h hp h1 h2 h5 rfl rfl)⟩
+  case tau h1 h2 h3 h4 h5 h6 h7 => exact ⟨_, rfl, fun hp => res_tau hs h hp h1 h3 h4 h6 h7⟩
+  case exhaust h1 h2 h3 h4 h5 h6 => exact ⟨_, rfl, fun hp => res_exhaust hs h hp hD h1 h3 h4 h5 h6⟩
+  case notifyTrap h1 h2 h3 h4 h5 h6 h7 => exact ⟨_, rfl, fun hp => res_notifyTrap hs h hp h1 h3 h4 h5 h6 h7⟩
+  case notify h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact ⟨_, rfl, fun hp => res_notify hs h hH hp h1 h3 h4 h5 h6 h9⟩
+  case ret h1 h2 h3 h4 h5 => exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_ret hs h hp h1 h2 h4 h5 rfl rfl)⟩
+  case trap h1 h2 h3 h4 h5 => exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_trap hs h hp h1 h2 h4 h5 rfl rfl)⟩
   case exn h1 h2 h3 h4 h5 h6 =>
     refine ⟨_, rfl, fun hp => ?_⟩
     rw [alive_one hp h1] at hp
-    have hG := po_call hp h2
+    have hG := po_call hp h2 h4
     rw [h5] at hG
-    obtain ⟨-, -, ws, e, -⟩ := gs_exn hG
+    obtain ⟨-, -, -, ws, e, -⟩ := gs_exn hG
     have := valsOf_all (valsOf_map ws) .THROW_REF (by rw [← e]; simp); simp [isValI] at this
   case importCall h1 h2 h3 h4 h5 => rw [h.hn] at h5; cases h5
-  case terminate h1 => exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_terminate hs h hp rfl rfl)⟩
-  all_goals (
-    refine ⟨_, rfl, fun hp => ?_⟩
-    exfalso
-    rename_i h1 h2 h3 h4
-    have := h1; have := h2
-    first
-      | (rw [alive_one hp ‹(c.stacks _).head? = some _›] at hp
-         obtain ⟨_, _, L⟩ := live_of hp
-         first
-           | exact live_no_wait L ‹_›
-           | (have h5 := L.w2; simp_all; done)
-           | (have h5 := L.w1; simp_all; done)))
+  case terminate h1 => exact ⟨_, rfl, fun hp => lift ⟨_, rfl⟩ (res_terminate hs h hp h1 rfl rfl)⟩
+  case waitTrap h1 h2 h3 h4 h5 h6 h7 => exact ⟨_, rfl, fun hp => res_waitTrap hs h hp h1 h3 h4 h5 h6 h7⟩
+  case waitSuspend h1 h2 h3 h4 h5 h6 h7 h8 => exact ⟨_, rfl, fun hp => res_waitSuspend hs h hp h1 h3 h4 h5 h6⟩
+  case waitNotEqual h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 => exact ⟨_, rfl, fun hp => res_waitNE hs h hp h1 h3 h4 h5 h6 h9⟩
+  case woken h1 h2 => exact ⟨_, rfl, fun hp => res_woken hs h hp h1 h2⟩
+  case timeout h1 h2 h3 => exact ⟨_, rfl, fun hp => res_timeout hs h hp h1 h2 h3⟩
+
+theorem thr_ne {t u : Nat} (h : u ≠ t) : (some t : Option Nat) ≠ some u := fun e => h (by injection e with e; exact e.symm)
+
+/-- 큐 동작과 잠든 스레드의 기록 -/
+theorem hst_step {e : Env (sem I)} (hw : ConcHost S e.world) {c' : Cfg} {α : Actor} {x : WAct} (h : PS M acts n c rs W) (hH : Hst acts n c)
+    (hst : WStep I e.engine c α x c') (hho : HostOk e acts n α x) (hp : ∀ t, owner α x = some t → PO M (some t) (c.stacks t) (rs (some t))) :
+    Hst (upd acts n (some (α, x))) (n + 1) c' := by
+  have key : ((∃ a ∈ x.mem, isQueue a = true) → (∃ t, α = .thread t) ∧ x.ev = none) ∧
+      ∀ t a w, owner α x = some t → c'.stacks t = [a] → a.waitx = some w → (c.stacks t = [a] ∧ α ≠ .thread t) ∨
+        (α = .thread t ∧ x.ev = none ∧ ∃ s, QAt w.1 x (.WAIT w.1 s)) := by
+    have nilq : (∃ a ∈ ([] : List Act), isQueue a = true) → False := by rintro ⟨a, h, -⟩; cases h
+    have top : ∀ {t : Nat} {a a' b : Activation} {s : store}, PO M (some t) (c.stacks t) (rs (some t)) → (c.stacks t).head? = some a →
+        (c.setTop t s a').stacks t = [b] → b = a' := fun hp h1 h2 => by
+      rw [setTop_stk (alive_one hp h1), ite_eq_left rfl] at h2; cases h2; rfl
+    have pop : ∀ {t : Nat} {a b : Activation}, PO M (some t) (c.stacks t) (rs (some t)) → (c.stacks t).head? = some a →
+        upd c.stacks t (c.stacks t).tail t = [b] → False := fun hp h1 h2 => by
+      simp only [upd, ite_true] at h2; rw [alive_one hp h1] at h2; cases h2
+    cases hst
+    all_goals first
+      | (exfalso
+         obtain ⟨ev, hev, hal⟩ := hho _ rfl
+         simp only [Option.some.injEq] at hev
+         subst hev
+         rcases hw _ _ hal with ⟨h1, -⟩ | ⟨_, _, _, _, h1, -⟩ | h1 <;> simp at h1
+         done)
+      | skip
+    case instantiate h1 h2 h3 h4 =>
+      refine ⟨fun h => (init_noq h).elim, fun t a w ho hs hw => ?_⟩
+      cases ho
+      simp only [upd, ite_true] at hs; have e := (List.cons.inj hs).1; subst e; cases hw
+    case linkFail h1 h2 h3 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => .inl ⟨hs, fun h => by cases h⟩⟩
+    case linkFailed h1 h2 => exact (no_linkFailed h h1 h2).elim
+    case booted h1 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => by cases ho; exact (pop (hp _ rfl) h1 hs).elim⟩
+    case bootFailed h1 h2 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => by cases ho; exact (pop (hp _ rfl) h1 hs).elim⟩
+    case call h1 h2 h3 h4 h5 h6 h7 =>
+      refine ⟨fun h => (nilq h).elim, fun t a w ho hs hw => ?_⟩
+      cases ho
+      simp only [upd, ite_true] at hs; have e := (List.cons.inj hs).1; subst e; cases hw
+    case tau h1 h2 h3 h4 h5 h6 h7 =>
+      subst h7
+      refine ⟨fun ⟨a, h, hq⟩ => (by rw [memActs_noq _ _ _ _ _ _ a h] at hq; cases hq), fun t a w ho hs hw => ?_⟩
+      cases ho; cases top (hp _ rfl) h1 hs; have hw' : _ = some w := hw; rw [h3] at hw'; cases hw'
+    case waitSuspend h1 h2 h3 h4 h5 h6 h7 h8 =>
+      refine ⟨fun _ => ⟨⟨_, rfl⟩, rfl⟩, fun t a w ho hs hw => ?_⟩
+      cases ho; cases top (hp _ rfl) h1 hs; cases hw
+      exact .inr ⟨rfl, rfl, _, by
+        unfold QAt
+        rw [List.find?_cons_of_neg (by simp [lenRd, isQueue]), List.find?_cons_of_neg (by simp [isQueue]), List.find?_cons_of_pos (by simp [isQueue, loc?])]⟩
+    case terminate h1 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => .inl ⟨hs, fun h => by cases h⟩⟩
+    case importCall h1 h2 h3 h4 h5 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => by cases ho; cases top (s := c.st) (hp _ rfl) h1 hs; have hw' : _ = some w := hw; rw [h3] at hw'; cases hw'⟩
+    case ret h1 h2 h3 h4 h5 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => by cases ho; exact (pop (hp _ rfl) h1 hs).elim⟩
+    case trap h1 h2 h3 h4 h5 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => by cases ho; exact (pop (hp _ rfl) h1 hs).elim⟩
+    case exn h1 h2 h3 h4 h5 h6 => exact ⟨fun h => (nilq h).elim, fun t a w ho hs hw => by cases ho; exact (pop (hp _ rfl) h1 hs).elim⟩
+    case woken h1 h2 => exact ⟨fun _ => ⟨⟨_, rfl⟩, rfl⟩, fun t a w ho hs hw => by cases ho; cases top (hp _ rfl) h1 hs; cases hw⟩
+    case timeout h1 h2 h3 => exact ⟨fun _ => ⟨⟨_, rfl⟩, rfl⟩, fun t a w ho hs hw => by cases ho; cases top (hp _ rfl) h1 hs; cases hw⟩
+    all_goals (
+      rename_i h1 h2 h3 _
+      refine ⟨fun _ => ⟨⟨_, rfl⟩, rfl⟩, fun t a w ho hs hw => ?_⟩
+      cases ho
+      cases top (hp _ rfl) ‹(c.stacks _).head? = some _› hs
+      have hw' : _ = some w := hw
+      simp_all)
+  refine ⟨qthr_step hH.thr key.1, fun t a w hs hw => ?_⟩
+  by_cases ho : owner α x = some t
+  · rcases key.2 t a w ho hs hw with ⟨h1, h2⟩ | ⟨rfl, h2, s, h3⟩
+    · exact asleep_step (hH.slp t a w h1 hw) h2
+    · exact ⟨n, s, x, by omega, if_pos rfl, h2, h3, fun q x' h4 h5 => by omega⟩
+  · have h1 : c'.stacks t = c.stacks t := stk_local hst (some t) ho
+    refine asleep_step (hH.slp t a w (by rw [← h1]; exact hs) hw) fun h2 => ho ?_
+    subst h2; rfl
 
 end
 end Jeongbon.Logic.Conc
