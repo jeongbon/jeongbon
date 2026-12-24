@@ -278,9 +278,10 @@ elab "arr_unify" : tactic => do
     if (← getUnsolvedGoals).isEmpty then return
 
 open Lean Meta Elab Tactic Jeongbon.Elab in
-/-- 칸 번호 `j`의 등식 `p + 4*j = ea`를 `j = …`로 풀어 대입한다 -/
+/-- 칸 번호 `j`의 등식 `p + 4*j = ea`를 `j = …`로 풀어 대입한다. 가정은 이름의 뿌리로 찾는다: 다른 매크로(`arr_peel`)가 들인 이름은 위생 규칙 때문에 그대로는 보이지 않는다. -/
 elab "arr_substj " h:ident j:ident : tactic => withMainContext do
-  let some d := (← getLCtx).findFromUserName? h.getId | throwError "arr_substj"
+  let nm := h.getId.eraseMacroScopes
+  let some d := (← getLCtx).decls.toArray.reverse.findSome? fun d? => d?.bind fun d => if d.userName.eraseMacroScopes == nm then some d else none | throwError "arr_substj"
   let some dj := (← getLCtx).findFromUserName? j.getId | throwError "arr_substj"
   let some (_, a, b) := (← instantiateMVars d.type).eq? | throwError "arr_substj"
   let l := (← linOf b).add ((← linOf a).scale (-1))

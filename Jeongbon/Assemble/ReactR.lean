@@ -158,7 +158,7 @@ theorem moves_ones (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {φ : CW E.C 
       let W' : CW E.C (WT G) := { W with w := E.C.next W.w (.importRet o rs), V := W.V.setO o (some (.subtask { pend x with state := .RETURNED, flat := [] })) }
       Room E W' ∧ (x.site.canon.cx.mem = 0 ∧ x.site.canon.cx.mem64 = false) ∧ OutOk E.mi x.site.ft.result x.site.flatArgs s ∧
         ∀ s', WroteL E.mi x.site.ft.result x.site.flatArgs rs s s' → φ W' s')
-    (hn : ∀ W s, φ W s → ∀ u e, W.V.ob u ≠ some (.send e)) : Moves E K φ := by
+    (hn : ∀ W s, φ W s → ∀ u e, W.V.ob u = some (.send e) → e.outside = false) : Moves E K φ := by
   have pe : ∀ x : SubtaskObj, (pend x).site = x.site := fun x => by unfold pend; split <;> rfl
   refine ⟨?_, ?_, fun W' s v o' _ h3 => (hC.err _ _ _ h3).elim, ?_, .no (fun W' s a b c d _ => hC.ends _ _ _ _ _) fun W s o e h => hn W s h o e⟩
   · intro W s o x h h1 h2
@@ -274,7 +274,7 @@ theorem moves_flight (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {Wb : CW E.
     | returned _ _ _ => dsimp only at h2; rw [setO_eq] at h2; cases h2; cases h3
   · intro W s h1 u e
     by_cases e1 : u = o
-    · subst e1; cases h1 <;> (dsimp only; rw [setO_eq]; simp)
+    · subst e1; cases h1 <;> (dsimp only; rw [setO_eq]; intro h; cases h)
     · have : W.V.ob u = Wb.V.ob u := by cases h1 <;> exact setO_ne e1
       rw [this]; exact h.quiet.2 _ _
 
@@ -362,6 +362,8 @@ theorem exp_cb (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e 
     · omega
     · exact h a2
     · omega
+  dsimp only
+  rw [fits_ends hfit]
   refine ⟨fun _ => ⟨a5, ?_⟩, fun _ h => (nb h).elim⟩
   have he : Exc e = true := by unfold Exc; rw [h1, h3]; simp
   unfold BodyOk
@@ -375,6 +377,7 @@ theorem exp_cb (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e 
     exact if_neg (by rw [show Opts.reverseDirection { e.canon.cx with direction := .lift, scope := task } = { e.canon.cx with direction := .lower, scope := task } from rfl, ones_len h4.1]; exact Nat.not_lt.mpr h4.2)
   rw [e1]
   have hl : (flattenTypes { e.canon.cx with direction := .lower, scope := task } e.ft.params).length ≤ MAX_FLAT_PARAMS := by rw [ones_len h4.1]; exact h4.2
+  rw [fits_ends hfit]
   refine (UWP.of (lower_scalars (cx := { e.canon.cx with direction := .lower, scope := task }) (m := E.mi) h0 h2.2 ⟨h2.2, rfl⟩ (ones_plain h4.1) (ones_scalar h4.1) hl hfit none)).mono ?_
   rintro flat V2 s2 ⟨rfl, rfl, -, h5⟩ vs hv
   rw [args_one h4.1 h5 hfit hv]
@@ -396,10 +399,10 @@ theorem moves_cover {φ : CW E.C (WT G) → store → Prop} (h : ∀ W s, φ W s
   cancelled W s sub x h1 h2 h3 h4 h5 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.cancelled W s sub x g2 h2 h3 h4 h5)
   ends := {
     new := fun W s st t a h1 h2 h3 h4 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.ends.new W s st t a g2 h2 h3 h4)
-    copy := fun W s e x b ev h1 h2 h3 h4 h5 h6 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.copy W s e x b ev g2 h2 h3 h4 h5 h6).imp id (·.mono fun _ _ _ => g3 _ _)
-    cancel := fun W s e x h1 h2 h3 h4 h5 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.cancel W s e x g2 h2 h3 h4 h5).imp id (·.mono fun _ _ _ => g3 _ _)
-    drop := fun W s e x h1 h2 h3 h4 h5 h6 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.drop W s e x g2 h2 h3 h4 h5 h6).imp id (·.mono fun _ _ _ => g3 _ _)
-    take := fun W s e x h1 h2 h3 h4 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.take W s e x g2 h2 h3 h4).imp id (·.mono fun _ _ _ h => ⟨h.1, g3 _ _ h.2⟩) }
+    copy := fun W s e x b ev h1 h2 h3 hz h4 h5 h6 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.copy W s e x b ev g2 h2 h3 hz h4 h5 h6).imp id (·.mono fun _ _ _ => g3 _ _)
+    cancel := fun W s e x h1 h2 h3 hz h4 h5 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.cancel W s e x g2 h2 h3 hz h4 h5).imp id (·.mono fun _ _ _ => g3 _ _)
+    drop := fun W s e x h1 h2 h3 hz h4 h5 h6 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.drop W s e x g2 h2 h3 hz h4 h5 h6).imp id (·.mono fun _ _ _ => g3 _ _)
+    take := fun W s e x h1 h2 h3 hz h4 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.take W s e x g2 h2 h3 hz h4).imp id (·.mono fun _ _ _ h => ⟨h.1, g3 _ _ h.2⟩) }
 
 theorem take_mono {V : HV} {T : Prop} {tk : Nat → Prop} {o : Nat} {Q Q' : Nat × Nat × Nat → HV → Prop} (h : ∀ ev V', Q ev V' → Q' ev V') (h1 : TakeEv V T tk o Q) : TakeEv V T tk o Q' := by
   unfold TakeEv at *
@@ -566,12 +569,12 @@ theorem upd_none {α : Type} (n : Nat) (a : Option α) : upd (upd (fun _ => none
   funext k; simp only [upd]; split <;> rfl
 
 /-- 그림이 같다: `apply hv_ext` 뒤 `upd`를 펼친다 -/
-theorem hv_ext {V V' : HV} (h1 : ∀ i, V.hd i = V'.hd i) (h2 : V.n = V'.n) (h3 : ∀ o, V.ob o = V'.ob o) (h4 : ∀ o, V.nb o = V'.nb o) (h5 : V.bp = V'.bp) (h6 : V.nw = V'.nw) (h7 : V.cq = V'.cq := by rfl) : V = V' := by
-  obtain ⟨a, b, c, d, e, f, g⟩ := V
-  obtain ⟨a', b', c', d', e', f', g'⟩ := V'
+theorem hv_ext {V V' : HV} (h1 : ∀ i, V.hd i = V'.hd i) (h2 : V.n = V'.n) (h3 : ∀ o, V.ob o = V'.ob o) (h4 : ∀ o, V.nb o = V'.nb o) (h5 : V.bp = V'.bp) (h6 : V.nw = V'.nw) (h7 : V.cq = V'.cq := by rfl) (h8 : V.pr = V'.pr := by rfl) : V = V' := by
+  obtain ⟨a, b, c, d, e, f, g, i⟩ := V
+  obtain ⟨a', b', c', d', e', f', g', i'⟩ := V'
   obtain rfl : a = a' := funext h1
   obtain rfl : c = c' := funext h3
   obtain rfl : d = d' := funext h4
-  dsimp only at h2 h5 h6 h7; subst h2 h5 h6 h7; rfl
+  dsimp only at h2 h5 h6 h7 h8; subst h2 h5 h6 h7 h8; rfl
 
 end Jeongbon.Assemble.React

@@ -835,8 +835,8 @@ elab "arr_solve" : tactic => do
     catch _ => pure ()
   setGoals rest
 
-/-- 기본 증명: 실행하고, (메모리 루프면) 불변식을 찾고, 갈래를 정리하고, 사후조건을 조각마다 닫는다 -/
-elab "wpe_arr" : tactic => do
+/-- 메모리 루프를 배열 추론에 맡기거나(`wpe.memcut`) 맡기지 않고 한 번. 메모리 루프가 있었는가를 답한다 -/
+def runArr : TacticM Bool := do
   evalTactic (← `(tactic| wpe))
   let had := (← autoLoops.get' #[]).any (·.mem)
   if had then evalTactic (← `(tactic| arr_solve))
@@ -844,6 +844,23 @@ elab "wpe_arr" : tactic => do
   if had then evalTactic (← `(tactic| all_goals arr_fin))
   evalTactic (← `(tactic| all_goals wpe_fin))
   unless (← getUnsolvedGoals).isEmpty || had do evalTactic (← `(tactic| all_goals arr_fin))
+  return had
+
+/-- 기본 증명: 실행하고, (메모리 루프면) 불변식을 찾고, 갈래를 정리하고, 사후조건을 조각마다 닫는다.
+배열 추론으로 안 되는 메모리 루프는 보통 루프의 추론으로 한 번 더 해 본다. -/
+elab "wpe_arr" : tactic => do
+  let start ← saveState
+  let loops ← autoLoops.get' #[]
+  let had ← runArr
+  if !had || (← getUnsolvedGoals).isEmpty then return
+  let first ← saveState
+  start.restore
+  autoLoops.set' loops
+  try
+    withOptions (·.setBool `wpe.memcut false) do let _ ← runArr
+    if (← getUnsolvedGoals).isEmpty then return
+  catch _ => pure ()
+  first.restore
 
 macro_rules
   | `(tactic| wpe_run) => `(tactic| wpe_arr)

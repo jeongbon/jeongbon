@@ -174,7 +174,7 @@ def BodyOk (r : CS) (args : List Val) (W0 : CW E.C (WT G)) (s : store) : Prop :=
     let fl := flattenFunctype cx e.ft
     Trn E K W0 s fun W1 s1 => Room E W1 ∧
       UWP K e.canon (CanTrap E W1) (· = r.task) (fun flat V2 s2 => ∀ vs, CarriesAll (typedFlat fl.params flat) vs →
-        CoreC E K I e.core vs r { W1 with V := V2 } s2 fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs →
+        CoreC E K I e.core vs r { W1 with V := V2.clr r.task (Val.endsList args) } s2 fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs →
           if e.canon.cx.async_ = false then
             Room E W' ∧ UWP K e.canon (CanTrap E W') (· = r.task) (fun res V3 s3 =>
               RetOk E K r' res.1 { W' with V := V3 } s3 fun W4 s4 =>
@@ -201,14 +201,14 @@ def ExpOk (nm : String) (e : Export) : Prop :=
   (e.ft.async_ = false → e.canon.cx.async_ = false) ∧ (∀ W s task args, I W s → W.L (task + 2) = none → W.V.nb task = 0 → E.C.req W.w (.call (task + 1) nm args) →
     (∃ hs, Rel W.V hs ∧ Given hs e.ft.params args) →
     let r : CS := { task := task, ex := e }
-    let W0 : CW E.C (WT G) := { W with w := E.C.next W.w (.call (task + 1) nm args) }
+    let W0 : CW E.C (WT G) := { W with w := E.C.next W.w (.call (task + 1) nm args), V := W.V.prm task (Val.endsList args) }
     ((e.ft.async_ = true → ¬ Blk E e W0) → EnterOk E K I r args W0 s) ∧
     (e.ft.async_ = true → Blk E e W0 → ∃ g, I { W0 with V := { W0.V with nw := W0.V.nw + 1 }, L := upd W0.L (task + 2) (some ⟨g, r, .enter nm args⟩) } s))
 
 /-- 줄을 섰던 호출이 들어오기 전에 취소된다 -/
 def EntCxl (nm : String) (e : Export) : Prop :=
   ∀ W s g r args, I W s → W.L (r.task + 2) = some ⟨g, r, .enter nm args⟩ → r.ex = e → r.ret = false → W.V.cq r.task = true →
-    CxlOk E K r.task { W with L := upd W.L (r.task + 2) none, V := { W.V with nw := W.V.nw - 1 } } s I
+    CxlOk E K r.task { W with L := upd W.L (r.task + 2) none, V := { W.V with nw := W.V.nw - 1 } } s fun W s => I { W with V := W.V.clr r.task (Val.endsList args) } s
 
 /-- 줄을 섰던 호출이 들어온다 -/
 def EntOk (nm : String) (e : Export) : Prop :=

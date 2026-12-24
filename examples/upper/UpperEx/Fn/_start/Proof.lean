@@ -19,16 +19,16 @@ jb_io UpperEx.Fn._start
     hw_go
     refine hw_ever (S := prog) (fun (w : Wasi.World) s ls => ∃ x, ls = [some (i32c x)] ∧ x < 2 ^ 32 ∧ s.FUNCS = S.FUNCS ∧ w.err = [] ∧ w.out = w.inp.map up ∧ Mem m s)
       (by assumption) ⟨0, rfl, by omega, rfl, by assumption, by assumption, by assumption⟩ ?_
-    rintro Ψ hΨ w1 s1 _ ⟨x, rfl, hx, hF1, he, ho, hM⟩ hz1 ih
+    rintro Ψ hΨ w1 s1 _ ⟨x, rfl, hx, hF1, he, ho, hk1, hg1, hl1⟩ hz1 ih
     unfold i32c at *
     hw_in
     hw_step c_upper_read
-    rintro w2 s2 _ ⟨hF2, c, rfl, hc, hM2, he2, ho2, hi2, hf2⟩ hz2 - -
+    rintro w2 s2 _ ⟨hF2, c, rfl, hc, ⟨hk2, hg2, hl2⟩, he2, ho2, hi2, hf2⟩ hz2 - -
     by_cases h0 : c = 0
     · subst h0
       hw_go
       hw_end_by hΨ
-      refine ⟨hF2, by assumption, he2, ?_, hM2⟩
+      refine ⟨hF2, by assumption, he2, ?_, hk2, hg2, hl2⟩
       rw [ho2, hi2, ho]; simp
     · hw_go
       hw_step (c_upper_write_all c)

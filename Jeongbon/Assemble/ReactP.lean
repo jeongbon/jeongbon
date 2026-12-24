@@ -122,8 +122,8 @@ structure Closed (C : RSpec) : Prop where
   ends : ∀ w a b c d, ¬ C.req w (.newEnds a b c d)
   err : ∀ w v o, ¬ C.req w (.newErrorContext v o)
 
-/-- 기다리는 import도, 가진 스트림도 없다 -/
-def Quiet (V : HV) : Prop := (∀ u x, V.ob u = some (.subtask x) → x.state.resolved = true) ∧ ∀ u e, V.ob u ≠ some (.send e)
+/-- 기다리는 import도, 바깥이 쥔 스트림도 없다 -/
+def Quiet (V : HV) : Prop := (∀ u x, V.ob u = some (.subtask x) → x.state.resolved = true) ∧ ∀ u e, V.ob u = some (.send e) → e.outside = false
 
 /-- 결과까지 온 import: 넘긴 인자 `args`, 받은 결과 `rs`, 평탄 값 `flat` -/
 abbrev CallR := List Val → List Val → List Nat → store → Prop

@@ -19,10 +19,10 @@ jb_io UpperEx.Fn.upper_write_all (n : Nat)
     have hAl : A.length = n := by rw [← hA]; simp
     refine hw_loop (S := prog) (fun (l : Nat) (w' : Wasi.World) s' ls => ∃ k x, k + l = n ∧ 0 < l ∧ ls = [some (i32c l), some (i32c 1048560), some (i32c (1048576 + k)), some (i32c x)] ∧ x < 2 ^ 32 ∧
         w'.err = [] ∧ w'.inp = w.inp ∧ w'.eof = w.eof ∧ w'.out = w.out ++ A.take k ∧
-        s'.FUNCS = S.FUNCS ∧ sgval s' m x0 = some (i32c 1048560) ∧ mlen s' m = 1114112 ∧ txt s' m 1048576 n = A)
+        s'.FUNCS = S.FUNCS ∧ MemOk s' m x0 ∧ sgval s' m x0 = some (i32c 1048560) ∧ mlen s' m = 1114112 ∧ txt s' m 1048576 n = A)
       id n (by assumption) ?_ ?_
-    · refine ⟨0, 0, by omega, by assumption, rfl, by omega, by assumption, rfl, rfl, by simp, ?_, ?_, ?_, ?_⟩ <;> io_mem
-    · rintro l w1 s1 _ ⟨k, x, hk, hl, rfl, hx, he, hi, hf, ho, hF1, hg1, hl1, ht1⟩ hz1 ih
+    · refine ⟨0, 0, by omega, by assumption, rfl, by omega, by assumption, rfl, rfl, by simp, ?_, ?_, ?_, ?_, ?_⟩ <;> io_mem
+    · rintro l w1 s1 _ ⟨k, x, hk, hl, rfl, hx, he, hi, hf, ho, hF1, hk1, hg1, hl1, ht1⟩ hz1 ih
       unfold i32c at *
       hw_in
       hw_step (c_fd_write 1 1048564 1048572 (1048576 + k) l)
@@ -51,7 +51,7 @@ jb_io UpperEx.Fn.upper_write_all (n : Nat)
             simp
           · exact hpre _
           · rintro _ _ _ ⟨_, ⟨⟩⟩
-        · refine ih (l - c) _ _ _ ?_ ⟨k + c, c, by omega, by omega, by rw [Nat.add_assoc], hc2, he, hi, hf, rfl, ?_, ?_, ?_, ?_⟩ (by assumption)
+        · refine ih (l - c) _ _ _ ?_ ⟨k + c, c, by omega, by omega, by rw [Nat.add_assoc], hc2, he, hi, hf, rfl, ?_, ?_, ?_, ?_, ?_⟩ (by assumption)
           · show l - c < l
             have : c ≠ 0 := by rintro rfl; omega
             omega

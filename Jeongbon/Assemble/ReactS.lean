@@ -95,21 +95,21 @@ theorem outTake_eq (e : Nat) : outsideTakeEvent e = (outTake e).bind fun r => Pr
 structure EMoves (E : Env0) (K : Contracts) (φ : CW E.C G → store → Prop) : Prop where
   new : ∀ W s st t a, φ W s → E.C.req W.w (.newEnds st t a (a + 1)) → W.V.ob a = none → W.V.ob (a + 1) = none →
     φ { W with w := E.C.next W.w (.newEnds st t a (a + 1)), V := { W.V with ob := upd (upd W.V.ob a (some (.send { t := t, stream := st, readable := true, other := some (a + 1) }))) (a + 1) (some (.send { t := t, stream := st, readable := false, other := some a })) } } s
-  copy : ∀ W s e x b ev, φ W s → W.V.ob e = some (.send x) → x.outside = true → x.state = .IDLE → OutCopy W.V e x b ev → E.C.req W.w ev → OutRun E K φ (E.C.next W.w ev) (endCopy e b) W s
-  cancel : ∀ W s e x, φ W s → W.V.ob e = some (.send x) → x.outside = true → x.state = .COPYING → E.C.req W.w (.cancelCopy e) → OutRun E K φ (E.C.next W.w (.cancelCopy e)) (endCancel e) W s
-  drop : ∀ W s e x, φ W s → W.V.ob e = some (.send x) → x.outside = true → x.state ≠ .COPYING → x.state ≠ .CANCELLING_COPY → E.C.req W.w (.dropEnd e) →
+  copy : ∀ W s e x b ev, φ W s → W.V.ob e = some (.send x) → x.outside = true → (∀ u, e ∉ W.V.pr u) → x.state = .IDLE → OutCopy W.V e x b ev → E.C.req W.w ev → OutRun E K φ (E.C.next W.w ev) (endCopy e b) W s
+  cancel : ∀ W s e x, φ W s → W.V.ob e = some (.send x) → x.outside = true → (∀ u, e ∉ W.V.pr u) → x.state = .COPYING → E.C.req W.w (.cancelCopy e) → OutRun E K φ (E.C.next W.w (.cancelCopy e)) (endCancel e) W s
+  drop : ∀ W s e x, φ W s → W.V.ob e = some (.send x) → x.outside = true → (∀ u, e ∉ W.V.pr u) → x.state ≠ .COPYING → x.state ≠ .CANCELLING_COPY → E.C.req W.w (.dropEnd e) →
     OutRun E K φ (E.C.next W.w (.dropEnd e)) (do endDrop e; modEnd e fun x => { x with dropped := true }) W s
-  take : ∀ W s e x, φ W s → W.V.ob e = some (.send x) → x.outside = true → x.w.pending.isSome = true →
+  take : ∀ W s e x, φ W s → W.V.ob e = some (.send x) → x.outside = true → (∀ u, e ∉ W.V.pr u) → x.w.pending.isSome = true →
     (W.nt < TMAX ∨ E.C.ok W.w .trap) ∧ UWP K defaultCanon (E.C.ok W.w .trap) (fun _ => False) (fun r V' s' => let ev := .copied e r.1 r.2.1 r.2.2; E.C.ok W.w ev ∧ φ { W with w := E.C.next W.w ev, V := V' } s') (outTake e) W.V s
 
-/-- 스트림도 퓨처도 없다 -/
-theorem EMoves.no {E : Env0} {K : Contracts} {φ : CW E.C G → store → Prop} (h : ∀ W s a b c d, φ W s → ¬ E.C.req W.w (.newEnds a b c d)) (h1 : ∀ W s o e, φ W s → W.V.ob o ≠ some (.send e)) :
-    EMoves E K φ where
+/-- 바깥이 쓸 수 있는 스트림도 퓨처도 없다 -/
+theorem EMoves.no {E : Env0} {K : Contracts} {φ : CW E.C G → store → Prop} (h : ∀ W s a b c d, φ W s → ¬ E.C.req W.w (.newEnds a b c d))
+    (h1 : ∀ W s o e, φ W s → W.V.ob o = some (.send e) → e.outside = false) : EMoves E K φ where
   new W s _ _ _ h2 h3 := (h W s _ _ _ _ h2 h3).elim
-  copy W s _ _ _ _ h2 h3 := (h1 W s _ _ h2 h3).elim
-  cancel W s _ _ h2 h3 := (h1 W s _ _ h2 h3).elim
-  drop W s _ _ h2 h3 := (h1 W s _ _ h2 h3).elim
-  take W s _ _ h2 h3 := (h1 W s _ _ h2 h3).elim
+  copy W s _ _ _ _ h2 h3 h4 := by rw [h1 W s _ _ h2 h3] at h4; cases h4
+  cancel W s _ _ h2 h3 h4 := by rw [h1 W s _ _ h2 h3] at h4; cases h4
+  drop W s _ _ h2 h3 h4 := by rw [h1 W s _ _ h2 h3] at h4; cases h4
+  take W s _ _ h2 h3 h4 := by rw [h1 W s _ _ h2 h3] at h4; cases h4
 
 /-- 바깥이 import를 시작하고 끝내고 새 오류 문맥을 만들고 스트림의 끝을 다루는 동안 `φ`가 지켜진다 -/
 structure Moves (E : Env0) (K : Contracts) (φ : CW E.C G → store → Prop) : Prop where
@@ -496,22 +496,22 @@ theorem std_run (hI : Moves E K I) (hK : KOk.{0} E K) : ∀ L q hs s n oc c p cn
     simp only [stepO]
     rw [step_ok (.inl rfl) (by simp) (by simp) (by simp)]
     exact this
-  | @outsideCopy e x b ev h2 h3 _ h4 h5 =>
+  | @outsideCopy e x b ev h2 h3 hz h4 h5 =>
     have he : ev.outer = true := by rcases h5 with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> rfl
     have hne : ev ≠ .trap ∧ ev ≠ .terminate ∧ ev ≠ .instantiated := by rcases h5 with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ <;> exact ⟨by simp, by simp, by simp⟩
-    refine ⟨fr, out (step_ok (.inl he) hne.1 hne.2.1 hne.2.2) (hM.ends.copy _ _ _ _ _ _ h1 (ob_of hb.rel h2 id) h3 h4 ?_ (req _ rfl he))⟩
+    refine ⟨fr, out (step_ok (.inl he) hne.1 hne.2.1 hne.2.2) (hM.ends.copy _ _ _ _ _ _ h1 (ob_of hb.rel h2 id) h3 (hb.rel.free hz) h4 ?_ (req _ rfl he))⟩
     rcases h5 with ⟨a1, vs, a2, a3, a4, a5⟩ | h5
     · refine .inl ⟨a1, vs, a2, ?_, a4, a5⟩
       cases ht : x.t with
       | none => rw [ht] at a3; exact a3
       | some t => rw [ht] at a3; exact ⟨hs, hb.rel, a3⟩
     · exact .inr h5
-  | outsideCancel h2 h3 _ h4 => exact ⟨fr, out (step_ok (.inl rfl) (by simp) (by simp) (by simp)) (hM.ends.cancel _ _ _ _ h1 (ob_of hb.rel h2 id) h3 h4 (req _ rfl rfl))⟩
-  | outsideDrop h2 h3 _ h4 h5 => exact ⟨fr, out (step_ok (.inl rfl) (by simp) (by simp) (by simp)) (hM.ends.drop _ _ _ _ h1 (ob_of hb.rel h2 id) h3 h4 h5 (req _ rfl rfl))⟩
-  | @outsideEvent e x h2 h3 _ h4 =>
+  | outsideCancel h2 h3 hz h4 => exact ⟨fr, out (step_ok (.inl rfl) (by simp) (by simp) (by simp)) (hM.ends.cancel _ _ _ _ h1 (ob_of hb.rel h2 id) h3 (hb.rel.free hz) h4 (req _ rfl rfl))⟩
+  | outsideDrop h2 h3 hz h4 h5 => exact ⟨fr, out (step_ok (.inl rfl) (by simp) (by simp) (by simp)) (hM.ends.drop _ _ _ _ h1 (ob_of hb.rel h2 id) h3 (hb.rel.free hz) h4 h5 (req _ rfl rfl))⟩
+  | @outsideEvent e x h2 h3 hz h4 =>
     refine ⟨fr, ?_⟩
     have h5 : x.w.pending.isSome = true := by simpa [HState.hasPendingEvent, HState.waitable?, h2] using h4
-    obtain ⟨hn, h6⟩ := hM.ends.take _ _ _ _ h1 (ob_of hb.rel h2 id) h3 h5
+    obtain ⟨hn, h6⟩ := hM.ends.take _ _ _ _ h1 (ob_of hb.rel h2 id) h3 (hb.rel.free hz) h5
     rw [outTake_eq]
     refine r_uwp hK (Sem.Le.refl _) (Run.pseudo (n := n) (d := false) rfl hb) hs0 (fun _ h => h.elim) hn h6 fun ev V' hs3 s' h7 r3 _ hs1' => ?_
     rw [← bind_ret (Prog.emit _ _)]

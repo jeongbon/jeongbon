@@ -125,9 +125,12 @@ theorem exp_now (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e
         CarriesAll ((flattenTypes cx e.ft.params).zip flat) vs → CoreC E K I e.core vs { task := task, ex := e } W1 s (Done E I e)) :
     ExpOk E K I nm e := by
   useI E.I, noHost
-  refine ⟨fun _ => h2.1, fun W s task args hI hL hnb hreq hg => ⟨fun _ => ?_, fun h => (by rw [h1] at h; cases h)⟩⟩
+  refine ⟨fun _ => h2.1, fun W s task args hI hL hnb hreq hg => ?_⟩
   obtain ⟨hs, -, hg⟩ := hg
   have hfit := given_fits hg hp.1
+  dsimp only
+  rw [fits_ends hfit]
+  refine ⟨fun _ => ?_, fun h => (by rw [h1] at h; cases h)⟩
   obtain ⟨r1, r2, hb⟩ := hb W s task args hI hL hnb hreq hfit
   refine ⟨r1, ?_⟩
   have he : Exc e = false := by unfold Exc; rw [h1]; rfl
@@ -143,6 +146,7 @@ theorem exp_now (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e
   rw [e3]
   refine (UWP.of (lower_scalars (cx := { e.canon.cx with direction := .lower, scope := task }) (m := E.mi) h0 h2.2 ⟨h2.2, rfl⟩ hp.1 hp.2 (hm task) hfit none)).mono ?_
   rintro flat V2 s2 ⟨rfl, rfl, h4, h5⟩ vs hv
+  rw [fits_ends hfit]
   refine (hb flat vs h4 h5 hv).mono fun vs' r' W' s' e4 e5 h6 rs hrs => ?_
   obtain ⟨h7, res, Lr, b, h8, h9, h10, h11, h12, h13⟩ := h6 rs hrs
   rw [if_pos h2.1]

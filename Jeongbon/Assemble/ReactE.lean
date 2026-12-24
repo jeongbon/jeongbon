@@ -35,7 +35,7 @@ theorem o_post (hK : KOk.{0} E K) (h : On E K r W d wd) (hs0 : StOk E s) {pr : S
 theorem lift_ok (hK : KOk.{0} E K) {nm : String} {e : Export} {args : List Val} {task : Nat} {n : Nat} (hE : ExpOk E K I nm e) (hW : e.ft.async_ = true → EntOk E K I nm e ∧ EntCxl E K I nm e) (hC : ∀ cb, e.canon.callback = some cb → e.ft.async_ = true → CbOk E K I cb e)
     {w0 : E.C.W} (hI : I W s) (hg : ∃ hs, Rel W.V hs ∧ Given hs e.ft.params args) (hr : E.C.req W.w (.call (task + 1) nm args)) (hnb : W.V.nb task = 0) (hwL : W.L (task + 2) = none)
     (e0 : w0 = E.C.next W.w (.call (task + 1) nm args)) {hs : HState} {L : Nat → Option (Memo E.C (WT G))} (hs0 : StOk E s)
-    (h : Wk (K := K) (task + 2) { callee := e.core, ft := e.ft, canon := e.canon, args := args, resolver := .exported (task + 1) } { task := task, body := .lift task, tid := n, status := .running } { W with w := w0 } ⟨.up w0, hs, L, d, none⟩)
+    (h : Wk (K := K) (task + 2) { callee := e.core, ft := e.ft, canon := e.canon, args := args, resolver := .exported (task + 1) } { task := task, body := .lift task, tid := n, status := .running } { W with w := w0, V := W.V.prm task (Val.endsList args) } ⟨.up w0, hs, L, d, none⟩)
     {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D task) :
     TWP E (stdS E K I) (SX E (stdS E K I)) Never (fun b w s => (SX E (stdS E K I)).B b (task + 2) e.canon D w s) e.canon (task + 2) (liftBody task) (fun _ => Exit E (stdS E K I) (task + 2) D) ⟨.up w0, hs, L, d, none⟩ s := by
   subst e0
@@ -43,7 +43,7 @@ theorem lift_ok (hK : KOk.{0} E K) {nm : String} {e : Export} {args : List Val} 
   obtain ⟨hE1, hE2⟩ := hE W s task args hI hwL hnb hr hg
   have hXn := Sem.nc_self (SX E (stdS E K I))
   unfold liftBody
-  refine w_enterA (th := { task := task, body := .lift task, tid := n, status := .running }) (R := BodyOk E K I { task := task, ex := e } args) (R' := I) h hs0 rfl rfl rfl rfl (fun h1 => hE1 h1)
+  refine w_enterA (th := { task := task, body := .lift task, tid := n, status := .running }) (R := BodyOk E K I { task := task, ex := e } args) (R' := fun W s => I { W with V := W.V.clr task (Val.endsList args) } s) h hs0 rfl rfl rfl rfl (fun h1 => hE1 h1)
     (fun h1 h2 => ?_) (fun i W0 hs1 L0 d0 s0 hB hs00 hd0 g1 => ?_) fun W0 hs1 L0 d0 s0 hB hs00 hd0 g1 => ?_
   · obtain ⟨g, g1⟩ := hE2 h1 h2
     exact ⟨_, g1, fun W' s' a1 a2 a3 => (hW h1).2 W' s' g { task := task, ex := e } args a1 a2 rfl rfl a3,
@@ -52,7 +52,8 @@ theorem lift_ok (hK : KOk.{0} E K) {nm : String} {e : Export} {args : List Val} 
   · simp only [Bool.not_false, if_true]
     show TWP E _ _ _ _ _ _ (Abi.modTask task fun t => { t with args := [] }) _ _ s0
     rw [← bind_ret (Abi.modTask _ _)]
-    refine w_tk (f := fun t => { t with args := [] }) g1 (fun _ _ => rfl) fun hs2 g2 => ?_
+    obtain ⟨g1, g0⟩ := g1.clr
+    refine w_tk (f := fun t => { t with args := [] }) g1 (fun _ _ => rfl) (fun hs2 g2 => ?_) (.inl rfl) (.inr g0)
     exact w_exit0 g2 hs00 rfl (fun h => hD (hd0 h)) hB
   have hD := fun h => hD (hd0 h)
   clear hE1 hE2 hs0 hd0
@@ -64,8 +65,9 @@ theorem lift_ok (hK : KOk.{0} E K) {nm : String} {e : Export} {args : List Val} 
   · exact h4
   obtain ⟨h6, h7⟩ := h5 _ _ k1
   refine w_uwp hK hXn g3 k2 h6 h7 fun flat V2 hs4 s2 h8 g4 k3 => ?_
-  refine w_tk (f := fun t => { t with args := [] }) g4 (fun _ _ => rfl) fun hs5 g5 => ?_
-  have o5 : On E K { task := task, ex := e } { W1 with V := V2 } d0 ⟨.up W1.w, hs5, L1, d0, none⟩ :=
+  obtain ⟨g4, g0⟩ := g4.clr
+  refine w_tk (f := fun t => { t with args := [] }) g4 (fun _ _ => rfl) (fun hs5 g5 => ?_) (.inl rfl) (.inr g0)
+  have o5 : On E K { task := task, ex := e } { W1 with V := V2.clr task (Val.endsList args) } d0 ⟨.up W1.w, hs5, L1, d0, none⟩ :=
     ⟨{ callee := e.core, ft := e.ft, canon := e.canon, args := [], resolver := .exported (task + 1), state := .STARTED, thread := some (task + 2) }, _, _, _, rfl,
       ⟨rfl, rfl, rfl, rfl, rfl, .inl rfl, rfl, rfl, ⟨i, rfl⟩, rfl, rfl, rfl, rfl⟩, g5⟩
   by_cases hca : e.canon.cx.async_ = false
@@ -246,7 +248,7 @@ theorem std_start (hK : KOk.{0} E K) (hV : RInv E K I) : ∀ L w hs s nm ex args
   · show (SX E (stdS E K P)).B (.lift task) me ex.canon _ ⟨.up w0, hs4, updL L (task + 1) (some (.call task)), true, none⟩ s
     rw [l1]
     refine SX_fold.1 _ _ _ _ _ _ ?_
-    refine lift_ok hK (hV.exps nm ex hnm) (fun h => ⟨hV.ents nm ex hnm h, hV.cxls nm ex hnm h⟩) (hV.cbs nm ex · hnm) hP ⟨hs, hb.rel, hgiv⟩ hreq (hb.rel.nbf _ (Nat.le_refl _)) (by rw [hb.gs, m0]; rfl) ew.symm hs0 hw fun _ => ?_
+    refine lift_ok hK (hV.exps nm ex hnm) (fun h => ⟨hV.ents nm ex hnm h, hV.cxls nm ex hnm h⟩) (hV.cbs nm ex · hnm) hP ⟨hs, hb.rel, hgiv⟩ hreq (hb.rel.nbf _ (Nat.le_refl _)) (by rw [hb.gs, m0]; rfl) ew.symm hs0 (hw.view (Rel.prm (t := tk0) r4 k4)) fun _ => ?_
     intro L' q' hs' s' a1 a2 a3 a4 a5
     exact call_end a1 a3 a4 a5
 

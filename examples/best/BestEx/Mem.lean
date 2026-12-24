@@ -147,7 +147,7 @@ theorem done {k u : Nat} {X' X'' : store} {K' : List (Nat × Nat)}
 /-- 첫 물건만 본 때의 불변식 -/
 theorem init {k : Nat} (hk : k + 2 < 2 ^ 32) (hm : MemOk S m x0)
     (w : World H fs m S ((p, cls ((k + 1 + 1) * 16)) :: bk (nmA S m p 0) (nmL S m p 0) (bk (nmA S m p (0 + 1)) (nmL S m p (0 + 1)) (nms S m p (0 + 1 + 1) k L))) g) :
-    ∃ i b, p + 16 = p + 16 * i ∧ (k + 2 + 4294967295) % 2 ^ 32 + i = k + 2 ∧ 1 ≤ i ∧ i < k + 2 ∧ b = bi S m p i ∧ mlen S m ≤ mlen S m ∧
+    ∃ i b, p + 16 = p + 16 * i ∧ k + 1 + i = k + 2 ∧ 1 ≤ i ∧ i < k + 2 ∧ b = bi S m p i ∧ mlen S m ≤ mlen S m ∧
       sld32 S m x0 (p + 12) = qty S m p b ∧ sld32 S m x0 (p + 8) = prc S m p b ∧ sld32 S m x0 (p + 4) = nmL S m p b ∧ sld32 S m x0 p = nmA S m p b ∧
       World H fs m S (bk (sld32 S m x0 p) (sld32 S m x0 (p + 4)) ((p, cls ((k + 1 + 1) * 16)) :: bk (sld32 S m x0 (p + 16)) (sld32 S m x0 (p + 16 + 4)) (nms S m p (i + 1) (k + 1 - i) L))) g ∧
       Eff m S S (Kept H (bk (sld32 S m x0 p) (sld32 S m x0 (p + 4)) ((p, cls ((k + 1 + 1) * 16)) :: bk (sld32 S m x0 (p + 16)) (sld32 S m x0 (p + 16 + 4)) (nms S m p (i + 1) (k + 1 - i) L)))) :=

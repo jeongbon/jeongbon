@@ -54,7 +54,6 @@ jb_fn BestEx.Fn.best (p : Nat) (n : Nat) (L : List (Nat × Nat)) may_trap
            rw [bk_zero (by asm)])
         | exact back (by asm) (by asm) hn2 (by asm) (by omega) (by omega) (by omega) (by asm)
             (by asm) (by asm) (.inr ⟨by asm, rfl, rfl, rfl, rfl⟩) (.refl _)
-        | exact init (by omega) (hw.mem) hw
         | (refine ⟨fun h => absurd h (by omega), fun _ => ?_⟩
            refine cps (done (by asm) (by asm) hn2 (by asm) (by omega) (by omega) (by asm)
              (Eff.refl (by asm)) (by asm) (by asm) (.inl ⟨by asm, rfl, rfl, rfl, rfl⟩) (.refl _) (bk_skip (by asm))) ?_; intro hh; obtain ⟨q1, q2, q3, q4, hW, hE⟩ := hh
@@ -71,6 +70,7 @@ jb_fn BestEx.Fn.best (p : Nat) (n : Nat) (L : List (Nat × Nat)) may_trap
            refine cps (done (by asm) (by asm) hn2 (by asm) (by omega) (by omega) (by asm)
              (by asm) (by asm) (by asm) (.inr ⟨by asm, rfl, rfl, rfl, rfl⟩) (.refl _) (.refl _)) ?_; intro hh; obtain ⟨q1, q2, q3, q4, hW, hE⟩ := hh
            rw [← q1, ← q2, ← q3, ← q4]; clear q1 q2 q3 q4; (refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> wpe_fin))
+        | exact init (by omega) (hw.mem) hw
       )
 
 end BestEx

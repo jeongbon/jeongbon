@@ -125,7 +125,7 @@ theorem inner_run (hK : KOk.{u} E K) {l0 : Λ} (hD : DeadL S l0) (hs0 : StOk E s
   refine t_getTask O5.tsk (t_tk O5 rfl (fun hs6 O6 => ?_) (.inr (.inr (.inr ⟨rfl, rfl⟩))))
   refine twp_bind _ (twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ ?_ (vwp_twp (K := K) (T := T) (c0 := { cx := cx0 }) rfl hT _ hs0 (h task)))
   rintro flat w s1 ⟨rfl, hs1', h2⟩
-  refine t_tk O6 rfl fun hs7 O7 => ?_
+  refine t_tk O6 rfl (fun hs7 O7 => ?_) (.inl rfl) (.inr (hrel.prf (Nat.le_refl _)))
   refine t_kcall hK hs1' hT hcn fun vs hv => ⟨(h2 vs hv).1, fun s2 vs' rs hp hrs hs2' => ?_⟩
   refine twp_bind _ (twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ ?_ (vwp_twp (K := K) (T := T) (c0 := { cx := cx0 }) rfl hT _ hs2' ((h2 vs hv).2 s2 vs' rs hp hrs)))
   rintro ⟨res, it⟩ w s3 ⟨rfl, hs3', h3⟩

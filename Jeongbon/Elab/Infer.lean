@@ -661,7 +661,7 @@ elab_rules : tactic
 /-- 본문 실행 + 불변식 추론 + 검증 조건 -/
 syntax "wpe_auto" ("[" ident,* "]")? : tactic
 macro_rules
-  | `(tactic| wpe_auto [$fs,*]) => `(tactic| (wpe; wpe_solve [$fs,*]))
-  | `(tactic| wpe_auto) => `(tactic| (wpe; wpe_solve))
+  | `(tactic| wpe_auto [$fs,*]) => `(tactic| set_option wpe.memcut false in (wpe; wpe_solve [$fs,*]))
+  | `(tactic| wpe_auto) => `(tactic| set_option wpe.memcut false in (wpe; wpe_solve))
 
 end Jeongbon.Elab

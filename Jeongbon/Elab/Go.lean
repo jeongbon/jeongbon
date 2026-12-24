@@ -2124,6 +2124,7 @@ syntax "wpe_memcut" : tactic
 macro_rules
   | `(tactic| wpe_memcut) => `(tactic| fail "wpe_memcut")
 
+register_option wpe.memcut : Bool := { defValue := true, descr := "메모리를 다루는 루프는 배열 추론에 맡긴다" }
 register_option wpe.infer : Bool := { defValue := true, descr := "힌트 없는 루프의 불변식을 추론" }
 
 elab "wpe_loop" : tactic => do
@@ -2180,11 +2181,12 @@ elab "wpe_loop" : tactic => do
     if ← applyCut c α none then return
   -- 자동 절단점
   if (← getBoolOption `wpe.infer true) then
-    let saved ← saveState
-    try
-      evalTactic (← `(tactic| wpe_memcut))
-      return
-    catch _ => restoreState saved
+    if (← getBoolOption `wpe.memcut true) then
+      let saved ← saveState
+      try
+        evalTactic (← `(tactic| wpe_memcut))
+        return
+      catch _ => restoreState saved
     if ← autoCut (k?.getD 0) then return
   evalTactic (← `(tactic| wpe_hint_request))
 

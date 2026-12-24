@@ -197,6 +197,91 @@ theorem FitsL.of {P : StringHint → Prop} : ∀ {ts : List ValType} {vs : List 
 theorem given_fits {hs : HState} {ts : List ValType} {vs : List Val} (h : Given hs ts vs) (hp : PlainTs ts) : FitsL AnyH ts vs :=
   .of h.1.1 fun i h1 h2 => typed_fits (h.1.2 i h1 h2) (plainT_at hp i h1)
 
+theorem fitsC_ex {P : StringHint → Prop} {l : String} {v : Val} : ∀ {cs : List (String × Option ValType)}, FitsC P cs l (some v) → ∃ t, Fits P t v
+  | [], h => by simp [FitsC] at h
+  | (l', o) :: cs, h => by
+    simp only [FitsC] at h
+    rcases h with ⟨-, h⟩ | ⟨-, h⟩
+    · cases o with
+      | none => simp [FitsO] at h
+      | some t => simp only [FitsO] at h; exact ⟨t, h⟩
+    · exact fitsC_ex h
+
+mutual
+/-- 맞는 값에는 스트림도 퓨처도 없다 -/
+theorem fit_ends {P : StringHint → Prop} : ∀ (v : Val) (t : ValType), Fits P t v → v.ends = []
+  | .list vs, t, h => by
+    simp only [Val.ends]
+    cases t with
+    | list t l => simp only [Fits] at h; exact fit_endsL vs fun v hv => ⟨t, h.2 v hv⟩
+    | map k w =>
+      simp only [Fits] at h
+      exact fit_endsM vs k w h
+    | _ => simp [Fits] at h
+  | .record fs, t, h => by
+    simp only [Val.ends]
+    cases t with
+    | record ts => simp only [Fits] at h; exact fit_endsF fs ts h
+    | tuple ts => simp only [Fits] at h; exact fit_endsT fs ts 0 h
+    | _ => simp [Fits] at h
+  | .variant l none, _, _ => by simp only [Val.ends]
+  | .variant l (some v), t, h => by
+    simp only [Val.ends]
+    cases t with
+    | variant cs =>
+      simp only [Fits] at h
+      obtain ⟨t, h⟩ := fitsC_ex h
+      exact fit_ends v t h
+    | enum ls => simp [Fits] at h
+    | option t => simp only [Fits] at h; exact fit_ends v t h.2
+    | result a b =>
+      simp only [Fits] at h
+      rcases h with ⟨-, h⟩ | ⟨-, h⟩
+      · cases a with
+        | none => simp [FitsO] at h
+        | some t => simp only [FitsO] at h; exact fit_ends v t h
+      · cases b with
+        | none => simp [FitsO] at h
+        | some t => simp only [FitsO] at h; exact fit_ends v t h
+    | _ => simp [Fits] at h
+  | .stream _, t, h => by cases t <;> simp [Fits] at h
+  | .future _, t, h => by cases t <;> simp [Fits] at h
+  | .bool _, _, _ | .int _, _, _ | .float _, _, _ | .char _, _, _ | .string _ _ _, _, _ | .errorContext _, _, _ | .flags _, _, _ | .handle _, _, _ => by simp only [Val.ends]
+theorem fit_endsL {P : StringHint → Prop} : ∀ (vs : List Val), (∀ v ∈ vs, ∃ t, Fits P t v) → Val.endsList vs = []
+  | [], _ => rfl
+  | v :: vs, h => by
+    obtain ⟨t, h1⟩ := h v (.head _)
+    simp only [Val.endsList, fit_ends v t h1, fit_endsL vs fun v hv => h v (.tail _ hv), List.nil_append]
+theorem fit_endsM {P : StringHint → Prop} : ∀ (vs : List Val) (k w : ValType), (∀ e ∈ vs, ∃ a b, e = .record [("0", a), ("1", b)] ∧ Fits P k a ∧ Fits P w b) → Val.endsList vs = []
+  | [], _, _, _ => rfl
+  | .record [(_, a), (_, b)] :: vs, k, w, h => by
+    obtain ⟨a', b', h1, h2, h3⟩ := h _ (.head _)
+    simp only [Val.record.injEq, List.cons.injEq, Prod.mk.injEq, and_true] at h1
+    obtain ⟨⟨-, rfl⟩, -, rfl⟩ := h1
+    simp only [Val.endsList, Val.ends, Val.endsFields, fit_ends a k h2, fit_ends b w h3, fit_endsM vs k w fun v hv => h v (.tail _ hv), List.nil_append]
+  | v :: vs, k, w, h => by
+    obtain ⟨a', b', h1, h2, h3⟩ := h _ (.head _)
+    subst h1
+    simp only [Val.endsList, Val.ends, Val.endsFields, fit_ends a' k h2, fit_ends b' w h3, fit_endsM vs k w fun v hv => h v (.tail _ hv), List.nil_append]
+theorem fit_endsF {P : StringHint → Prop} : ∀ (vs : List (String × Val)) (ts : List (String × ValType)), FitsF P ts vs → Val.endsFields vs = []
+  | [], _, _ => rfl
+  | (l, v) :: vs, ts, h => by
+    cases ts with
+    | nil => simp [FitsF] at h
+    | cons t ts => obtain ⟨l', t⟩ := t; simp only [FitsF] at h; simp only [Val.endsFields, fit_ends v t h.2.1, fit_endsF vs ts h.2.2, List.nil_append]
+theorem fit_endsT {P : StringHint → Prop} : ∀ (vs : List (String × Val)) (ts : List ValType) (i : Nat), FitsT P ts i vs → Val.endsFields vs = []
+  | [], _, _, _ => rfl
+  | (l, v) :: vs, ts, i, h => by
+    cases ts with
+    | nil => simp [FitsT] at h
+    | cons t ts => simp only [FitsT] at h; simp only [Val.endsFields, fit_ends v t h.2.1, fit_endsT vs ts _ h.2.2, List.nil_append]
+end
+
+theorem fits_ends {P : StringHint → Prop} : ∀ {ts : List ValType} {vs : List Val}, FitsL P ts vs → Val.endsList vs = []
+  | [], [], _ => rfl
+  | t :: _, v :: _, h => by simp only [Val.endsList, fit_ends v t h.1, fits_ends h.2, List.nil_append]
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
 theorem flat_tuple (cx : Opts) : ∀ ts : List ValType, flattenTuple cx ts = flattenTypes cx ts
   | [] => rfl
   | t :: ts => by rw [flattenTuple, flat_tuple cx ts]; rfl

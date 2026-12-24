@@ -13,7 +13,7 @@ theorem pages : bootPages M = 17 := by kernel_rfl
 
 theorem init_ok (I : Impl) : J prog.init («$sof» (bootZ M)) := by
   useI I, noHost
-  exact ⟨rfl, rfl, (boot_sgval ..).trans glob0, (boot_mlen (cshape inst)).trans (by rw [pages])⟩
+  exact ⟨rfl, rfl, (boot_memOk (cshape inst) bootOk).1, (boot_sgval ..).trans glob0, (boot_mlen (cshape inst)).trans (by rw [pages])⟩
 
 jb_io_module UpperEx
 

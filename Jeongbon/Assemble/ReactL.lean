@@ -205,22 +205,33 @@ theorem Base.setTh {tk th} (hb : Base E K W L hs (some a)) (hla : L a = none) (h
 theorem Wk.setTh {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (t' : ThreadObj) (h1 : t'.task = th.task) (h2 : t'.index = th.index) :
     Base E K W L (hs.setObj a (.thread t')) (some a) ∧ Slt (hs.setObj a (.thread t')) a tk t' := h.run.base.setTh h.run.la h.slt t' h1 h2
 
+/-- 그림만 바꾼다 -/
+theorem Wk.view {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {V : HV} (h1 : Rel V hs) : Wk (K := K) a tk th { W with V := V } ⟨q, hs, L, d, none⟩ :=
+  ⟨⟨h.run.q, rfl, ⟨h1, h.run.base.ex, h.run.base.gs, h.run.base.tab, h.run.base.mem⟩, h.run.la, h.run.thr⟩, h.slt, h.st, h.nt, h.cal⟩
+
+/-- 인자를 다 내렸다 -/
+theorem Wk.clr {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) :
+    Wk (K := K) a tk th { W with V := W.V.clr th.task (Val.endsList tk.args) } ⟨q, hs, L, d, none⟩ ∧ (W.V.clr th.task (Val.endsList tk.args)).pr th.task = [] := by
+  obtain ⟨k, h1⟩ := h.slt.tsk
+  have hr := h.run.base.rel
+  exact ⟨h.view (hr.clr _ _), hr.clr_pr (t := { tk with numBorrows := k }) h1⟩
+
 /-- 자기 태스크를 고친다 -/
-theorem Wk.setTk {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → TaskObj} (hf : ∀ t k, f { t with numBorrows := k } = { f t with numBorrows := k }) (hc : StGo tk.state (f tk).state := by exact .inl rfl) :
+theorem Wk.setTk {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → TaskObj} (hf : ∀ t k, f { t with numBorrows := k } = { f t with numBorrows := k }) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl) :
     ∃ k, hs.task? th.task = some { tk with numBorrows := k } ∧ Wk (K := K) a (f tk) th W ⟨q, hs.setObj th.task (.task { f tk with numBorrows := k }), L, d, none⟩ := by
   have hb := h.run.base; have hs1 := h.slt; have hla := h.run.la
   dsimp only at hb hs1 hla
   obtain ⟨g, hg⟩ := hb.tab
   obtain ⟨k, O⟩ := hs1.own hb.rel hg
-  have O' := O.setTk { f tk with numBorrows := k } rfl hc
+  have O' := O.setTk { f tk with numBorrows := k } rfl hc ha
   have := hb.own hla hs1.num hs1.cal ⟨_, hs1.thr⟩ ⟨_, O.tsk⟩ O' (fun _ _ _ h => h) rfl
   have h3 := this.1; rw [hb.ex] at h3
   exact ⟨k, O.tsk, ⟨h.run.q, rfl, h3, hla, ⟨th, O'.thr, h.st⟩⟩, (this.2 (fun j hj => by rw [← hg.get]; exact hs1.idx j hj)).nb, h.st, h.nt, h.cal⟩
 
 theorem w_tk {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → TaskObj} (hf : ∀ t k, f { t with numBorrows := k } = { f t with numBorrows := k }) {k : Unit → Prog β}
-    (h1 : ∀ hs', Wk (K := K) a (f tk) th W ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) :
+    (h1 : ∀ hs', Wk (K := K) a (f tk) th W ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl) :
     TWP E (stdS E K I) X An Go cn a ((Abi.modTask th.task f).bind k) Q ⟨q, hs, L, d, none⟩ s := by
-  obtain ⟨n, h2, h3⟩ := h.setTk hf hc
+  obtain ⟨n, h2, h3⟩ := h.setTk hf hc ha
   have e : hs.modTask th.task f = hs.setObj th.task (.task { f tk with numBorrows := n }) := by unfold HState.modTask; rw [tsk_obj.mp h2]; dsimp only; rw [hf]
   refine ⟨rfl, ?_, ?_⟩
   · show Keep a _ hs (hs.modTask th.task f); rw [e]; exact keep_tk h2 _
@@ -300,7 +311,7 @@ theorem w_cnt {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : H
   have hr := h.run.base.rel
   dsimp only at hr
   have s1 : SK hs (f hs) := by rw [hf]; exact ⟨sk0_same rfl rfl, fun _ _ h => h, rfl⟩
-  have r1 : Rel { W.V with bp := b, nw := n } (f hs) := by rw [hf]; exact ⟨hr.hd, hr.ob, hr.dead, hr.nb, hr.nbf, hr.ml, rfl, rfl, hr.cq, hr.cqf⟩
+  have r1 : Rel { W.V with bp := b, nw := n } (f hs) := by rw [hf]; exact ⟨hr.hd, hr.ob, hr.dead, hr.nb, hr.nbf, hr.ml, rfl, rfl, hr.cq, hr.cqf, hr.pr⟩
   refine ⟨rfl, s1.keep _ _, h1 _ ⟨h.run.sk r1 s1, ?_, h.st, h.nt, h.cal⟩⟩
   obtain ⟨g, hg⟩ := h.run.base.tab
   exact h.slt.sk s1.toSK0 (.of s1 hg) id id id

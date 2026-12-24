@@ -63,7 +63,11 @@ prove() {
     python3 "$ROOT/scripts/lib.py" check . "$CAP"
   fi
   echo "== 증명 빌드 (Lean C++ 커널)"
-  "$CAP" 3600 lake build
+  # 메모리 상한에 걸리면(125) 지은 것은 두고, 한꺼번에 도는 수를 줄여 이어 간다
+  local rc=0
+  "$CAP" 3600 lake build || rc=$?
+  if [[ $rc == 125 ]]; then rc=0; LEAN_NUM_THREADS=1 "$CAP" 3600 lake build || rc=$?; fi
+  [[ $rc == 0 ]] || return $rc
   echo "$ns $wasm" >"$2"
 }
 

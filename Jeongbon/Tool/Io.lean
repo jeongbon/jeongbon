@@ -211,13 +211,16 @@ elab_rules : command
       modifyEnv (ioExt.addEntry · { name := n, height := height + 1, nums, callees := sig.callees.map (·.1) })
 
 /-- 쓰기를 지나도 남는 사실: 함수 표, 전역, 메모리 길이, 겹치지 않는 자리의 글 -/
-macro "io_mem" : tactic => `(tactic| first
+syntax "io_mem" : tactic
+macro_rules | `(tactic| io_mem) => `(tactic| first
   | (simp only [sgSet_FUNCS, smemSet_FUNCS]; done)
   | (simp only [sgSet_FUNCS, smemSet_FUNCS]; assumption)
   | (refine sgval_sgSet_same ?_; (try simp only [sgval_smemSet]); simp only [*]; rfl)
   | (simp only [sgval_smemSet]; assumption)
   | wpe_mem
-  | (simp (disch := wpe_mem) only [wpe_ld]; assumption))
+  | (simp (disch := wpe_mem) only [wpe_ld]; assumption)
+  | (wpe_memok; done)
+  | (refine And.intro ?_ ?_ <;> io_mem))
 
 /-! ## 모듈 -/
 
