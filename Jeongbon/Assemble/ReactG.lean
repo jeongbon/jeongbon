@@ -112,7 +112,7 @@ def dbgPre (c : Canon) (ptr : Nat) (msg : Val) : Prog Unit := do
   let cx : Opts := { c.cx with direction := .lower }
   trapIf (ptr ≠ alignTo ptr (alignment cx .string))
   trapIf (ptr + elemSize cx .string > (← memLen cx.mem))
-  store cx ptr .string msg
+  (store cx ptr .string msg).via c
 
 def ErrMsgOk (cn c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   ∃ t i t' ptr o m, xs[0]? = some (t, i) ∧ xs[1]? = some (t', ptr) ∧ W.V.hd i = some o ∧ W.V.ob o = some (.errorContext m) ∧ Room E W ∧

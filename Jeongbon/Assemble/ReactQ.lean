@@ -31,9 +31,8 @@ theorem moves_quiet (hC : Closed E.C) {φ : CW E.C (WT G) → store → Prop} (h
   ret W s sub x rs h h1 h2 := by have := (hq W s h).1 _ _ h1; rw [h2] at this; cases this
   errctx W s v o _ h := (hC.err _ _ _ h).elim
   noCancel W s c _ := hC.cancel _ _
-  noEnds W s a b c d _ := hC.ends _ _ _ _ _
   cancelled W s sub x h h1 _ h2 := by have := (hq W s h).1 _ _ h1; rw [h2] at this; cases this
-  noSend W s o e h := (hq W s h).2 _ _
+  ends := .no (fun W s a b c d _ => hC.ends _ _ _ _ _) fun W s o e h => (hq W s h).2 _ _
 
 theorem trn_quiet (hC : Closed E.C) {W : CW E.C (WT G)} {s : store} {Q : CW E.C (WT G) → store → Prop} (hq : Quiet W.V) (h : Q W s) : Trn E K W s Q :=
   ⟨fun W' s' => W' = W ∧ s' = s, moves_quiet hC (by rintro _ _ ⟨rfl, -⟩; exact hq), ⟨rfl, rfl⟩, by rintro _ _ ⟨rfl, rfl⟩; exact h⟩

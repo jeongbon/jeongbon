@@ -140,6 +140,8 @@ inductive Prog (α : Type) where
   | size (mem : Nat) (k : Nat → Prog α)
   /-- 게스트의 `realloc(old, old_size, align, new_size)` 호출 -/
   | realloc (old oldSize align newSize : Nat) (k : Nat → Prog α)
+  /-- 같은 호출을 정의 `c`의 `realloc`으로: 버퍼에 쓰는 쪽과 버퍼를 연 쪽의 정의가 다를 때 -/
+  | reallocBy (c : Canon) (old oldSize align newSize : Nat) (k : Nat → Prog α)
   /-- 조건 `P`를 만족하는 값 하나를 고른다 (NaN 비트) -/
   | pick (P : Nat → Prop) (k : Nat → Prog α)
   /-- 호스트 상태 읽기 -/
@@ -189,6 +191,7 @@ def bind {α β : Type} : Prog α → (α → Prog β) → Prog β
   | .write a p bs k, f => .write a p bs (bind k f)
   | .size a k, f => .size a fun n => bind (k n) f
   | .realloc a b c d k, f => .realloc a b c d fun n => bind (k n) f
+  | .reallocBy o a b c d k, f => .reallocBy o a b c d fun n => bind (k n) f
   | .pick P k, f => .pick P fun n => bind (k n) f
   | .get k, f => .get fun s => bind (k s) f
   | .put s k, f => .put s (bind k f)
@@ -207,6 +210,34 @@ def bind {α β : Type} : Prog α → (α → Prog β) → Prog β
   | .emit e k, f => .emit e (bind k f)
   | .recv P k, f => .recv P fun e => bind (k e) f
   | .turn d k, f => .turn d (bind k f)
+
+/-- 이 프로그램의 `realloc`은 정의 `c`의 것이다 (`LiftLowerContext`가 붙잡은 `opts.realloc`) -/
+def via {α : Type} (o : Canon) : Prog α → Prog α
+  | .ret a => .ret a
+  | .trap => .trap
+  | .read a p n k => .read a p n fun bs => via o (k bs)
+  | .write a p bs k => .write a p bs (via o k)
+  | .size a k => .size a fun n => via o (k n)
+  | .realloc a b c d k => .reallocBy o a b c d fun n => via o (k n)
+  | .reallocBy o' a b c d k => .reallocBy o' a b c d fun n => via o (k n)
+  | .pick P k => .pick P fun n => via o (k n)
+  | .get k => .get fun s => via o (k s)
+  | .put s k => .put s (via o k)
+  | .self k => .self fun n => via o (k n)
+  | .spawn th k => .spawn th (via o k)
+  | .resume th k => .resume th (via o k)
+  | .block t k => .block t (via o k)
+  | .goto b => .goto b
+  | .waitResolved t k => .waitResolved t (via o k)
+  | .call n a m k => .call n a m fun r => via o (k r)
+  | .tableSize t k => .tableSize t fun r => via o (k r)
+  | .tableGet t i k => .tableGet t i fun r => via o (k r)
+  | .takes g p k => .takes g p fun r => via o (k r)
+  | .callRef g a k => .callRef g a fun r => via o (k r)
+  | .answer rs k => .answer rs (via o k)
+  | .emit e k => .emit e (via o k)
+  | .recv P k => .recv P fun e => via o (k e)
+  | .turn d k => .turn d (via o k)
 
 instance : Monad Prog where
   pure := .ret

@@ -247,6 +247,36 @@ theorem uwp_nc (hK : KOk.{u} E K) {l0 : Λ} (hD : DeadL S l0) (hT : T → TrapOk
     refine twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ ?_ (ih r s' hr hs1 (he.sk hr1 hk'))
     rintro x w s2 ⟨V', hs2, e, a1, a2, a3, a4⟩
     exact ⟨V', hs2, e, a1, a2, hk'.trans a3, a4⟩
+  | @reallocBy c o os al ns k V s R1 f h1 h2 h3 _ ih =>
+    intro hs h0 he
+    refine SX_fold.2.2 _ _ _ _ _ _ ?_
+    show TWP E S (SX E S).nc Never Never cn a (reallocInvoke c o os al ns) _ _ s
+    unfold reallocInvoke
+    rw [h1]
+    refine t_pure (t_modify (fun _ => keep_same rfl) ?_)
+    obtain ⟨t0, ht⟩ := he.thr
+    obtain ⟨g, hg⟩ := he.tab
+    refine twp_bind _ (inner_run (V := V) (n := n) (g := g) hK hD h0 hT (t0 := t0) (hs := { hs with mayLeave := false }) ht he.lok he.la (he.rel.same rfl rfl rfl he.rel.bp he.rel.nw) hg hn
+      (re_inner (Post := R1) h2 h3) ?_)
+    rintro _ s' hs' ⟨r, rfl, hr⟩ hs1 hr1 hm hk
+    refine ⟨rfl, keep_same rfl, ?_⟩
+    have hk' : SK hs { hs' with mayLeave := true } := ⟨hk.toSK0.trans (sk0_same rfl rfl) |> fun h => ⟨h.len, h.thr, h.thn, h.tsk, h.det⟩, hk.tab, hk.ex⟩
+    show TWP E S (SX E S).nc An Go cn a (k ((r : Int)).toNat) _ _ s'
+    rw [Int.toNat_natCast]
+    refine twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ ?_ (ih r s' hr hs1 (he.sk hr1 hk'))
+    rintro x w s2 ⟨V', hs2, e, a1, a2, a3, a4⟩
+    exact ⟨V', hs2, e, a1, a2, hk'.trans a3, a4⟩
+  | look _ ih => exact fun h0 he => ih _ he.rel h0 he
+  | @act kk V s R1 h1 _ ih =>
+    intro hs h0 he
+    show TWP E S _ An Go cn a (kk hs) _ _ s
+    rcases h1 hs he.rel with ⟨h2, h3⟩ | ⟨hs', V', k', h2, h3, h4, h5⟩
+    · rw [h3]; exact hT h2
+    · rw [h2]
+      refine ⟨rfl, h4.keep _ _, ?_⟩
+      refine twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ ?_ (ih k' V' h5 h0 (he.sk h3 h4))
+      rintro x w s2 ⟨V2, hs2, e, a1, a2, a3, a4⟩
+      exact ⟨V2, hs2, e, a1, a2, h4.trans a3, a4⟩
   | @op o k V s R1 h1 _ ih =>
     intro hs h0 he
     rcases op_sound he.rel he.tks h1 with ⟨hT', h2⟩ | ⟨r, hs', V', h2, h3, h4, h5⟩

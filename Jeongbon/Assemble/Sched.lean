@@ -121,7 +121,7 @@ abbrev BodyP (C : RSpec) (Λ : Type u) := Body → Nat → Canon → SP C Λ →
 /-- 코어 함수(export 이름이나 함수 주소) 호출의 뜻 -/
 abbrev CallP (C : RSpec) (Λ : Type u) := String ⊕ Nat → Nat → Canon → List val → (List val → SP C Λ) → SP C Λ
 /-- 안쪽 `realloc`의 뜻 -/
-abbrev ReP (C : RSpec) (Λ : Type u) := Nat → Canon → Nat × Nat × Nat × Nat → (Nat → SP C Λ) → SP C Λ
+abbrev ReP (C : RSpec) (Λ : Type u) := Nat → Canon → Canon × Nat × Nat × Nat × Nat → (Nat → SP C Λ) → SP C Λ
 
 /-- 자리를 내준 스레드 `a`가 돌아온다: 모든 `J`인 상태에서 메모가 `l`이면 `P` -/
 def Back (a : Nat) (l : Λ) (dir : Bool) (P : RSpec.Ph E.C.W → HState → store → Prop) (f : HState → HState) (Q : SP E.C Λ) : Prop :=
@@ -157,7 +157,8 @@ def TWP (X : Sem E.C Λ) (An : List (CoreValType × Nat) → SP E.C Λ) (Go : Bo
   | .read m p n k, Q, w, s => ∀ bs : List byte, bs.length = n → HostAccess s (.memRead m p bs false) s → TWP X An Go cn a (k (bs.map byteNat)) Q w s
   | .write m p bs k, Q, w, s => ∀ s', HostAccess s (.memWrite m p (bs.map byte.«%») false) s' → StOk E s' → TWP X An Go cn a k Q w s'
   | .size m k, Q, w, s => ∀ n, HostAccess s (.memSize m n) s → TWP X An Go cn a (k n) Q w s
-  | .realloc o os al ns k, Q, w, s => X.Re a cn (o, os, al, ns) (fun r => TWP X An Go cn a (k r) Q) w s
+  | .realloc o os al ns k, Q, w, s => X.Re a cn (cn, o, os, al, ns) (fun r => TWP X An Go cn a (k r) Q) w s
+  | .reallocBy c o os al ns k, Q, w, s => X.Re a cn (c, o, os, al, ns) (fun r => TWP X An Go cn a (k r) Q) w s
   | .pick P k, Q, w, s => ∀ n, P n → TWP X An Go cn a (k n) Q w s
   | .get k, Q, w, s => TWP X An Go cn a (k w.hs) Q w s
   | .put hs' k, Q, w, s => w.fr = none ∧ Keep a (fun o => w.L o ≠ none) w.hs hs' ∧ TWP X An Go cn a k Q { w with hs := hs' } s
@@ -222,7 +223,7 @@ theorem twp_mono {X Y : Sem E.C Λ} (hle : X.Le Y) {An An' : List (CoreValType �
   | read m p n k ih => exact fun hq _ _ h bs h1 h2 => ih _ hq (h bs h1 h2)
   | write m p bs k ih => exact fun hq _ _ h s' h1 h2 => ih hq (h s' h1 h2)
   | size m k ih => exact fun hq _ _ h n h1 => ih _ hq (h n h1)
-  | realloc o os al ns k ih => exact fun hq _ _ h => Y.monoRe (fun r w s h1 => ih r hq h1) (hle.2.2 _ _ _ _ _ _ h)
+  | realloc _ _ _ _ k ih | reallocBy _ _ _ _ _ k ih => exact fun hq _ _ h => Y.monoRe (fun r w s h1 => ih r hq h1) (hle.2.2 _ _ _ _ _ _ h)
   | pick P k ih => exact fun hq _ _ h n h1 => ih _ hq (h n h1)
   | get k ih => exact fun hq _ _ h => ih _ hq h
   | put hs' k ih => exact fun hq _ _ h => ⟨h.1, h.2.1, ih hq h.2.2⟩
@@ -273,7 +274,7 @@ theorem twp_bind {X : Sem E.C Λ} {An : List (CoreValType × Nat) → SP E.C Λ}
   | read m p n k ih => exact fun h bs h1 h2 => ih _ (h bs h1 h2)
   | write m p bs k ih => exact fun h s' h1 h2 => ih (h s' h1 h2)
   | size m k ih => exact fun h n h1 => ih _ (h n h1)
-  | realloc o os al ns k ih => exact fun h => X.monoRe (fun r w s h1 => ih r h1) h
+  | realloc _ _ _ _ k ih | reallocBy _ _ _ _ _ k ih => exact fun h => X.monoRe (fun r w s h1 => ih r h1) h
   | pick P k ih => exact fun h n h1 => ih _ (h n h1)
   | get k ih => exact fun h => ih _ h
   | put hs' k ih => exact fun h => ⟨h.1, h.2.1, ih h.2.2⟩
@@ -405,7 +406,7 @@ variable (E S) in
 def SF (X : Sem E.C Λ) : Sem E.C Λ where
   B b a cn D w s := TWP E S X Never (fun b w s => X.B b a cn D w s) cn a (bodyOf b) (fun _ => Exit E S a D) w s
   Ca := CallF E S X
-  Re a cn xs Q w s := TWP E S X.nc Never Never cn a (reallocInvoke cn xs.1 xs.2.1 xs.2.2.1 xs.2.2.2) Q w s
+  Re a cn xs Q w s := TWP E S X.nc Never Never cn a (reallocInvoke xs.1 xs.2.1 xs.2.2.1 xs.2.2.2.1 xs.2.2.2.2) Q w s
   monoB h h1 := twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h2 => X.monoB h h2) _ (fun _ _ _ h2 => h2.mono h) h1
   monoCa h h1 := h1.mono (Sem.Le.refl _) h
   monoRe h h1 := twp_mono (Sem.Le.refl _) (fun _ _ _ h => h) (fun _ _ _ h => h) _ h h1

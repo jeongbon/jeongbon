@@ -1,4 +1,4 @@
-import Jeongbon.Assemble.ReactG
+import Jeongbon.Assemble.ReactJ
 
 /-!
 # 표준 불변식 위의 import 3: 오류 문맥, `subtask.cancel`과 전부를 묶은 `imp_run` (무신뢰, design.md 8.12.1의 2)
@@ -49,6 +49,11 @@ def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (
   | .errorContextNew c => ErrNewOk E K cn c xs r W s Q
   | .errorContextDebugMessage c => ErrMsgOk E K cn c xs r W s Q
   | .errorContextDrop => ErrDropOk E xs r W s Q
+  | .endsNew st t => EndsNewOk E K cn st t r W s Q
+  | .copy st rd t c => CopyOk E K I cn st rd t c xs r W s Q
+  | .cancelCopy st rd t as => CancelOk E K I cn st rd t as xs r W s Q
+  | .dropEnd st rd t => DropEndOk E K cn st rd t xs r W s Q
+  | .forward st t => ForwardOk E K cn st t xs r W s Q
   | _ => False
 
 end
@@ -127,7 +132,7 @@ theorem i_errMsg (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans
   obtain ⟨t, i, t', ptr, o, m, h2, h3, h4, h5, h6, h7⟩ := h1
   refine o_ml h (i_arg h2 (o_hget h h4 (o_getObj h h5 (i_arg h3 ?_))))
   have e : ((dbgPre c ptr m).bind fun _ => answer []) = ((trapIf (ptr ≠ alignTo ptr (alignment { c.cx with direction := .lower } .string))).bind fun _ => (memLen c.cx.mem).bind fun n =>
-      (trapIf (ptr + elemSize { c.cx with direction := .lower } .string > n)).bind fun _ => (store { c.cx with direction := .lower } ptr .string m).bind fun _ => answer []) := by
+      (trapIf (ptr + elemSize { c.cx with direction := .lower } .string > n)).bind fun _ => ((store { c.cx with direction := .lower } ptr .string m).via c).bind fun _ => answer []) := by
     unfold dbgPre
     show ((trapIf _).bind _).bind _ = _
     rw [prog_assoc]
@@ -138,7 +143,7 @@ theorem i_errMsg (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans
     show ((trapIf _).bind _).bind _ = _
     rw [prog_assoc]
   show TWP E _ X An Go cn _ ((trapIf (ptr ≠ alignTo ptr (alignment { c.cx with direction := .lower } .string))).bind fun _ => (memLen c.cx.mem).bind fun n =>
-      (trapIf (ptr + elemSize { c.cx with direction := .lower } .string > n)).bind fun _ => (store { c.cx with direction := .lower } ptr .string m).bind fun _ => answer []) _ _ _
+      (trapIf (ptr + elemSize { c.cx with direction := .lower } .string > n)).bind fun _ => ((store { c.cx with direction := .lower } ptr .string m).via c).bind fun _ => answer []) _ _ _
   rw [← e]
   exact o_uwp hK hX h hs0 h6 h7 fun _ V' wd' s' h8 h9 h10 => i_ans hA h9 h10 h8
 
@@ -244,6 +249,11 @@ theorem i_all (hK : KOk.{0} E K) (hA : Ans E K r d An Q) (h : On E K r W d wd) (
   | errorContextNew => exact i_errNew hK hX hA h hs0 h1
   | errorContextDebugMessage => exact i_errMsg hK hX hA h hs0 h1
   | errorContextDrop => exact i_errDrop hA h hs0 h1
+  | endsNew => exact i_endsNew (xs := xs) hK hX hA h hs0 h1
+  | copy => exact i_copy hK hX hA h hs0 h1
+  | cancelCopy => exact i_cancel hK hX hA h hs0 h1
+  | dropEnd => exact i_dropEnd hK hX hA h hs0 h1
+  | forward => exact i_forward hK hX hA h hs0 h1
   | _ => exact h1.elim
 
 /-- 코어가 import를 부를 때의 규칙. 증명하는 사람은 `ImpOk`만 보이면 된다. -/

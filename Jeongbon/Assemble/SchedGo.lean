@@ -539,6 +539,10 @@ theorem pm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
       rw [ey]; refine go hs0 ?_
       have h5 := SX_unfold.2.2 _ _ _ _ _ _ (semRe (ct a) hw)
       exact twp_bind _ (twp_mono (nc_sem (ct a)) (fun _ _ _ h => h) (fun _ _ _ h => False.elim h) _ (fun _ _ _ h => h) h5)
+    case reallocBy =>
+      rw [ey]; refine go hs0 ?_
+      have h5 := SX_unfold.2.2 _ _ _ _ _ _ (semRe (ct a) hw)
+      exact twp_bind _ (twp_mono (nc_sem (ct a)) (fun _ _ _ h => h) (fun _ _ _ h => False.elim h) _ (fun _ _ _ h => h) h5)
     case call =>
       obtain ⟨e, hk, hw⟩ := hw; dsimp only at e; subst e
       rw [ey]; exact call_core hP hs0 hu hk (hw _ ‹_›)

@@ -156,6 +156,7 @@ inductive Head (m : Mach) (a : Nat) (cn : Canon) : Prog Unit → Option Ev → O
   | recv {i k oe oc m'} : Head m a cn (.recv i k) oe oc m'
   | block {i k oe oc m'} : Head m a cn (.block i k) oe oc m'
   | goto {b oe oc m'} : Head m a cn (.goto b) oe oc m'
+  | reallocBy {c o os al ns k oe oc m'} : Head m a cn (.reallocBy c o os al ns k) oe oc m'
 
 section
 variable {C : CompSpec} {K : Contracts} {J0 : C.A → store → Prop}
@@ -203,7 +204,7 @@ theorem run_inv {q : Ph C.A} {m : Mach} {a : Nat} {p : Prog Unit} {cn : Canon} (
     first
       | exact .realloc | exact .write | exact .size | exact .get | exact .put | exact .emit | exact .self | exact .resume
       | exact .waitDone | exact .done | exact .turnDone | exact .trap | exact .tableSize | exact .tableGet | exact .takes | exact .callRef
-      | exact .answer | exact .recv | exact .block | exact .goto
+      | exact .answer | exact .recv | exact .block | exact .goto | exact .reallocBy
       | exact .waitOther ‹_›
       | exact .read ‹_› | exact .call ‹_› | exact .pick ‹_› | exact .spawn ‹_› ‹_›
 

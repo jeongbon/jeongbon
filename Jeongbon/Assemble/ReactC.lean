@@ -103,7 +103,12 @@ def TakeEv (V : HV) (T : Prop) (tk : Nat → Prop) (o : Nat) (Q : Nat × Nat × 
       if x.state.resolved then V1.op T tk (.endSubtask o) fun _ V2 => Q (EventCode.SUBTASK, i, x.state.toNat) V2
       else Q (EventCode.SUBTASK, i, x.state.toNat) V1
     | _ => False
-  | some (.send _) | none => False
+  | some (.send x) => match x.w.pending with
+    | none => True
+    | some _ => match x.taken with
+      | some (ev, y) => Q ev { V with ob := upd V.ob o (some (.send y)) }
+      | none => False
+  | none => False
   | _ => True
 
 /-- 콜백의 의무: 기다리던 호출마다, 올 수 있는 사건마다 -/
@@ -254,6 +259,78 @@ theorem w_op {tk th hs L a} (h : Wk (K := K) a tk th W ⟨.up W.w, hs, L, d, non
   · rw [h2]
     exact ⟨rfl, h4.keep _ _, hk _ _ _ h5 (h.sk (h.run.sk h3 h4) h4)⟩
 
+theorem w_modEnd {tk th q hs L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {o : Nat} {x : End} (hx : W.V.ob o = some (.send x)) {g : End → End} {f : Unit → Prog β}
+    (h1 : ∀ hs', Wk (K := K) a tk th { W with V := { W.V with ob := upd W.V.ob o (some (.send (g x))) } } ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (f ()) Q ⟨q, hs', L, d, none⟩ s) :
+    TWP E (stdS E K I) X An Go cn a ((modEnd o g).bind f) Q ⟨q, hs, L, d, none⟩ s := by
+  have hb := h.run.base.rel
+  dsimp only at hb
+  have ho := (hb.ob _ _ hx).1
+  show TWP E _ X An Go cn a (Prog.bind (Prog.bind (Prog.bind (need (hs.obj o)) _) _) f) Q _ s
+  rw [ho]
+  have k1 := sk_set ho (fun h => h) (ntt_send (x := g x))
+  exact ⟨rfl, k1.keep _ _, h1 _ (h.sk (h.run.sk (hb.set hx ntt_send) k1) k1)⟩
+
+theorem w_getEnd {tk th q hs L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {o : Nat} {x : End} (hx : W.V.ob o = some (.send x)) {f : End → Prog β}
+    (h1 : TWP E (stdS E K I) X An Go cn a (f x) Q ⟨q, hs, L, d, none⟩ s) :
+    TWP E (stdS E K I) X An Go cn a ((getEnd o).bind f) Q ⟨q, hs, L, d, none⟩ s := by
+  have ho := (h.run.base.rel.ob _ _ hx).1
+  dsimp only at ho
+  show TWP E _ X An Go cn a (Prog.bind (Prog.bind (need (hs.obj o)) _) f) Q _ s
+  rw [ho]; exact h1
+
+theorem w_takeEnd {tk th q hs L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {o : Nat} {x y : End} {ev : Nat × Nat × Nat} (hx : W.V.ob o = some (.send x)) (ht : x.taken = some (ev, y))
+    {f : Nat × Nat × Nat → Prog β}
+    (hk : ∀ hs', Wk (K := K) a tk th { W with V := { W.V with ob := upd W.V.ob o (some (.send y)) } } ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (f ev) Q ⟨q, hs', L, d, none⟩ s) :
+    TWP E (stdS E K I) X An Go cn a ((getPendingEvent o).bind f) Q ⟨q, hs, L, d, none⟩ s := by
+  have hb := h.run.base.rel
+  dsimp only at hb
+  have ho := (hb.ob _ _ hx).1
+  have e1 := hs_wt hb hx
+  rw [take_eq]
+  show TWP E _ X An Go cn a (((need (hs.waitable? o)).bind _).bind f) Q _ s
+  rw [e1]
+  show TWP E _ X An Go cn a (((need x.w.pending).bind _).bind f) Q _ s
+  unfold Abi.End.taken at ht
+  cases hp : x.w.pending with
+  | none => rw [hp] at ht; cases ht
+  | some p =>
+    rw [hp] at ht
+    show TWP E _ X An Go cn a (Prog.bind (((need (hs.waitable? o)).bind fun w => putState (hs.setWaitable o { w with pending := none })).bind fun _ => takeRest o p) f) Q _ s
+    rw [e1]
+    have k1 := sk_set ho (fun h => h) (ntt_send (x := { x with w := { x.w with pending := none } }))
+    have w1 := h.sk (h.run.sk (hb.set hx ntt_send) k1) k1
+    have hu : ∀ z : End, (upd W.V.ob o (some (.send z))) o = some (.send z) := fun z => by simp [upd]
+    refine ⟨rfl, by rw [hs_setW hb hx]; exact k1.keep _ _, ?_⟩
+    rw [hs_setW hb hx]
+    cases p with
+    | subtask => cases ht
+    | stream p =>
+      cases ht
+      show TWP E _ X An Go cn a (Prog.bind (Prog.bind (getEnd o) _) f) Q _ s
+      rw [prog_assoc]
+      refine w_getEnd w1 (hu _) ?_
+      show TWP E _ X An Go cn a (Prog.bind (Prog.bind (modEnd o _) _) f) Q _ s
+      rw [prog_assoc]
+      refine w_modEnd w1 (hu _) fun hs' h2 => ?_
+      simp only [upd_upd] at h2; exact hk _ h2
+    | future p =>
+      show TWP E _ X An Go cn a (Prog.bind (Prog.bind (getEnd o) _) f) Q _ s
+      rw [prog_assoc]
+      refine w_getEnd w1 (hu _) ?_
+      dsimp only at ht ⊢
+      split at ht
+      · cases ht
+        rw [if_pos ‹_›]; show TWP E _ X An Go cn a (Prog.bind (Prog.bind (modEnd o _) _) f) Q _ s
+        rw [prog_assoc]; refine w_modEnd w1 (hu _) fun hs' h2 => ?_; simp only [upd_upd] at h2; exact hk _ h2
+      · rw [if_neg ‹_›]
+        split at ht
+        · cases ht
+          rw [if_pos ‹_›]; show TWP E _ X An Go cn a (Prog.bind (Prog.bind (modEnd o _) _) f) Q _ s
+          rw [prog_assoc]; refine w_modEnd w1 (hu _) fun hs' h2 => ?_; simp only [upd_upd] at h2; exact hk _ h2
+        · cases ht
+          rw [if_neg ‹_›]; show TWP E _ X An Go cn a (Prog.bind (Prog.bind (modEnd o _) _) f) Q _ s
+          rw [prog_assoc]; refine w_modEnd w1 (hu _) fun hs' h2 => ?_; simp only [upd_upd] at h2; exact hk _ h2
+
 /-- 사건 하나를 꺼낸다 -/
 theorem w_take {tk th hs L a} (h : Wk (K := K) a tk th W ⟨.up W.w, hs, L, d, none⟩) {o : Nat}
     {R : Nat × Nat × Nat → HV → Prop} (h1 : TakeEv W.V (CanTrap E W) (· = th.task) o R) (hp : hs.hasPendingEvent o = true) {f : Nat × Nat × Nat → Prog β}
@@ -309,7 +386,16 @@ theorem w_take {tk th hs L a} (h : Wk (K := K) a tk th W ⟨.up W.w, hs, L, d, n
             rw [if_neg hr] at h1
             exact r_getSub r1 g1 (hk _ _ _ h1 w1)
         | _ => exact h1.elim
-    | send e => unfold TakeEv at h1; rw [hx] at h1; exact h1.elim
+    | send x =>
+      have e1 := hs_wt hb hx
+      unfold TakeEv at h1; rw [hx] at h1; dsimp only at h1
+      cases hpp : x.w.pending with
+      | none => unfold HState.hasPendingEvent at hp; rw [e1] at hp; simp [hpp] at hp
+      | some pp =>
+        rw [hpp] at h1; dsimp only at h1
+        split at h1
+        · rename_i ev y ht; exact w_takeEnd h hx ht fun hs' h2 => hk _ _ _ h1 h2
+        · exact h1.elim
     | _ => unfold HState.hasPendingEvent HState.waitable? at hp; rw [ho] at hp; simp at hp
 
 

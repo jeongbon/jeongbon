@@ -486,7 +486,7 @@ def builtin (im : Import) (xs : List (CoreValType × Nat)) : Prog Unit :=
     let cx : Opts := { c.cx with direction := if readable then .lower else .lift }
     let ptr ← arg xs 1
     let n ← if stream then arg xs 2 else pure 1
-    let buffer ← guestBuffer e.t cx ptr n
+    let buffer ← guestBuffer e.t c cx ptr n
     endCopy o buffer
     outsideTurn
     if !(← getState).hasPendingEvent o && c.cx.async_ then answer [(.i32, BLOCKED)] else do
@@ -601,7 +601,7 @@ def builtin (im : Import) (xs : List (CoreValType × Nat)) : Prog Unit :=
       let ptr ← arg xs 1
       trapIf (ptr ≠ alignTo ptr (alignment cx .string))
       trapIf (ptr + elemSize cx .string > (← memLen cx.mem))
-      store cx ptr .string msg
+      (store cx ptr .string msg).via c
       answer []
     | _ => .trap
   | .errorContextDrop => do
@@ -718,6 +718,9 @@ inductive MStep (I : Iface) : Mach → Option Ev → Option CEvent → Mach → 
   | realloc {m : Mach} {a o os al ns k c} :
       m.dead = false → m.active = some a → (m.slot a).prog = some (.realloc o os al ns k, c) →
       MStep I m none none (m.run a ((reallocInvoke c o os al ns).bind k) c)
+  | reallocBy {m : Mach} {a o os al ns k c} {c' : Canon} :
+      m.dead = false → m.active = some a → (m.slot a).prog = some (.reallocBy c' o os al ns k, c) →
+      MStep I m none none (m.run a ((reallocInvoke c' o os al ns).bind k) c)
   | call {m : Mach} {a f xs ml k c} {vs : List val} :
       m.dead = false → m.active = some a → (m.slot a).prog = some (.call f xs ml k, c) → CarriesAll xs vs →
       MStep I m (some (.call (m.tid a) 0 f vs)) none

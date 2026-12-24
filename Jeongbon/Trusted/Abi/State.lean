@@ -89,18 +89,29 @@ structure Waitable where
   wset : Option Nat := none
   hasSyncWaiter : Bool := false
 
+/-- 정의(`canon`) 하나가 쓰는 코어 쪽 선택 사항 -/
+structure Canon where
+  /-- 선택 사항 (메모리 주소는 `cx.mem`) -/
+  cx : Opts
+  /-- `realloc`인 코어 export 이름 -/
+  realloc : Option String := none
+  /-- `post-return`인 코어 export 이름 -/
+  postReturn : Option String := none
+  /-- `callback`인 코어 export 이름 -/
+  callback : Option String := none
+
 /-- 버퍼. 게스트 버퍼는 이 인스턴스의 메모리 조각이고, 바깥 버퍼는 성분 바깥(호스트)이 가진 값 목록이다. -/
 inductive Buffer where
-  /-- `ReadableGuestBuffer`·`WritableGuestBuffer` -/
-  | guest (t : Option ValType) (cx : Opts) (ptr progress length : Nat)
+  /-- `ReadableGuestBuffer`·`WritableGuestBuffer`. `c`: 버퍼를 연 `canon` 정의 (바깥이 쓸 때 그 `realloc`을 쓴다) -/
+  | guest (t : Option ValType) (c : Canon) (cx : Opts) (ptr progress length : Nat)
   /-- 바깥의 버퍼: 읽을 수 있는 버퍼면 아직 줄 값들, 쓸 수 있는 버퍼면 받은 값들 -/
   | host (vals : List Val) (progress length : Nat)
 
 def Buffer.remain : Buffer → Nat
-  | .guest _ _ _ p l | .host _ p l => l - p
+  | .guest _ _ _ _ p l | .host _ p l => l - p
 
 def Buffer.progress : Buffer → Nat
-  | .guest _ _ _ p _ | .host _ p _ => p
+  | .guest _ _ _ _ p _ | .host _ p _ => p
 
 /-- 스트림·퓨처의 한쪽 끝 (`End`) -/
 structure End where
@@ -148,17 +159,6 @@ inductive Ready where
 inductive ThreadStatus where
   | running | blocked | exited
   deriving DecidableEq
-
-/-- 정의(`canon`) 하나가 쓰는 코어 쪽 선택 사항 -/
-structure Canon where
-  /-- 선택 사항 (메모리 주소는 `cx.mem`) -/
-  cx : Opts
-  /-- `realloc`인 코어 export 이름 -/
-  realloc : Option String := none
-  /-- `post-return`인 코어 export 이름 -/
-  postReturn : Option String := none
-  /-- `callback`인 코어 export 이름 -/
-  callback : Option String := none
 
 /-- 태스크가 끝날 때 결과를 받는 쪽 (`on_resolve`) -/
 inductive Resolver where

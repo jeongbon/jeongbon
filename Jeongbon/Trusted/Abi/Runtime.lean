@@ -275,33 +275,33 @@ def unitVal : Val := .record []
 /-- `ReadableBuffer.read(n)`: 값과 바뀐 버퍼 -/
 def bufferRead (b : Buffer) (n : Nat) : Prog (List Val × Buffer) :=
   match b with
-  | .guest t cx ptr progress length => match t with
+  | .guest t c cx ptr progress length => match t with
     | some et => do
       let vs ← (List.range n).mapM fun i => load cx (ptr + i * elemSize cx et) et
-      pure (vs, .guest t cx (ptr + n * elemSize cx et) (progress + n) length)
-    | none => pure (List.replicate n unitVal, .guest t cx ptr (progress + n) length)
+      pure (vs, .guest t c cx (ptr + n * elemSize cx et) (progress + n) length)
+    | none => pure (List.replicate n unitVal, .guest t c cx ptr (progress + n) length)
   | .host vals progress length => pure (vals.take n, .host (vals.drop n) (progress + n) length)
 
 /-- `WritableBuffer.write(vs)` -/
 def bufferWrite (b : Buffer) (vs : List Val) : Prog Buffer :=
   match b with
-  | .guest t cx ptr progress length => match t with
+  | .guest t c cx ptr progress length => match t with
     | some et => do
       for i in List.range vs.length do
-        store cx (ptr + i * elemSize cx et) et (vs[i]?.getD unitVal)
-      pure (.guest t cx (ptr + vs.length * elemSize cx et) (progress + vs.length) length)
-    | none => pure (.guest t cx ptr (progress + vs.length) length)
+        (store cx (ptr + i * elemSize cx et) et (vs[i]?.getD unitVal)).via c
+      pure (.guest t c cx (ptr + vs.length * elemSize cx et) (progress + vs.length) length)
+    | none => pure (.guest t c cx ptr (progress + vs.length) length)
   | .host vals progress length => pure (.host (vals ++ vs) (progress + vs.length) length)
 
 /-- `GuestBuffer.__init__`의 검사 -/
-def guestBuffer (t : Option ValType) (cx : Opts) (ptr length : Nat) : Prog Buffer := do
+def guestBuffer (t : Option ValType) (c : Canon) (cx : Opts) (ptr length : Nat) : Prog Buffer := do
   trapIf (length > TABLE_MAX_LENGTH)
   match t with
   | some et => do
     trapIf (ptr ≠ alignTo ptr (alignment cx et))
     trapIf (ptr + length * elemSize cx et > (← memLen cx.mem))
   | none => pure ()
-  pure (.guest t cx ptr 0 length)
+  pure (.guest t c cx ptr 0 length)
 
 /-! ## 스트림·퓨처 끝 (`End`) -/
 

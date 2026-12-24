@@ -215,6 +215,20 @@ def chunkBytes (cs : List (Nat × Nat)) : ByteArray :=
   cs.foldl (init := .empty) fun acc (v, l) =>
     (List.range l).foldl (init := acc) fun acc i => acc.push (v / 256 ^ i % 256).toUInt8
 
+/-- Lean이 귀납 타입 `I`마다 스스로 만드는 `I.ctorIdx`의 실행용 짝 `I.ctorIdx._impl := fun … x => getObjTagNat x`인가.
+사람이 붙인 `implemented_by`는 이 모양이 아니므로 그대로 거부된다. -/
+def isAutoCtorIdx (env : Environment) (n i : Name) : Bool :=
+  match n, env.find? n.getPrefix, env.find? i with
+  | .str ind "ctorIdx", some (.inductInfo _), some c =>
+    i == .str (.str ind "ctorIdx") "_impl" && match c.value? (allowOpaque := true) with
+      | some v => lam v
+      | none => false
+  | _, _, _ => false
+where lam : Expr → Bool
+  | .lam _ _ b _ => lam b
+  | .app (.app (.const f _) _) (.bvar 0) => f == ``getObjTagNat
+  | _ => false
+
 def checkAll (ns : Name) (wasm lockFile : System.FilePath) : IO Unit := do
   let env ← load ns
   let isSpecMod ← specModules env ns
@@ -254,7 +268,8 @@ def checkAll (ns : Name) (wasm lockFile : System.FilePath) : IO Unit := do
       | .axiomInfo _ => die s!"명세에 axiom {n}"
       | .opaqueInfo _ => die s!"명세에 opaque/partial {n}"
       | _ => pure ()
-      if (Compiler.getImplementedBy? env n).isSome then die s!"명세에 implemented_by {n}"
+      if let some i := Compiler.getImplementedBy? env n then
+        unless isAutoCtorIdx env n i do die s!"명세에 implemented_by {n}"
       if isExtern env n then die s!"명세에 extern {n}"
   ok "명세의 금지 구문 (partial, opaque, axiom, implemented_by, extern, sorry)"
   -- 6. 공리

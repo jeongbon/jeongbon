@@ -160,7 +160,7 @@ theorem moves_ones (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {φ : CW E.C 
         ∀ s', WroteL E.mi x.site.ft.result x.site.flatArgs rs s s' → φ W' s')
     (hn : ∀ W s, φ W s → ∀ u e, W.V.ob u ≠ some (.send e)) : Moves E K φ := by
   have pe : ∀ x : SubtaskObj, (pend x).site = x.site := fun x => by unfold pend; split <;> rfl
-  refine ⟨?_, ?_, fun W' s v o' _ h3 => (hC.err _ _ _ h3).elim, fun W' s c _ => hC.cancel _ _, fun W' s a b c d _ => hC.ends _ _ _ _ _, ?_, fun W s o e h => hn W s h o e⟩
+  refine ⟨?_, ?_, fun W' s v o' _ h3 => (hC.err _ _ _ h3).elim, fun W' s c _ => hC.cancel _ _, ?_, .no (fun W' s a b c d _ => hC.ends _ _ _ _ _) fun W s o e h => hn W s h o e⟩
   · intro W s o x h h1 h2
     obtain ⟨-, h3, -⟩ := hx W s o x h h1 (by rw [h2]; rfl)
     obtain ⟨h4, args, out, h5, h6, h7⟩ := hs W s o x h h1 h2
@@ -394,9 +394,13 @@ theorem moves_cover {φ : CW E.C (WT G) → store → Prop} (h : ∀ W s, φ W s
     exact ⟨a, b.mono fun _ _ _ ⟨x', c1, c2⟩ => ⟨x', c1, g3 _ _ c2⟩⟩
   errctx W s v o h1 h2 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.errctx W s v o g2 h2)
   noCancel W s c h1 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g1.noCancel W s c g2
-  noEnds W s a b c d h1 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g1.noEnds W s a b c d g2
   cancelled W s sub x h1 h2 h3 h4 h5 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.cancelled W s sub x g2 h2 h3 h4 h5)
-  noSend W s o e h1 := by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g1.noSend W s o e g2
+  ends := {
+    new := fun W s st t a h1 h2 h3 h4 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact g3 _ _ (g1.ends.new W s st t a g2 h2 h3 h4)
+    copy := fun W s e x b ev h1 h2 h3 h4 h5 h6 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.copy W s e x b ev g2 h2 h3 h4 h5 h6).imp id (·.mono fun _ _ _ => g3 _ _)
+    cancel := fun W s e x h1 h2 h3 h4 h5 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.cancel W s e x g2 h2 h3 h4 h5).imp id (·.mono fun _ _ _ => g3 _ _)
+    drop := fun W s e x h1 h2 h3 h4 h5 h6 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.drop W s e x g2 h2 h3 h4 h5 h6).imp id (·.mono fun _ _ _ => g3 _ _)
+    take := fun W s e x h1 h2 h3 h4 => by obtain ⟨ψ, g1, g2, g3⟩ := h W s h1; exact (g1.ends.take W s e x g2 h2 h3 h4).imp id (·.mono fun _ _ _ h => ⟨h.1, g3 _ _ h.2⟩) }
 
 theorem take_mono {V : HV} {T : Prop} {tk : Nat → Prop} {o : Nat} {Q Q' : Nat × Nat × Nat → HV → Prop} (h : ∀ ev V', Q ev V' → Q' ev V') (h1 : TakeEv V T tk o Q) : TakeEv V T tk o Q' := by
   unfold TakeEv at *
@@ -418,7 +422,13 @@ theorem take_mono {V : HV} {T : Prop} {tk : Nat → Prop} {o : Nat} {Q Q' : Nat 
           · rename_i h4; rw [if_pos h4]; exact HV.op_mono (fun _ _ => h _ _) h1
           · rename_i h4; rw [if_neg h4]; exact h _ _ h1
         | _ => exact h1
-    | send => exact h1
+    | send x =>
+      dsimp only at h1 ⊢
+      split at h1
+      · trivial
+      · split at h1
+        · exact h _ _ h1
+        · exact h1
     | _ => trivial
 
 /-- 시작했다는 사건 -/
