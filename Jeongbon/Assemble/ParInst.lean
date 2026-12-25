@@ -1,0 +1,177 @@
+import Jeongbon.Rules.ParFn
+import Jeongbon.Assemble.InstAt
+import Jeongbon.Assemble.ParMod
+
+/-!
+# 스레드마다 인스턴스를 만드는 모듈의 증명 재료 (무신뢰, design.md 8.12)
+
+`InstProof I m S mt U`: `ConcProof`와 같되 인스턴스가 여럿이다. 메모리는 import한 공유 메모리 하나이고, 전역과 표는 인스턴스의
+것이라 그 인스턴스를 부르는 스레드가 마음대로 읽고 쓴다. 사람은 락과 불변식, 쉬는 인스턴스의 조건 `Base`, 첫 시작 함수(메모리
+전부를 갖고 시작해 불변식을 세운다), 나중 시작 함수(불변식을 알고 시작한다), export마다의 증명을 낸다. `instVerified`가 최종 정리다.
+-/
+
+set_option linter.unusedSectionVars false
+
+namespace Jeongbon.Logic.Conc
+open Jeongbon.Wasm
+theorem Good.imp {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz} {kp : Prop}
+    {Φ Φ' : TR S.A U → state → List instr → Prop} (h : ∀ r z l, Φ r z l → Φ' r z l) :
+    ∀ (t : Tr (TX S.A U)) {c r z l}, Good S I K busy kp Φ t c r z l → Good S I K busy kp Φ' t c r z l
+  | .leaf, _, _, _, _, hg => hg
+  | .node f, c, r, z, l, hg => by
+    rcases hg with ⟨h1, h2⟩ | h1 | h1 | h1 | h1 | h1 | ⟨h1, k, h2, h3, h4⟩
+    · exact .inl ⟨h1, h _ _ _ h2⟩
+    · exact .inr (.inl h1)
+    · exact .inr (.inr (.inl (h1.mono fun _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩)))
+    · exact .inr (.inr (.inr (.inl (h1.mono fun _ _ _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩))))
+    · exact .inr (.inr (.inr (.inr (.inl (h1.mono fun _ _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩)))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inl (h1.mono fun _ _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩))))))
+    · exact .inr (.inr (.inr (.inr (.inr (.inr ⟨h1, k, h2, h3, fun d z' l' hj => ⟨(h4 d z' l' hj).1, let ⟨a, ha⟩ := (h4 d z' l' hj).2; ⟨a, Good.imp h (f a) ha⟩⟩⟩)))))
+
+/-- 끝의 조건은 약하게 할 수 있다 -/
+theorem TW.imp {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz} {kp : Prop}
+    {Φ Φ' : TR S.A U → state → List instr → Prop} (h : ∀ r z l, Φ r z l → Φ' r z l) {c r z l} (ht : TW S I K busy kp Φ c r z l) :
+    TW S I K busy kp Φ' c r z l := let ⟨t, ht⟩ := ht; ⟨t, ht.imp h t⟩
+end Jeongbon.Logic.Conc
+
+namespace Jeongbon.Assemble
+open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode
+
+section
+variable (I : Impl) (m : module) (S : ConcSpec) (mt : memtype) (U : Type) [RA U]
+
+structure InstProof where
+  tys : List (List valtype × List valtype)
+  K : Nat → Meaning (GG S.A U)
+  busy : Bz
+  Ys : List (Nat × ILoc)
+  Yn : (Ys.map (·.1)).Nodup
+  Yd : ∀ ι ι' y y', (ι, y) ∈ Ys → (ι', y') ∈ Ys → y'.a = y.a → (∃ k, inY y k ∧ inY y' k) → ι' = ι
+  g0 : U
+  g0v : RA.valid g0
+  noTrap : ∀ nm args, ¬ S.mayTrap nm args
+  /-- 쉬는 인스턴스: 그 전역과 표, 공유 메모리의 모양 (함수 표는 따로 지켜진다) -/
+  Base : moduleinst → store → Prop
+  baseV : ∀ mi s s', Base mi s → Virt s s' → Base mi s'
+  imps : importsLen m = 1 := by kernel_rfl
+  shr : isShared (memInit mt) = true := by rfl
+  inst : ∀ A, (cinst A ix1 m).isSome = true
+  sep : sepB m = true
+  /-- 인스턴스화가 도는 코드 -/
+  is0 : List instr
+  code : ∀ A, iI A m = is0
+  own0 : srcB is0 = true
+  dep0 : sdepth is0 ≤ S.depth
+  tysOk : tysI m tys = true
+  depth : 1 ≤ S.depth
+  /-- 첫 인스턴스 -/
+  start : ∀ s mi, s = iS (B0 mt) m → mi = iM (B0 mt) m → IsI m mi s → store.wf s → frame.wf ⟨[], mi⟩ → s.MEMS = [memInit mt] →
+    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z)) ∧ r.hold = [] ∧ r.debt = [] ∧
+      Splits K busy Ys (hp r.π («$sof» z)) (tokG r.tok, r.g))
+    none ⟨πall s, fun _ => none, some S.init, g0, .idle, [], []⟩ (.«%;%» s ⟨[], mi⟩) is0
+  /-- 나중 인스턴스: 전역은 처음 값이고(`IShape.glob`) 메모리는 지금 것이다 -/
+  start1 : ∀ A s mi cb, IShape m A → s = iS A m → mi = iM A m → IsI m mi s → store.wf s → frame.wf ⟨[], mi⟩ → MV [memInit mt] s.MEMS → AllSh s.MEMS →
+    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z)) ∧ r.hold = [] ∧ r.debt = [])
+      none (instR S U Ys cb) (.«%;%» s ⟨[], mi⟩) is0
+  exports : ∀ nm ∈ S.names, ∃ k t1 t2, expM m nm k = true ∧ tys[k]? = some (t1, t2) ∧
+    ∀ mi A s args cb f0 yy fa, IsI m mi s → Base mi s → store.wf s → S.req nm args → ArgsOk A args t1 → mi.FUNCS[k]? = some fa → frame.wf f0 → typeuse.wf yy →
+      (∀ v ∈ args, ownV mi v) ∧
+      TW S I K busy False (fun (r : TR S.A U) z l => CPost S U r z l ∧ («$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z)) none (callR S U Ys cb nm args) (.«%;%» s f0)
+        (args.map val.to_instr ++ [.«REF.FUNC_ADDR» fa, .CALL_REF yy])
+
+end
+
+theorem emptyInst_sub (mi : moduleinst) : SubM emptyInst mi := by constructor <;> (intro a h; cases h)
+
+theorem B0_wf {mt : memtype} (h : wfB_externtype (.MEM mt) = true) : store.wf (B0 mt) := by
+  have hm : memtype.wf mt := by have := wfB_externtype_sound h; cases this; assumption
+  refine .mk ?_ ?_ (fun x hx => ?_) ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> try (simp [B0, emptyStore]; done)
+  rw [List.mem_singleton.1 hx]; exact memInit_wf hm
+
+def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : Type} [RA U] (P : InstProof I m S mt U) {mty : moduletype}
+    (hok : Module_ok m mty) (hl : ∀ A, linkI mt mty m A = true) : { M : ConcMod I m S U // M.xs0 = [.mem mt] ∧ M.sep } := by
+  have sh : ∀ A, IShape m A := fun A => ishape (P.inst A) P.sep
+  have hmw : wfB_externtype (.MEM mt) = true := by
+    have := hl (B0 mt)
+    obtain ⟨xt, xe⟩ := mty
+    simp only [linkI, Bool.and_eq_true] at this
+    exact this.1.2
+  have key : ∀ A, store.wf A → (∃ mi, A.MEMS[0]? = some mi ∧ mi.TYPE = mt) →
+      IInstantiate I A m [.MEM 0] = some (mkConfig (iS A m) ⟨[], iM A m⟩ P.is0) ∧ store.wf (iS A m) ∧ frame.wf ⟨[], iM A m⟩ := by
+    intro A hA ⟨mi, h0, ht⟩
+    rw [← P.code A]
+    exact inst_at (sh A) (link_at hok (hl A) hA h0 ht)
+  have k0 := key (B0 mt) (B0_wf hmw) ⟨memInit mt, rfl, memInit_ty mt⟩
+  have m0 : (iS (B0 mt) m).MEMS = [memInit mt] := (sh (B0 mt)).app.mems
+  have ow : ∀ A, OwnC (iM A m) (mkConfig (iS A m) ⟨[], iM A m⟩ P.is0) := fun A => ⟨(sh A).own, ⟨.refl _, by simp⟩, srcB_own _ P.own0⟩
+  refine ⟨{
+    K := P.K, busy := P.busy, Ys := P.Ys, Yn := P.Yn, Yd := P.Yd, g0 := P.g0, g0v := P.g0v
+    sep := True
+    noTrap := fun _ => P.noTrap
+    Base := fun mi s => IsI m mi s ∧ P.Base mi s
+    baseV := fun mi s s' h hv => ⟨h.1.keep (virt_FUNCS hv), P.baseV mi s s' h.2 hv⟩
+    xs0 := [.mem mt], s1 := B0 mt, as0 := [.MEM 0]
+    alloc0 := by rw [(resolve_mem P.imps mt).1]; exact alloc_mem mt
+    s0 := iS (B0 mt) m, f0 := ⟨[], iM (B0 mt) m⟩, is0 := P.is0
+    link := k0.1
+    s0wf := k0.2.1
+    bootD := P.dep0
+    boot := ?_
+    sh0 := fun _ => by rw [m0]; intro x hx; rw [List.mem_singleton.1 hx]; exact P.shr
+    own0 := fun _ => ow _
+    rng0 := fun _ => (sh _).rng
+    boot1 := ?_
+    call := ?_ }, rfl, trivial⟩
+  · refine (P.start _ _ rfl rfl (.mk0 (sh _)) k0.2.1 k0.2.2 m0).imp fun r z l ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, ⟨(IsI.mk0 (sh _)).keep h3.1, h3.2⟩, h4⟩
+  · intro _ A hA hmv
+    rw [m0] at hmv
+    have hA0 : ∃ mi, A.MEMS[0]? = some mi ∧ mi.TYPE = mt := by
+      have hlen : 0 < A.MEMS.length := by rw [← hmv.1]; simp
+      exact ⟨_, List.getElem?_eq_getElem hlen, ((hmv.2 0 _ _ rfl (List.getElem?_eq_getElem hlen)).1.symm.trans (memInit_ty mt))⟩
+    have k1 := key A hA hA0
+    have hs0 : AllSh [memInit mt] := fun x hx => by rw [List.mem_singleton.1 hx]; exact P.shr
+    refine ⟨[.MEM 0], iS A m, ⟨[], iM A m⟩, P.is0, by rw [(resolve_mem P.imps mt).2]; rfl, k1.1, k1.2.1, (sh A).app, (sh A).new, (sh A).rng, ow A, P.dep0, fun cb => ?_⟩
+    have hmv' : MV [memInit mt] (iS A m).MEMS := by rw [(sh A).app.mems]; exact hmv
+    exact (P.start1 A _ _ cb (sh A) rfl rfl (.mk0 (sh A)) k1.2.1 k1.2.2 hmv' (hs0.mv hmv')).imp fun r z l ⟨h1, h2, h3, h4⟩ =>
+      ⟨h1, h2, ⟨(IsI.mk0 (sh _)).keep h3.1, h3.2⟩, h4⟩
+  · rintro mi A V nm args e fa s' f is hor ⟨hI, hB⟩ hA hV hnm hrq he hn ha h
+    obtain ⟨-, hvs, -⟩ : True ∧ Vs mi A V ∧ OwnS mi V := hor.resolve_left fun h => h.1 trivial
+    obtain ⟨k, t1, t2, hx, hty, hE⟩ := P.exports nm hnm
+    obtain ⟨A0, hs, hmi, hfs⟩ := id hI
+    have hfa : fa = A0.FUNCS.length + k := by subst hmi; exact hs.exp hx he hn ha
+    obtain ⟨dt, hdt, hexp, -, -⟩ := tysAux_get P.tysOk hty
+    simp only [List.getElem?_map, Option.map_eq_some_iff] at hdt
+    obtain ⟨dt, hdt, rfl⟩ := hdt
+    have hk : k < (funcsOf m).length := by
+      have h1 := (List.getElem?_eq_some_iff.mp hdt).1
+      unfold ftys at h1
+      cases h2 : (calloctypes (typesOf m)).bind fun dts => ((funcsOf m).map fidx).mapM fun x => dts[x.1]? with
+      | none => rw [h2] at h1; simp at h1
+      | some l =>
+        rw [h2] at h1
+        obtain ⟨d, -, h3⟩ := Option.bind_eq_some_iff.1 h2
+        have := mapM_length h3
+        simp only [List.length_map] at this
+        rw [← this]; exact h1
+    obtain ⟨a, fi, h1, h2, h3, h4, h5⟩ := hI.get (List.getElem?_eq_getElem hk)
+    have hka : mi.FUNCS[k]? = some fa := by rw [hmi, hs.funcs, hfa]; exact addrs_get hk
+    obtain rfl : a = fa := by rw [h1] at hka; cases hka; rfl
+    rw [hdt] at h5; cases h5
+    have hfiA : A.FUNCS[a]? = some fi := (hvs.sees.funcs a (List.mem_of_getElem? h1)).symm.trans h2
+    obtain ⟨rfl, rfl, hlen, hty', rfl⟩ := invoke_gen hfiA hexp h
+    have hyy : typeuse.wf fi.TYPE.to_typeuse := by
+      useI I, noHost
+      exact typeuse_wf_of (store_func_wf hV h2)
+    have hE' := fun cb => hE mi _ V args cb _ _ _ hI hB hV hrq (argsOk_of hlen hty') h1 frame0_wf hyy
+    refine ⟨rfl, by rw [sdepth_append, sdepth_flat (l := args.map val.to_instr) (by simp)]; simp [sdepth],
+      fun _ => ⟨⟨emptyInst_sub mi, by simp⟩, ownB_append.2 ⟨ownB_vals.2 (hE' 0).1, by simp [ownI]; exact List.mem_of_getElem? h1⟩⟩, fun cb => ?_⟩
+    rw [not_true_eq_false]
+    exact (hE' cb).2.imp fun r z l ⟨g1, g2, g3⟩ => ⟨g1, fun _ => ⟨hI.keep g2, g3⟩⟩
+
+/-- **스레드마다 인스턴스를 만드는 모듈의 최종 정리** -/
+theorem instVerified {b : Bytes} {bl : List Nat} {m : module} {mty : moduletype} {S : ConcSpec} {mt : memtype} {build : Build} {U : Type} [RA U]
+    (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mty) (hl : ∀ A, linkI mt mty m A = true)
+    (hM : ∀ I, Nonempty (InstProof I m S mt U)) : Wasm.Verified b (instSpec S mt build) :=
+  verified_inst he hv fun I => let ⟨P⟩ := hM I; ⟨(P.toMod hv.2 hl).1, (P.toMod hv.2 hl).2⟩
+
+end Jeongbon.Assemble
