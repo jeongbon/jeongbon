@@ -1,5 +1,6 @@
 import PerThreadEx.Fn.__wasm_init_tls.Body
 import PerThreadEx.Inv
+import Jeongbon.Elab.ParInit
 
 /-! `__wasm_init_tls`: 받은 자리를 TLS의 자리로 정하고 처음 값을 채운다 -/
 

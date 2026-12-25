@@ -2,7 +2,6 @@ import Jeongbon.Rules.ParFn
 import Jeongbon.Rules.Word
 import Jeongbon.Rules.Tab
 import Jeongbon.Rules.InitMem
-import Jeongbon.Elab.Tab
 import Jeongbon.Rules.Room
 import Jeongbon.Elab.Infer
 
@@ -254,8 +253,8 @@ macro_rules
   | `(tactic| tw_pi) => `(tactic| first
       | assumption
       | (intros; exact πall_own (by assumption))
-      | (intro _k _h1 _h2; simp only [TR.lock, TR.unlock, callR, instR, rng_iff, inY] at *; first | (rw [if_pos (by omega)]) | (simp; omega))
-      | (intro _k _h1 _h2; apply_assumption <;> omega))
+      | (intro _k _h1 _h2; apply_assumption <;> omega)
+      | (intro _k _h1 _h2; simp only [TR.lock, TR.unlock, callR, instR, rng_iff, inY] at *; first | (rw [if_pos (by omega)]) | (simp; omega)))
 
 macro_rules
   | `(tactic| wpe_hook) => `(tactic| first
@@ -265,10 +264,6 @@ macro_rules
       | exact mayWrite_rt (mem_x0 (by assumption))
       | (with_reducible refine shr_of ?_; (try simp only [shr_smemSet, shr_sgSet]); assumption)
       | (intro _i _hi; refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done))
-
-/-- 스레드가 자기 칸에 하는 `memory.init`: 문맥에 세그먼트의 길이 `(sdbytes S m y).length = n`이 있어야 한다 -/
-macro_rules
-  | `(tactic| wpe_ext «MEMORY.INIT») => `(tactic| (refine wp_minit_e (i := ?i) (j := ?j) (n := ?n) ?hops (by wpe_hook) ?hP ?hA ?_ ?_ ?_ ?_ ?_ ?_ ?h0 ?h1 ?_ ?h3 ?hk; (case hops => wpe_ops); (case hP => (try dsimp only); wpe_hook); (case hA => wpe_hook); (case h0 => wpe_trng); (case h1 => wpe_trng); (case h3 => first | assumption | ((try simp only [sdbytes_smemSet, sdbytes_sgSet]); omega) | wpe_trng); (case' hk => wpe_tin)))
 
 /-! ## 원자 명령의 규칙을 고르는 전술 -/
 

@@ -312,3 +312,4 @@ import Jeongbon.Tool.Co
 import Jeongbon.Logic.Pool
 import Jeongbon.Rules.Room
 import Jeongbon.Rules.InitMem
+import Jeongbon.Elab.ParInit

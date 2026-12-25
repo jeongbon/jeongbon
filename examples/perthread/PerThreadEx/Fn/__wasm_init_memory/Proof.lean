@@ -1,5 +1,6 @@
 import PerThreadEx.Fn.__wasm_init_memory.Body
 import PerThreadEx.Inv
+import Jeongbon.Elab.ParInit
 
 /-! 
 # 시작 함수의 앞부분: 데이터를 채운다
