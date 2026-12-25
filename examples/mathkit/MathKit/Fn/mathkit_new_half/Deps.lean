@@ -2,5 +2,6 @@
 import Jeongbon.Tool.Fn
 import MathKit.Fn.mathkit_new_half.Body
 import MathKit.Layout
+import MathKit.Fn.__rustc___rust_no_alloc_shim_is_unstable_v2.Proof
 import MathKit.Fn.jb_alloc.Proof
-import MathKit.Fn.core_panicking_panic_nounwind_fmt.Proof
+import MathKit.Fn.alloc_alloc_handle_alloc_error.Proof

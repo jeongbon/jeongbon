@@ -11,7 +11,7 @@ theorem thread {I : Impl} {cb : Nat} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 
     {lo tb a : Nat} {S : store} {f0 : frame} (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[some (i32v n), some (i32v j), some (i32v 0)], m⟩)) (hB : Base m S) (hmem : m.MEMS[0]? = some 0) (hZ : Zone m S lo tb a) :
     TW perthread I K busy False (fun r z l => CPost perthread T3 r z l ∧ («$sof» z).FUNCS = S.FUNCS ∧ Base m («$sof» z) ∧ Keeps perthread T3 (Rest m) r («$sof» z)) none (callP perthread T3 Ys cb "digit" [i32v n, i32v j] (own lo tb) RA.unit) (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 1 ⟨[some (i32v n), some (i32v j), some (i32v 0)], m⟩ [.«LABEL_%{%}%» 1 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 perthread.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 perthread.depth := .nil (Nat.le_refl _)
   obtain ⟨hsh, hlen⟩ := id hB
   obtain ⟨hr1, hr2, hn', hsp, htls, hw0, hw1⟩ := id hZ
   have hπ : ∀ k, tb - 32 ≤ k → k < tb → (callP perthread T3 Ys cb "digit" [i32v n, i32v j] (own lo tb) RA.unit).π (0, k) = some 1 := fun k h1 h2 => own_in (by omega) (by omega)

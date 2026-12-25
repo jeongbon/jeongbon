@@ -487,7 +487,7 @@ elab "wpe_divmod" : tactic => withMainContext do
 macro_rules
   | `(tactic| wpe_fin_hook) => `(tactic| wpe_safe (wpe_divmod))
 
-/-- 사후조건 닫기: ∧와 →를 나누고, 저장소에 관한 조각을 꼴마다 닫는다 -/
+/-- 사후조건 닫기: ∧와 →를 나누고, 저장소에 관한 조각을 꼴마다 닫는다. 갈래마다 `wpe_safe`: 하나가 재귀 상한에 걸려도 다음 갈래로 간다. -/
 macro "wpe_fin" : tactic => `(tactic| (
   (try simp only [wpe_unfold])
   (try wpe_kept_facts)
@@ -498,18 +498,18 @@ macro "wpe_fin" : tactic => `(tactic| (
     | (wpe_is_and; constructor)
     | (with_reducible refine ⟨_, And.intro rfl ?_⟩)
     | (wpe_forall; intro _h; try (exfalso; simp only [not_true_eq_false] at _h; done))
-    | wpe_rfl
+    | wpe_safe (wpe_rfl)
     | (with_reducible assumption)
-    | wpe_omega
-    | wpe_world
-    | ((try simp only [wpe_keep]); first | (with_reducible assumption) | (with_reducible apply World.funcs; with_reducible assumption))
-    | (wpe_memok; done)
-    | (wpe_glob; done)
-    | (wpe_eff; done)
-    | wpe_copied
+    | wpe_safe (wpe_omega)
+    | wpe_safe (wpe_world)
+    | wpe_safe ((try simp only [wpe_keep]); first | (with_reducible assumption) | (with_reducible apply World.funcs; with_reducible assumption))
+    | wpe_safe (wpe_memok; done)
+    | wpe_safe (wpe_glob; done)
+    | wpe_safe (wpe_eff; done)
+    | wpe_safe (wpe_copied)
     | (wpe_fin_hook; done)
-    | (simp (disch := wpe_mrng) only [wpe_ld]; first | done | (with_reducible assumption) | wpe_omega)
-    | wpe_mrng
-    | (wpe_congr; done))))
+    | wpe_safe (simp (disch := wpe_mrng) only [wpe_ld]; first | done | (with_reducible assumption) | wpe_omega)
+    | wpe_safe (wpe_mrng)
+    | wpe_safe (wpe_congr; done))))
 
 end Jeongbon.Lib

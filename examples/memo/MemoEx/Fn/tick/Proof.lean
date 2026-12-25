@@ -11,7 +11,7 @@ theorem thread {I : Impl} {cb : Nat} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 
     {S : store} {f0 : frame} (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩)) (hB : Base m S) :
     TW memo I K busy False (fun r z l => CPost memo Unit r z l ∧ («$sof» z).FUNCS = S.FUNCS ∧ Base m («$sof» z)) none (callR memo Unit Ys cb "tick" []) (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 1 ⟨[], m⟩ [.«LABEL_%{%}%» 1 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 memo.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 memo.depth := .nil (Nat.le_refl _)
   obtain ⟨hsh, hlen, -⟩ := id hB
   unfold body; simp only [hm0]
   tw_go

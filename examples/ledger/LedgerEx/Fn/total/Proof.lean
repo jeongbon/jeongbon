@@ -14,7 +14,7 @@ theorem thread {I : Impl} {K busy} {cb : Nat} {m : moduleinst} {Fs} (ι : Ix) (h
     (hR : Rdy r y0 D0 0 cb) (hho : r.hold = []) (hst : r.st = .pend "total" []) (hEv : Env m Fs S) :
     TW ledger I K busy True (CPost ledger Unit) none r (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 1 ⟨[some (.CONST .I32 (uN.«%» 0))], m⟩ [.«LABEL_%{%}%» 1 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 ledger.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 ledger.depth := .nil (Nat.le_refl _)
   obtain ⟨hw, hmem, hsh, hlen, hfs⟩ := id hEv
   have hho' : (0 :: r.hold).erase 0 = [] := by rw [hho]; rfl
   unfold body; simp only [hm0, hf0', hf1']

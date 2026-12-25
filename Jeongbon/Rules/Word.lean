@@ -108,7 +108,7 @@ variable {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Opti
 
 /-- **공유 단어에 하는 원자 명령 하나** -/
 theorem tw_shared (hW : WordAt K busy ι y R) (hv : AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) y vw (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]))
-    (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
+    (hE : CxFits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
     (hsh : Shr S0 y.a) (hb : y.off + y.len ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY y i → r.π (y.a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a) (hd : ∀ w, sdepth (b' w) + 1 ≤ dp)
     (ok : ∀ S' w u, R u w → w < 2 ^ (8 * y.len) → state.wf (.«%;%» S' f) → Virt S0 S' → SameOut (fun _ => false) y S0 S' →

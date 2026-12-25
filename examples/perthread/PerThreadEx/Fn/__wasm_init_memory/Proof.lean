@@ -17,7 +17,7 @@ set_option Elab.async false
 
 set_option maxHeartbeats 0 in
 theorem first {I : Impl} {K busy} {m : moduleinst} {Fs} (ι : Ix) (hm0 : ι.mem 0 = x0) (hg0 : ι.g 0 = .«%» 1) (hd0 : ι.data 0 = .«%» 0)
-    {Φ c r} {S : store} {f0 : frame} {E : Cx} {dq : Nat} (hE : Fits E dq perthread.depth) (hd : 1 ≤ dq) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩))
+    {Φ c r} {S : store} {f0 : frame} {E : Cx} {dq : Nat} (hE : CxFits E dq perthread.depth) (hd : 1 ≤ dq) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩))
     (h : initC1 m Fs [] c r S fun c' r' S' vs => TW perthread I K busy False Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) :
     TW perthread I K busy False Φ c r (.«%;%» S f0) (plug E [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
   obtain ⟨-, rfl, hπ, hEv, h0, hk⟩ := h
@@ -77,7 +77,7 @@ theorem first {I : Impl} {K busy} {m : moduleinst} {Fs} (ι : Ix) (hm0 : ι.mem 
 
 set_option maxHeartbeats 0 in
 theorem later {I : Impl} {cb : Nat} {m : moduleinst} {Fs} (ι : Ix) (hm0 : ι.mem 0 = x0) (hg0 : ι.g 0 = .«%» 1) (hd0 : ι.data 0 = .«%» 0)
-    {Φ c r} {S : store} {f0 : frame} {E : Cx} {dq : Nat} (hE : Fits E dq perthread.depth) (hd : 1 ≤ dq) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩))
+    {Φ c r} {S : store} {f0 : frame} {E : Cx} {dq : Nat} (hE : CxFits E dq perthread.depth) (hd : 1 ≤ dq) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩))
     (h : initC2 m Fs cb [] c r S fun c' r' S' vs => TW perthread I K busy False Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) :
     TW perthread I K busy False Φ c r (.«%;%» S f0) (plug E [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
   obtain ⟨-, rfl, hN, hEv, hk⟩ := h

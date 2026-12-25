@@ -6,7 +6,7 @@ open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Elab Jeongbon.Rul
 
 set_option maxHeartbeats 0 in
 theorem thread {I : Impl} {K busy} {cb d : Nat} {m : moduleinst} {Fs} (ι : Ix) (hm0 : ι.mem 0 = x0) (L : Lock0 K busy m)
-    {kp Φ c r} {S : store} {f0 : frame} {E : Cx} (hE : Fits E d ledger.depth) (hd : 1 ≤ d) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩))
+    {kp Φ c r} {S : store} {f0 : frame} {E : Cx} (hE : CxFits E d ledger.depth) (hd : 1 ≤ d) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[], m⟩))
     (h : unlockC (Env m Fs) y0 D0 (Inv0 m) 0 cb true [] c r S fun c' r' S' vs => TW ledger I K busy kp Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) :
     TW ledger I K busy kp Φ c r (.«%;%» S f0) (plug E [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
   obtain ⟨-, s, s', st', hR, hEv, hlin, hInv, hk⟩ := h

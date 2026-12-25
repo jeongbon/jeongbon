@@ -65,19 +65,19 @@ theorem nfr_app : ∀ (E E' : List Lay), nfr (E ++ E') = nfr E + nfr E'
   | .hd _ _ _ _ :: E, E' => nfr_app E E'
 
 /-- 껍질 `E`가 옳고, 깊이 `dp`까지를 채우면 모두 `D` 안이다 -/
-structure FitsL (E : List Lay) (dp D : Nat) : Prop where
+structure CxFitsL (E : List Lay) (dp D : Nat) : Prop where
   wf : ∀ y ∈ E, y.wf
   fr : nfr E + dp ≤ D
   dep : ∀ l, sdepth l ≤ dp → sdepth (plugL E l) ≤ D
 
-theorem FitsL.nil {dp D : Nat} (h : dp ≤ D) : FitsL [] dp D := ⟨fun _ h => (nomatch h), by simpa [nfr] using h, fun _ h' => Nat.le_trans h' h⟩
+theorem CxFitsL.nil {dp D : Nat} (h : dp ≤ D) : CxFitsL [] dp D := ⟨fun _ h => (nomatch h), by simpa [nfr] using h, fun _ h' => Nat.le_trans h' h⟩
 
-theorem FitsL.app {E E' : List Lay} {dp dq D : Nat} (h : FitsL E dp D) (h' : FitsL E' dq dp) : FitsL (E ++ E') dq D where
+theorem CxFitsL.app {E E' : List Lay} {dp dq D : Nat} (h : CxFitsL E dp D) (h' : CxFitsL E' dq dp) : CxFitsL (E ++ E') dq D where
   wf y hy := (List.mem_append.1 hy).elim (h.wf y) (h'.wf y)
   fr := by have := h.fr; have := h'.fr; rw [nfr_app]; omega
   dep l hl := by rw [plugL_app]; exact h.dep _ (h'.dep l hl)
 
-theorem FitsL.mono {E : List Lay} {dp dq D : Nat} (h : FitsL E dp D) (hq : dq ≤ dp) : FitsL E dq D :=
+theorem CxFitsL.mono {E : List Lay} {dp dq D : Nat} (h : CxFitsL E dp D) (hq : dq ≤ dp) : CxFitsL E dq D :=
   ⟨h.wf, by have := h.fr; omega, fun l hl => h.dep l (Nat.le_trans hl hq)⟩
 
 theorem wfL_one' {i : instr} (h : instr.wf i) : WfL [i] := by simp only [WfL, List.mem_singleton, forall_eq]; exact h
@@ -189,29 +189,29 @@ theorem inFr_push {F : frame} (E : Cx) (n : Nat) (f : frame) (E' : List Lay) (V 
   simp only [inFr, Cx.push, inFrL_app, inFrL]
 
 /-- 자리 `E`가 옳고, 깊이 `dp`까지를 채우면 모두 `D` 안이다 -/
-structure Fits (E : Cx) (dp D : Nat) : Prop where
-  l : FitsL E.L dp D
+structure CxFits (E : Cx) (dp D : Nat) : Prop where
+  l : CxFitsL E.L dp D
   av : AllVal E.V
   wv : WfL E.V
   wr : WfL E.R
   dr : sdepth E.R ≤ dp
 
-theorem Fits.nil {dp D : Nat} (h : dp ≤ D) : Fits .nil dp D := ⟨.nil h, by simp [AllVal], by simp [WfL], by simp [WfL], by simp⟩
+theorem CxFits.nil {dp D : Nat} (h : dp ≤ D) : CxFits .nil dp D := ⟨.nil h, by simp [AllVal], by simp [WfL], by simp [WfL], by simp⟩
 
 theorem sdepth_allVal {V : List instr} (h : AllVal V) (hw : WfL V) : sdepth V = 0 := by
   obtain ⟨vs, rfl, -⟩ := vals_of_allVal h hw; exact sdepth_vals vs
 
-theorem Fits.dep {E : Cx} {dp D : Nat} (h : Fits E dp D) (l : List instr) (hl : sdepth l ≤ dp) : sdepth (plug E l) ≤ D := by
+theorem CxFits.dep {E : Cx} {dp D : Nat} (h : CxFits E dp D) (l : List instr) (hl : sdepth l ≤ dp) : sdepth (plug E l) ≤ D := by
   refine h.l.dep _ ?_
   rw [sdepth_append, sdepth_append, sdepth_allVal h.av h.wv]; have := h.dr; omega
 
-theorem plug_wf {E : Cx} {dp D : Nat} {l : List instr} (h : Fits E dp D) (hl : WfL l) : WfL (plug E l) :=
+theorem plug_wf {E : Cx} {dp D : Nat} {l : List instr} (h : CxFits E dp D) (hl : WfL l) : WfL (plug E l) :=
   plugL_wf h.l.wf (wfL_append.mpr ⟨wfL_append.mpr ⟨h.wv, hl⟩, h.wr⟩)
 
-theorem inFr_wf {E : Cx} {dp D : Nat} {F : frame} (h : Fits E dp D) (hF : frame.wf F) : frame.wf (inFr F E) := inFrL_wf h.l.wf hF
+theorem inFr_wf {E : Cx} {dp D : Nat} {F : frame} (h : CxFits E dp D) (hF : frame.wf F) : frame.wf (inFr F E) := inFrL_wf h.l.wf hF
 
-theorem Fits.push {E : Cx} {n : Nat} {f : frame} {E' : List Lay} {V R : List instr} {dp dq D : Nat} (h : Fits E dp D)
-    (h' : FitsL (.fr n f [] [] :: E') dq dp) (hV : AllVal V) (wV : WfL V) (wR : WfL R) (dR : sdepth R ≤ dq) : Fits (E.push n f E' V R) dq D := by
+theorem CxFits.push {E : Cx} {n : Nat} {f : frame} {E' : List Lay} {V R : List instr} {dp dq D : Nat} (h : CxFits E dp D)
+    (h' : CxFitsL (.fr n f [] [] :: E') dq dp) (hV : AllVal V) (wV : WfL V) (wR : WfL R) (dR : sdepth R ≤ dq) : CxFits (E.push n f E' V R) dq D := by
   refine ⟨h.l.app (E' := .fr n f E.V E.R :: E') ⟨?_, h'.fr, fun l hl => ?_⟩, hV, wV, wR, dR⟩
   · intro y hy
     rcases List.mem_cons.1 hy with rfl | hy
@@ -221,7 +221,7 @@ theorem Fits.push {E : Cx} {n : Nat} {f : frame} {E' : List Lay} {V R : List ins
     simp only [plugL, Lay.put, sdepth_append, sdepth_nil] at h1 ⊢
     have := sdepth_allVal h.av h.wv; have := h.dr; omega
 
-theorem focus_plug {n : Nat} {f g : frame} {vs : List instr} {i : instr} {b : List instr} {E : Cx} {F : frame} {k} {dp D : Nat} (hE : Fits E dp D)
+theorem focus_plug {n : Nat} {f g : frame} {vs : List instr} {i : instr} {b : List instr} {E : Cx} {F : frame} {k} {dp D : Nat} (hE : CxFits E dp D)
     (h : focus f b = some (g, vs, i, k)) : focus F (plug E [.«FRAME_%{%}%» n f b]) = some (g, vs, i, fun x => plug E [.«FRAME_%{%}%» n f (k x)]) := by
   refine focus_plugL (k := fun x => E.V ++ [.«FRAME_%{%}%» n f (k x)] ++ E.R) hE.l.wf ?_
   unfold focus at h ⊢
@@ -230,7 +230,7 @@ theorem focus_plug {n : Nat} {f g : frame} {vs : List instr} {i : instr} {b : Li
 
 /-- 자리 안의 실행을 바깥째로 -/
 theorem wpa_plug {I : Impl} {dp D : Nat} {E : Cx} {F : frame} {R : Foot} {Ψ : store → List instr → Prop} {S0 : store} {l : List instr}
-    (hE : Fits E dp D) (hF : frame.wf F) (hd : D ≤ R.dep)
+    (hE : CxFits E dp D) (hF : frame.wf F) (hd : D ≤ R.dep)
     (h : WPA I { R with dep := dp } (fun z l => state.wf z ∧ «$fof» z = inFr F E ∧ Ψ («$sof» z) l) (.«%;%» S0 (inFr F E)) (E.V ++ l ++ E.R)) :
     WPA I R (fun z l' => state.wf z ∧ «$fof» z = F ∧ ∃ l, l' = plugL E.L l ∧ Ψ («$sof» z) l) (.«%;%» S0 F) (plug E l) :=
   wpa_plugL hE.l.wf hF (Nat.le_trans hE.l.fr hd) h

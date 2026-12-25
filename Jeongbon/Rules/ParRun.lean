@@ -23,7 +23,7 @@ variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.
 abbrev Rd (S : ConcSpec) {U : Type} [RA U] (kp : Prop) (r : TR S.A U) (c : Option Cls) (S0 : store) (dp : Nat) : Foot := { Rt S kp r c S0 with dep := dp }
 
 /-- 자리 `E` 안에서 목록 `l`을 순차로 돈다 -/
-theorem tw_in {l : List instr} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hl : sdepth l ≤ dp)
+theorem tw_in {l : List instr} (hE : CxFits E dp S.depth) (hf0 : frame.wf f0) (hl : sdepth l ≤ dp)
     (h : WPA I (Rd S kp r c S0 dp) (fun z l' => state.wf z ∧ «$fof» z = inFr f0 E ∧ (KR kp S0 («$sof» z) → (sdepth (plugL E.L l') ≤ S.depth ∨ Mt S r c) →
       TW S I K busy kp Φ c r (.«%;%» («$sof» z) f0) (plugL E.L l'))) (.«%;%» S0 (inFr f0 E)) (E.V ++ l ++ E.R)) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E l) := by
@@ -51,7 +51,7 @@ theorem land_mk' (hz : state.wf (.«%;%» S1 f)) (h : state.wf (.«%;%» S1 f) �
     Land S I K busy kp Φ c r f0 E n S0 (.«%;%» S1 f) b := ⟨hz, fun h1 _ => h hz h1⟩
 
 /-- 껍질과 프레임 안의 순차 구간. 끝의 조건은 프레임 안의 상태와 목록으로 적는다. -/
-theorem wpa_ctx {Ψ : state → List instr → Prop} {S1 : store} (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (hd : 1 ≤ dp)
+theorem wpa_ctx {Ψ : state → List instr → Prop} {S1 : store} (hE : CxFits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (hd : 1 ≤ dp)
     (h : WPA I (Rd S kp r c S1 dp).down (fun z b => state.wf z ∧ Ψ z b) (.«%;%» S0 f) b) :
     WPA I (Rt S kp r c S1) (fun z l => state.wf z ∧ ∃ S' f' b', z = .«%;%» S' f0 ∧ l = plug E [.«FRAME_%{%}%» n f' b'] ∧ state.wf (.«%;%» S' f') ∧ Ψ (.«%;%» S' f') b')
       (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
@@ -71,7 +71,7 @@ theorem wpa_ctx {Ψ : state → List instr → Prop} {S1 : store} (hE : Fits E d
   cases h2
   exact ⟨hw, _, _, _, rfl, rfl, h3, h4⟩
 
-theorem tw_run (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (hd : sdepth b + 1 ≤ dp)
+theorem tw_run (hE : CxFits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (hd : sdepth b + 1 ≤ dp)
     (h : WPA I (Rd S kp r c S0 dp).down (Land S I K busy kp Φ c r f0 E n S0) (.«%;%» S0 f) b) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   refine tw_of_wp (S0 := S0) ?_ (.refl _ _) (.inl (hE.dep _ (by simpa [sdepth] using hd)))
@@ -84,7 +84,7 @@ theorem tw_run (hE : Fits E dp S.depth) (hf0 : frame.wf f0) (hf : frame.wf f) (h
   exact ⟨h1, h3⟩
 
 /-- 함수가 끝난 자리: 부른 쪽으로 돌아간다 -/
-theorem land_end {Q : store → List val → Prop} {z : state} (hE : Fits E dp S.depth) (h1 : 1 ≤ dp) (hf0 : frame.wf f0) (h : FnEnd n Q z b)
+theorem land_end {Q : store → List val → Prop} {z : state} (hE : CxFits E dp S.depth) (h1 : 1 ≤ dp) (hf0 : frame.wf f0) (h : FnEnd n Q z b)
     (hQ : ∀ S' vs, Q S' vs → store.wf S' → (∀ v ∈ vs, val.wf v) → TW S I K busy kp Φ c r (.«%;%» S' f0) (plug E (vs.map val.to_instr))) : Land S I K busy kp Φ c r f0 E n S0 z b := by
   obtain ⟨hz, ws, vs, hws, hvs, hl, hQ', hend⟩ := h
   refine ⟨hz, fun _ hd => ?_⟩
@@ -118,7 +118,7 @@ theorem land_end {Q : store → List val → Prop} {z : state} (hE : Fits E dp S
 
 /-- `args; ref.func_addr a; call_ref`에서 본문으로 -/
 theorem tw_enter_fn {a : addr} {yy : typeuse} {fi : funcinst} {x : idx} {ts : List valtype} {body : List instr} {t1 t2 : List valtype} {ds : List (Option val)}
-    {args : List val} (hE : Fits E dp S.depth) (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hfi : S0.FUNCS[a]? = some fi) (hyy : typeuse.wf yy)
+    {args : List val} (hE : CxFits E dp S.depth) (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hfi : S0.FUNCS[a]? = some fi) (hyy : typeuse.wf yy)
     (hargs : ∀ v ∈ args, val.wf v) (hl : args.length = t1.length) (hd : 1 ≤ dp)
     (h : state.wf (.«%;%» S0 (callFrame fi args ds)) →
       TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
@@ -141,7 +141,7 @@ theorem tw_enter_fn {a : addr} {yy : typeuse} {fi : funcinst} {x : idx} {ts : Li
 
 /-- `args; call x`에서 본문으로 -/
 theorem tw_call_fn {a : addr} {fi : funcinst} {x y : idx} {ts : List valtype} {body : List instr} {t1 t2 : List valtype} {ds : List (Option val)}
-    {args : List val} (hE : Fits E dp S.depth) (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hy : idx.wf y) (hx : (inFr f0 E).MODULE.FUNCS[uval y]? = some a)
+    {args : List val} (hE : CxFits E dp S.depth) (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hy : idx.wf y) (hx : (inFr f0 E).MODULE.FUNCS[uval y]? = some a)
     (hfi : S0.FUNCS[a]? = some fi) (hargs : ∀ v ∈ args, val.wf v) (hl : args.length = t1.length) (hd : 1 ≤ dp)
     (h : state.wf (.«%;%» S0 (callFrame fi args ds)) →
       TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
@@ -180,11 +180,11 @@ theorem tw_call_fn {a : addr} {fi : funcinst} {x y : idx} {ts : List valtype} {b
 
 /-- 도는 함수 안의 `call`: 부른 자리를 덧붙여 본문으로 들어간다 -/
 theorem tw_call {a : addr} {fi : funcinst} {x y : idx} {ts : List valtype} {body : List instr} {t1 t2 : List valtype} {ds : List (Option val)}
-    (E' : List Lay) (V R : List instr) (args : List val) (dq : Nat) (hE : Fits E dp S.depth) (hE' : FitsL (.fr n f [] [] :: E') dq dp) (hV : AllVal V) (wV : WfL V) (wR : WfL R) (dR : sdepth R ≤ dq)
+    (E' : List Lay) (V R : List instr) (args : List val) (dq : Nat) (hE : CxFits E dp S.depth) (hE' : CxFitsL (.fr n f [] [] :: E') dq dp) (hV : AllVal V) (wV : WfL V) (wR : WfL R) (dR : sdepth R ≤ dq)
     (hb : b = plugL E' (V ++ (args.map val.to_instr ++ [.CALL y]) ++ R))
     (hF : FnFacts fi x ts body t1 t2 ds) (hS : store.wf S0) (hf0 : frame.wf f0) (hy : idx.wf y) (hx : (inFrL f E').MODULE.FUNCS[uval y]? = some a)
     (hfi : S0.FUNCS[a]? = some fi) (hargs : ∀ v ∈ args, val.wf v) (hl : args.length = t1.length) (hd : 1 ≤ dq)
-    (h : Fits (E.push n f E' V R) dq S.depth → state.wf (.«%;%» S0 (callFrame fi args ds)) →
+    (h : CxFits (E.push n f E' V R) dq S.depth → state.wf (.«%;%» S0 (callFrame fi args ds)) →
       TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug (E.push n f E' V R) [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   subst hb
