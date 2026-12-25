@@ -21,10 +21,10 @@ structure SiL (C : RSpec) {Λ : Type} (sts : (Nat → Option Λ) → C.W) (mk : 
   cancel : ∀ f d vs b, f e = some (mk ⟨d, some vs, false, b⟩) → C.next (sts f) (.cancelCopy e) = sts f
   drop : ∀ f d b, f e = some (mk ⟨d, none, false, b⟩) → C.next (sts f) (.dropEnd e) = sts (upd f e (some (mk ⟨d, none, true, b⟩)))
   /-- 바깥이 제가 쥔 읽는 끝에서 닫힘을 본다 -/
-  seen : ∀ f d c p, f e = some (mk ⟨d, none, true, false⟩) → C.ok (sts f) (.copied o c p []) ∧ C.next (sts f) (.copied o c p []) = sts (upd f e (some (mk ⟨d, none, true, true⟩)))
+  seen : ∀ f d c p, f o = none → f e = some (mk ⟨d, none, true, false⟩) → C.ok (sts f) (.copied o c p []) ∧ C.next (sts f) (.copied o c p []) = sts (upd f e (some (mk ⟨d, none, true, true⟩)))
   /-- 읽는 끝은 건네기만 한다 -/
-  noRead : ∀ f l n, f e = some (mk l) → ¬ C.req (sts f) (.read o n)
-  noDrop : ∀ f l, f e = some (mk l) → ¬ C.req (sts f) (.dropEnd o)
+  noRead : ∀ f l n, f o = none → f e = some (mk l) → ¬ C.req (sts f) (.read o n)
+  noDrop : ∀ f l, f o = none → f e = some (mk l) → ¬ C.req (sts f) (.dropEnd o)
 
 /-- 성분이 읽는 끝을 먼저 버릴 수 있으면: 쉬던 바깥이 그 소식을 받는다 -/
 def SiG (C : RSpec) {Λ : Type} (sts : (Nat → Option Λ) → C.W) (mk : Led → Λ) (e : Nat) : Prop :=
@@ -57,6 +57,9 @@ inductive WrD (t : ValType) : End → Led → Prop
 /-- 성분이 읽는 끝을 버린 스트림 -/
 def sInD (mk : Led → Λ) (t : ValType) (o e : Nat) : Chan Λ := ⟨o, e, fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0, l = some (mk l0) ∧ WrD t y l0⟩
 
+/-- 두 끝이 다 닫힌 채널. 명세의 장부가 어떻게 끝났는지를 안다 -/
+def cGone (o e : Nat) (φ : Option Λ → Prop) : Chan Λ := ⟨o, e, fun l got x y => got = [] ∧ x.outside = false ∧ y.outside = false ∧ φ l⟩
+
 /-! ## 내보내는 스트림 -/
 
 /-- 성분이 쓰고 바깥이 읽는다. `mi`: 읽는 끝을 아직 성분이 쥐고 있으면 그 핸들. `cur`: 지금 하는 쓰기. `sent`: 지난 쓰기들로 건너간 값 -/
@@ -71,12 +74,16 @@ end
 section
 variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ P : Type} {sts : (Nat → Option Λ) → E.C.W} {pr : Nat → List Nat} {M : (Nat → List Val) → store → Prop} {t : ValType} {R : Rd} {o e g h : Nat}
 
+theorem cGone_ok {φ : Option Λ → Prop} : (cGone o e φ : Chan Λ).Ok E K G sts pr M := by
+  rintro - _ W s f got x y - - - - - - ⟨-, h1, h2, -⟩ - -
+  exact ⟨fun h => (by rw [h1] at h; cases h), fun h => (by rw [h2] at h; cases h)⟩
+
 theorem not_req {φ : CW E.C G → store → Prop} {W : CW E.C G} {s : store} {u : Nat} {x : End} (h : x.outside = false) : x.outside = true → (∀ v, u ∉ pr v) → Lq E K φ W s u x := fun h' => by rw [h] at h'; cases h'
 
 /-- 받는 스트림의 바깥 차례 -/
 theorem sIn_ok {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : SiL E.C sts mk o e) (ht : ∀ n, PlainTs (List.replicate n t) = true) (hpm : R.pm = true → ∃ u, o ∈ pr u) (hD : ∀ f, bf = some f → ∀ got, Dst K t f fun xs s => M (upd got e xs) s) :
     (sIn mk t R bf rcv o e).Ok E K G sts pr M := by
-  rintro hne φ W s f got rd wr hw hp hn a1 a2 ⟨l, hl, hwr, hr⟩ hM hφ
+  rintro hne φ W s f got rd wr hw hp hn hoo a1 a2 ⟨l, hl, hwr, hr⟩ hM hφ
   dsimp only [sIn] at hne a1 a2 hl hwr hr hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
   have hD' : ∀ b, bf = some b → Dst K t b fun xs s => M (upd got e xs) s := fun b h => hD b h got
@@ -89,14 +96,14 @@ theorem sIn_ok {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : SiL E.
   · obtain ⟨_, _, _, _, rfl⟩ := hr.rd
     rcases h4 with ⟨h, -⟩ | ⟨-, k, -, -, rfl⟩
     · cases h
-    · rw [hw] at h5; exact (hS.noRead _ _ _ hl h5).elim
+    · rw [hw] at h5; exact (hS.noRead _ _ _ hoo hl h5).elim
   · cases hr with
     | idle => cases h3
     | shut => cases h3
     | done => cases h3
     | wait _ h _ => rw [rdE_out, h] at h2; cases h2
     | told h => rw [rdE_out, h] at h2; cases h2
-  · rw [hw] at h5; exact (hS.noDrop _ _ hl h5).elim
+  · rw [hw] at h5; exact (hS.noDrop _ _ hoo hl h5).elim
   · obtain ⟨_, _, _, _, he⟩ := hr.rd
     have ho : R.own = false := by rw [he, rdE_out] at h2; simpa using h2
     obtain ⟨d, rfl, h⟩ := take_rd (K := K) (cn := defaultCanon) (T := E.C.ok W.w .trap) (tk := fun _ => False) (V := W.V) (Mm := fun xs s => M (upd got e xs) s) hne hwr h3 hr ho (by cases hq : R.pm <;> first | rfl | (obtain ⟨u', hu'⟩ := hpm hq; exact (hz u' hu').elim)) hM'
@@ -105,8 +112,8 @@ theorem sIn_ok {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : SiL E.
     rintro ⟨c, p, g⟩ V' s' ⟨rfl, h⟩
     dsimp only
     rw [hw]
-    refine ⟨(hS.seen _ _ _ _ hl).1, ?_⟩
-    rw [(hS.seen _ _ _ _ hl).2]; exact back _ _ _ h
+    refine ⟨(hS.seen _ _ _ _ hoo hl).1, ?_⟩
+    rw [(hS.seen _ _ _ _ hoo hl).2]; exact back _ _ _ h
   · rcases h4 with ⟨-, vs, -, hv, rfl, rfl⟩ | ⟨h, -⟩
     · have hfit : ∀ v ∈ vs, Fits AnyH t v := by
         obtain ⟨_, _, _, _, rfl⟩ := hwr.wr
@@ -157,7 +164,7 @@ theorem sIn_ok {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : SiL E.
 /-- 내보내는 스트림의 바깥 차례 -/
 theorem sOut_ok {mk : Hst P → Λ} {al fi : P → List Val → Prop} {p : P} {mi : Option Nat} {cur : Option (Buf × List Val)} {sent : List Val} (hS : SoL E.C al fi sts mk) (hp : Till al p sent cur) (hL : ∀ b xs, cur = some (b, xs) → ∀ got, Lds K t b xs (M got)) :
     (sOut mk al t R p mi cur sent g h).Ok E K G sts pr M := by
-  rintro hne φ W s f got gw hr hw hpr hn a1 a2 ⟨hg, gone, arr, l, hl, g1, g2, g3⟩ hM hφ
+  rintro hne φ W s f got gw hr hw hpr hn hoo a1 a2 ⟨hg, gone, arr, l, hl, g1, g2, g3⟩ hM hφ
   dsimp only [sOut] at hne a1 a2 hl g1 g2 hg hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
   refine ⟨not_req (by cases g1 <;> rfl), fun h5 _ => ?_⟩
@@ -245,7 +252,7 @@ end
 /-- 성분이 버린 받는 스트림: 바깥이 쥔 쓰는 끝만 남았다 -/
 theorem sInD_ok {mk : Led → Λ} (hS : SiL E.C sts mk o e) (hG : SiG E.C sts mk e) (N : store → Prop) :
     (sInD mk t o e).Ok E K G sts pr fun _ => N := by
-  rintro hne φ W s f got x y hw hpr hn a1 a2 ⟨hg, hx, l, hl, hy⟩ hM hφ
+  rintro hne φ W s f got x y hw hpr hn hoo a1 a2 ⟨hg, hx, l, hl, hy⟩ hM hφ
   dsimp only [sInD] at hne a1 a2 hl hφ ⊢
   refine ⟨not_req hx, fun h5 _ => ?_⟩
   have back : ∀ l' y', WrD t y' l' → φ { W with w := sts (upd f e (some (mk l'))), V := one W.V e y' } s := by
@@ -327,7 +334,7 @@ theorem sInD_ok {mk : Led → Λ} (hS : SiL E.C sts mk o e) (hG : SiG E.C sts mk
 
 /-- 성분이 닫은 내보내는 스트림: 바깥이 쥔 읽는 끝만 남았다 -/
 theorem sOutD_ok {mk : Hst P → Λ} {al fi : P → List Val → Prop} (hS : SoL E.C al fi sts mk) (N : store → Prop) : (sOutD mk al fi g h).Ok E K G sts pr fun _ => N := by
-  rintro hne φ W s f got x y hw hpr hn a1 a2 ⟨hg, hx, hy⟩ hM hφ
+  rintro hne φ W s f got x y hw hpr hn hoo a1 a2 ⟨hg, hx, hy⟩ hM hφ
   dsimp only [sOutD] at hne a1 a2 hy hφ ⊢
   refine ⟨not_req hx, fun h5 _ => ?_⟩
   obtain ⟨l, hl, hy⟩ := hy.elim (fun h => by rw [h] at h5; cases h5) id
@@ -557,6 +564,42 @@ theorem sIn_drop {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = tru
   refine UWP.mono ?_ (drop_rd hne hw hr ho hws)
   rintro _ _ _ ⟨rfl, x', y', rfl, b1, b2⟩
   exact ⟨trivial, x', y', [], rfl, ⟨rfl, b1, l0, rfl, b2⟩, hM _ hm⟩
+
+/-- 닫힌 것을 본 스트림을 버린다: 받은 값이 건너온 전부다 -/
+theorem sIn_close {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = true) (ho : R.own = true) (hfin : R.fin = true) (hws : R.ws = none) {i : Nat} {a : CoreValType} (hh : hd i = some o) (hM : ∀ got, M got s → M (upd got e []) s) :
+    (sIn mk t R none rcv o e).Go K cn (cGone o e fun l => ∃ b, l = some (mk ⟨rcv, none, true, b⟩)) M M hd s (fun _ => True) (upd hd i none) (· - 1) (dropEndP true true (some t) [(a, i)]) := by
+  refine ⟨rfl, rfl, ?_⟩
+  rintro V T tk l got x y hne rfl ⟨l0, rfl, hw, hr⟩ hm
+  dsimp only [sIn] at *
+  have hg : got e = [] := by generalize got e = g at hr; cases hr <;> rfl
+  rw [hg, List.append_nil] at hw
+  rw [hg] at hr
+  have hc : x.t = some t ∧ x.stream = true ∧ x.readable = true ∧ x.state ≠ .COPYING ∧ x.state ≠ .CANCELLING_COPY := by
+    cases hr <;> exact ⟨rfl, rfl, rfl, by simp [rdE], by simp [rdE]⟩
+  obtain ⟨i1, i2, i3, i5, i6⟩ := hc
+  unfold dropEndP
+  refine u_arg (t := a) (v := i) rfl (u_hrem (V := two V o e x y) (o := o) hh ?_)
+  show UWP K cn _ _ _ _ (two { V with hd := upd V.hd i none, n := V.n - 1 } o e x y) _
+  refine t_endO hne ?_
+  unfold checkEnd
+  refine u_trapIf (by simp [i1, i2, i3, hbq]) (u_trapIf (by simp [i5, i6]) (u_trapIf (by simp) ?_))
+  refine UWP.mono ?_ (drop_rd hne hw hr ho hws)
+  rintro _ _ _ ⟨rfl, x', y', rfl, b1, b2⟩
+  have hcl : l0.closed = true := by
+    have hsn : R.sn l0 = true := by unfold Rd.sn; rw [ho]; exact hfin
+    cases hr with
+    | idle _ h => rw [hsn] at h; cases h
+    | shut _ h => rw [hsn] at h; cases h
+    | done h _ => exact h
+  have hl0 : ∃ b, l0 = ⟨rcv, none, true, b⟩ := by
+    cases hw with
+    | shut => exact ⟨_, rfl⟩
+    | idle => cases hcl
+    | wait => cases hcl
+    | told => cases hcl
+  obtain ⟨b, rfl⟩ := hl0
+  have hy : y'.outside = false := by cases b2; rfl
+  exact ⟨trivial, x', y', [], rfl, ⟨rfl, b1, hy, b, rfl⟩, hM _ hm⟩
 
 /-! ## 성분이 하는 일: 내보내는 스트림 -/
 

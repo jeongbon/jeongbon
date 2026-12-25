@@ -75,7 +75,7 @@ theorem Run.mem (h : Run K cf d m t rs W s) {s' : store} (hm : ∀ got, m got s 
 
 /-- 저장소에 대한 사실을 꺼낸다 -/
 theorem Run.fact (h : Run K cf d m t rs W s) : ∃ got, m got s := by
-  obtain ⟨Q, calls, Wb, h1, f, ob, got, os, -, -, -, -, -, -, h7, -⟩ := h
+  obtain ⟨Q, calls, Wb, h1, f, ob, got, os, -, -, -, -, -, -, -, h7, -⟩ := h
   exact ⟨got, h7.2⟩
 
 /-- 채널의 순서를 바꾼다 -/
@@ -127,7 +127,7 @@ theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : O
   have hr := run_room ho h
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
   have hT : CanTrap E W ∨ Wb.V.n + 1 < TMAX := by
-    obtain ⟨f, _, _, _, -, -, -, -, -, -, -, rfl⟩ := h2
+    obtain ⟨f, _, _, _, -, -, -, -, -, -, -, -, rfl⟩ := h2
     exact h1.hroom ho hn f
   refine chs_new (c' := c') h2 hr hT hc fun g h i j W' a1 a2 a3 a4 a5 a6 a7 a8 a9 => hk g h i j W' a1 a2 a3 a4 a5 a6 ⟨Q, calls, _, ?_, a9⟩
   refine h1.res (rs' := { rs with hs := (j, g) :: (i, h) :: rs.hs, cs := c' g h i j :: rs.cs }) ?_ h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨?_, h1.fit⟩
@@ -168,11 +168,11 @@ theorem run_ret (ho : CfOk K cf) (h : Run K cf d m t rs W s) (ht : r.task = t) (
   have hr := run_room ho h
   obtain ⟨Q, calls, Wb, b1, b2⟩ := h
   have hnb := b2.L.2.2.2.1
-  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := b2
+  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩ := b2
   obtain ⟨o1, o2⟩ := hok calls f (b1.xs _ (List.mem_cons_self ..)) fun c hc => by
     obtain ⟨x, y, -, -, h⟩ := a4 c (List.mem_append_left _ hc); exact ⟨_, x, y, h⟩
   refine ret_one h0 res hrt h1 h2 hr hx hf ⟨hrf, by rw [hnb, b1.q0.1], o1⟩ ⟨_, run_moves (d := d') (m := m) (t := r.task) (rs := { rs with x := x' }) ho, ?_, hk⟩ hso
-  refine ⟨Q, upd calls (r.task + 1) x', Wb, ?_, f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, by rw [o2]⟩
+  refine ⟨Q, upd calls (r.task + 1) x', Wb, ?_, f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, by rw [o2]⟩
   exact b1.res (rs' := { rs with x := x' }) b1.hk b1.sk (by simp [upd]) (fun u hu => by simp [upd, hu]) (b1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ hd hg
 
 /-! ## 읽기, 쓰기, 취소 -/
@@ -296,8 +296,8 @@ theorem run_exit (ho : CfOk K cf) (h : Run K cf d m t { x := rs.x } W s) (ht : r
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
   have he : Exc r.ex = true := by unfold Exc; obtain ⟨cb, h⟩ := hcb.cb; rw [hcb.as, h]; simp
   have hm2 := h2.mono (M' := cf.M d) hm
-  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := hm2
-  refine ⟨d, cf.M d, none, Q, calls, fun _ => rfl, (fun _ h => by cases h), { Wb with nt := Wb.nt - 1, ex := none }, ?_, f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, ?_⟩
+  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩ := hm2
+  refine ⟨d, cf.M d, none, Q, calls, fun _ => rfl, (fun _ h => by cases h), { Wb with nt := Wb.nt - 1, ex := none }, ?_, f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, ?_⟩
   · refine ⟨h1.hk, h1.sk, (List.nodup_cons.mp h1.tk).2, fun a ha => h1.xs a (List.mem_cons_of_mem _ ha), fun a ha => h1.pr a (List.mem_cons_of_mem _ ha), fun u hu => ?_, h1.L, h1.Ln, ?_, rfl, h1.q0, fun f hf => ?_, (fun a ha => by cases ha), ho.fit d⟩
     · by_cases e : u = r.task
       · subst e; exact h1.pr _ (List.mem_cons_self ..)
@@ -323,7 +323,7 @@ theorem run_wait {w i : Nat} {es : List Nat} {k : Nat} {ws : List (Nat × List N
   have hq := h2.L
   have hsk : Sk ((w, es, k) :: (ws ++ (Q.map kv).flatMap (·.2.ws))) Wb.V.ob := h1.sk
   have hm2 := h2.mono (M' := cf.M d) hm
-  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := hm2
+  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩ := hm2
   have now : ob w = some (.wset es k) := by
     rcases a3 w with h | ⟨h, -⟩
     · exact h.trans hsk.top
@@ -338,7 +338,7 @@ theorem run_wait {w i : Nat} {es : List Nat} {k : Nat} {ws : List (Nat × List N
     refine Bk.res (d' := d) h1 (rs' := { rs with ws := (w, es, k + 1) :: ws }) h1.hk (hsk.set) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨fun c hc => ?_, hf⟩
     exact (hf _ hF c hc).pr rfl
   have b2 := b1.sleep (g := ⟨d, { rs with ws := (w, es, k + 1) :: ws }, m, u⟩) (r := r) (k := .set w) (ex' := none) rfl rfl rfl ⟨hme, hso, hp, hF, _, _, _, rfl⟩ (.inr rfl)
-  refine ⟨d, cf.M d, none, _ :: Q, calls, fun _ => rfl, (fun _ h => by cases h), _, b2, f, upd ob w (some (.wset es (k + 1))), got, os, a1, a2, ?_, ?_, ?_, ?_, a7, rfl⟩
+  refine ⟨d, cf.M d, none, _ :: Q, calls, fun _ => rfl, (fun _ h => by cases h), _, b2, f, upd ob w (some (.wset es (k + 1))), got, os, a1, a2, ?_, ?_, ?_, ?_, hnl, a7, rfl⟩
   · intro u
     simp only [Wc, upd]
     by_cases hu : u = w

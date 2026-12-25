@@ -209,8 +209,8 @@ structure CfOk : Prop where
   /-- 성분이 내보낸 끝의 장부는 그렇게 적혀 있다 -/
   argB : ∀ c l x y, cf.Os c → c.S l [] x y → y.outside = true → y.readable = true → cf.Own l
   /-- 부름은 호출의 기록만 남긴다 -/
-  call : ∀ nm e, E.C.iface.exports nm = some e → ∀ d calls f t args, E.C.req (cf.sts d calls f) (.call (t + 1) nm args) → (∀ o ∈ Val.endsList args, ¬ cf.Own (f o)) ∧
-    ∃ x, E.C.next (cf.sts d calls f) (.call (t + 1) nm args) = cf.sts d (upd calls (t + 1) (some x)) f ∧ ∀ cl, ArgsC e.ft.params args cl → AgC cf.Ag e.ft.params cl → cf.En nm args cl x
+  call : ∀ nm e, E.C.iface.exports nm = some e → ∀ d calls f t args, E.C.req (cf.sts d calls f) (.call (t + 1) nm args) → (∃ hs, Given hs e.ft.params args) → (∀ o ∈ Val.endsList args, ¬ cf.Own (f o)) ∧
+    ∀ cl, ArgsC e.ft.params args cl → AgC cf.Ag e.ft.params cl → ∃ x, E.C.next (cf.sts d calls f) (.call (t + 1) nm args) = cf.sts d (upd calls (t + 1) (some x)) f ∧ cf.En nm args cl x
   fit : ∀ d, Fit K cf d (cf.M d)
 end
 
@@ -344,7 +344,7 @@ theorem run_room (ho : CfOk K cf) (h : Run K cf d m t rs W s) : Room E W := by
 
 /-- `Wb`의 줄은 `W`의 줄이다 -/
 theorem _root_.Jeongbon.Assemble.React.Chs.L {cs : List (Chan Λ)} {sts : (Nat → Option Λ) → E.C.W} {Os : Chan Λ → Prop} (h : Chs sts Os cs Wb m W s) : W.L = Wb.L ∧ W.nt = Wb.nt ∧ W.ex = Wb.ex ∧ W.V.nb = Wb.V.nb ∧ W.V.bp = Wb.V.bp ∧ W.V.cq = Wb.V.cq ∧ W.V.pr = Wb.V.pr ∧ W.V.hd = Wb.V.hd ∧ W.V.n = Wb.V.n := by
-  obtain ⟨f, ob, got, os, -, -, -, -, -, -, -, rfl⟩ := h
+  obtain ⟨f, ob, got, os, -, -, -, -, -, -, -, -, rfl⟩ := h
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem kv_mem {a : Nat × Rs Λ X} : a ∈ Q.map kv ↔ ∃ f ∈ Q, kv f = a := List.mem_map
@@ -413,8 +413,8 @@ theorem run_sleep [Inhabited U] (h : Run K cf d m t rs W s) {r : CS} {rdy : Read
   rw [CS.a_main h1]
   have hb := h3.sleep (g := ⟨d, rs, m, default⟩) (r := r) (k := .on rdy) (ex' := some (r.task + 2)) rfl rfl rfl ⟨h1, h2, rfl, rfl, rfl, fun c hc => h3.good _ (List.mem_singleton.mpr rfl) c hc⟩ (.inl rfl)
   refine ⟨d, m, some (r.task + 2), _ :: Q, calls, (fun h => by cases h), fun i hi => ⟨_, List.mem_cons_self .., (Option.some.inj hi).symm, rdy, rfl⟩, _, hb, ?_⟩
-  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := h4
-  refine ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, ?_⟩
+  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩ := h4
+  refine ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, ?_⟩
   have := h3.exv
   dsimp only
   rw [← this]
@@ -438,8 +438,8 @@ theorem inv_wake (h : Inv K cf W s) {r : CS} {g : Gh Λ X D U} {rdy : Ready} (hm
   dsimp only at b1 b2 b3 b4
   subst b2 b3
   refine ⟨Q', calls, _, h3.wake (.inr b1) rfl b4, ?_⟩
-  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := h4
-  refine ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, a7, ?_⟩
+  obtain ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩ := h4
+  refine ⟨f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, ?_⟩
   have := h3.exv
   dsimp only
   rw [← b1, ← this]

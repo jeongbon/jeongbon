@@ -19,21 +19,21 @@ variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ : Type} {sts : (Nat �
 
 /-- 아는 채널의 두 끝 -/
 theorem chs_at (h : Chs sts Os cs Wb M W s) (hc : c ∈ cs) : ∃ f g x y, W.w = sts f ∧ W.V.ob c.a = some (.send x) ∧ W.V.ob c.b = some (.send y) ∧ c.S (f c.b) g x y := by
-  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, h7, rfl⟩ := h
+  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   obtain ⟨x, y, a, b, c⟩ := h4 c hc
   exact ⟨f, _, x, y, rfl, a, b, c⟩
 
 /-- 끝이 아닌 객체를 바꾼다 -/
 theorem chs_obj (h : Chs sts Os cs Wb M W s) {w : Nat} (hw : ∀ x, W.V.ob w ≠ some (.send x)) {z : Option Obj} (hz : ∀ x, z ≠ some (.send x)) {hd : Nat → Option Nat} {n : Nat} :
     Chs sts Os cs { Wb with V := { Wb.V with hd := hd, n := n, ob := upd Wb.V.ob w z } } M { W with V := { W.V with hd := hd, n := n, ob := upd W.V.ob w z } } s := by
-  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, h7, rfl⟩ := h
+  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   have ha : ∀ {l : List (Chan Λ)} {gt : Chan Λ → List Val}, (∀ c ∈ l, c.At f ob (gt c)) → ∀ c ∈ l, c.At f (upd ob w z) (gt c) := by
     intro l gt h c hc
     obtain ⟨x, y, a, b, e⟩ := h c hc
     have e1 : c.a ≠ w := fun e => hw x (e ▸ a)
     have e2 : c.b ≠ w := fun e => hw y (e ▸ b)
     exact ⟨x, y, by simp only [upd, if_neg e1]; exact a, by simp only [upd, if_neg e2]; exact b, e⟩
-  refine ⟨f, upd ob w z, got, os, h1, h2, fun u => ?_, ha (gt := fun c => got c.b) h4, ha (gt := fun _ => []) h5, fun u x hu hx => ?_, h7, rfl⟩
+  refine ⟨f, upd ob w z, got, os, h1, h2, fun u => ?_, ha (gt := fun c => got c.b) h4, ha (gt := fun _ => []) h5, fun u x hu hx => ?_, hnl, h7, rfl⟩
   · simp only [upd]
     by_cases hu : u = w
     · simp [hu]
@@ -45,12 +45,12 @@ theorem chs_obj (h : Chs sts Os cs Wb M W s) {w : Nat} (hw : ∀ x, W.V.ob w ≠
 
 /-- 끝이 아닌 객체는 바탕에서도 그대로다 -/
 theorem chs_base (h : Chs sts Os cs Wb M W s) {w : Nat} (hw : ∀ x, W.V.ob w ≠ some (.send x)) : W.V.ob w = Wb.V.ob w := by
-  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, h7, rfl⟩ := h
+  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   rcases h3 w with h | ⟨-, y, h⟩
   · exact h
   · exact (hw y h).elim
 theorem chs_wset (h : Chs sts Os cs Wb M W s) {w : Nat} {es : List Nat} {k : Nat} (hw : Wb.V.ob w = some (.wset es k)) : W.V.ob w = some (.wset es k) := by
-  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, h7, rfl⟩ := h
+  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   rcases h3 w with h | ⟨h, -⟩
   · exact h.trans hw
   · rw [hw] at h; rcases h with h | ⟨_, h⟩ <;> cases h
@@ -58,10 +58,10 @@ theorem chs_wset (h : Chs sts Os cs Wb M W s) {w : Nat} {es : List Nat} {k : Nat
 /-- 성분 쪽 끝을 바꾼다 -/
 theorem chs_setA (h : Chs sts Os (c :: cs) Wb M W s) {x : End} (hx : W.V.ob c.a = some (.send x)) (ha : c'.a = c.a) (hb : c'.b = c.b) {x' : End} (hS : ∀ l g y, c.S l g x y → c'.S l g x' y) :
     Chs sts Os (c' :: cs) Wb M { W with V := { W.V with ob := upd W.V.ob c.a (some (.send x')) } } s := by
-  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, h7, rfl⟩ := h
+  obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   obtain ⟨x0, y, a1, a2, a3⟩ := h4 c (List.mem_cons_self ..)
   obtain rfl : x0 = x := by rw [show ob c.a = some (.send x) from hx] at a1; cases a1; rfl
-  refine chs_set (sts := sts) (Wb := Wb) (c' := c') (g' := got c.b) h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 a1 a2 ha hb (hS _ _ _ a3) h7.1 (by rw [upd_self rfl]; exact h7.2) _ ?_
+  refine chs_set (sts := sts) (Wb := Wb) (c' := c') (g' := got c.b) h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 hnl a1 a2 ha hb (hS _ _ _ a3) h7.1 (by rw [upd_self rfl]; exact h7.2) _ ?_
   refine hv_ext (fun _ => rfl) rfl (fun j => ?_) (fun _ => rfl) rfl rfl
   have hne := h1.head.1
   simp only [two, upd]
@@ -178,6 +178,17 @@ theorem end_typed (E : Env0) {hs : HState} : ∀ {ts : List ValType} {vs : List 
         obtain rfl : o = o' := by simpa [Val.ends] using h
         exact ⟨_, _, hoe⟩
     · exact end_typed E (fun t h => ht t (List.mem_cons_of_mem _ h)) g3 h
+
+/-- 스칼라만 받는 export의 인자에는 끝이 없다 -/
+theorem given_none (E : Env0) {hs : HState} {ts : List ValType} {vs : List Val} (h : Given hs ts vs) (h1 : ts.all isOne) : Val.endsList vs = [] := by
+  useI E.I, noHost
+  exact fits_ends (given_fits h (ones_plain h1))
+
+/-- `u32` 인자 -/
+theorem fits_u32 {v : Val} (h : Fits AnyH .u32 v) : ∃ n : Nat, v = .int (n : Nat) ∧ n < 2 ^ 32 := by
+  cases v with
+  | int z => obtain ⟨h1, h2⟩ := h; exact ⟨z.toNat, by rw [Int.toNat_of_nonneg h1], by omega⟩
+  | _ => exact h.elim
 
 section
 variable {E : Env0} {K : Contracts} {Λ X D U : Type} {cf : Cf E Λ X D U} {d d' : D} {m m' m1 : Mp} {ex : Option Nat} {Q : List (WT (Gh Λ X D U))} {calls calls' : Nat → Option X}
@@ -371,7 +382,7 @@ theorem arrive (ho : CfOk K cf) (hI : Inv K cf W s) {nm : String} {e : Export} (
   have hLb : Wb.L (t + 2) = none := by rw [← b2.L.1]; exact hL
   have hfree : ∀ o ∈ Val.endsList args, ∀ u, o ∉ W.V.pr u := fun o h u => hr.free (hg.2.2 o h) u
   have hq : ∀ f, W.w = cf.sts d calls f → ∀ o ∈ Val.endsList args, ¬ cf.Own (f o) := by
-    intro f hf; rw [hf] at hreq; exact (ho.call _ _ hx d calls f t args hreq).1
+    intro f hf; rw [hf] at hreq; exact (ho.call _ _ hx d calls f t args hreq ⟨hs, hg⟩).1
   have hn : ∀ o ∈ Val.endsList args, o ∉ ends (([] ++ Q.map kv).flatMap fun a : Nat × Rs Λ X => a.2.cs) := by
     intro o h hm
     obtain ⟨c, hc, hoc⟩ := mem_ends.mp hm
@@ -402,14 +413,14 @@ theorem arrive (ho : CfOk K cf) (hI : Inv K cf W s) {nm : String} {e : Export} (
       exact hq f c1 _ h ((hgd.1 _ _ _ _ c4).2 o6 o3)
   obtain ⟨cl, a1, a2, a3, a4⟩ := grabs ho hr (ho.exps _ _ hx).args hg hn hq b2
   have hcl := args_ends a1
-  obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, g7, rfl⟩ := a4
-  obtain ⟨-, x, x1, x2⟩ := ho.call _ _ hx d calls f t args hreq
+  obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, rfl⟩ := a4
+  obtain ⟨x, x1, x2⟩ := (ho.call _ _ hx d calls f t args hreq ⟨hs, hg⟩).2 cl a1 a2
   have hpr : Wb.V.pr t = [] := b1.prn t fun a ha he => by
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ha
     have := b1.L f hf
     rw [show f.r.task = t from he.symm, hLb] at this; cases this
   let gh : Gh Λ X D U := ⟨d, { cs := cl.map (·.c), pr := cl.map (·.c.a), x := some x }, m, u⟩
-  refine ⟨gh, cl, x, d, m, Q, upd calls (t + 1) (some x), i1, i2, x2 cl a1 a2, a1, a2, a3, rfl, fun nw => ⟨_, b1.push (f := ⟨gh, { task := t, ex := e }, .enter nm args⟩) (nw := nw) hLb ⟨rfl, rfl, cl, x, hx, rfl, a1, a3, a2, rfl, x2 cl a1 a2⟩ rfl ⟨rfl, rfl⟩, f, ob, got, os, g1, g2, g3, g4, g5, g6, g7, ?_⟩⟩
+  refine ⟨gh, cl, x, d, m, Q, upd calls (t + 1) (some x), i1, i2, x2, a1, a2, a3, rfl, fun nw => ⟨_, b1.push (f := ⟨gh, { task := t, ex := e }, .enter nm args⟩) (nw := nw) hLb ⟨rfl, rfl, cl, x, hx, rfl, a1, a3, a2, rfl, x2⟩ rfl ⟨rfl, rfl⟩, f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, ?_⟩⟩
   rw [prm_eq (V := { Wb.V with ob := ob }) hpr, hcl]
   dsimp only
   rw [x1]
@@ -424,8 +435,8 @@ theorem wake_run {f : WT (Gh Λ X D U)} (h : Inv K cf W s) (h1 : W.L (f.r.task +
   obtain rfl := i1 rfl
   have hs := h3.slp _ (List.mem_cons_self ..)
   refine ⟨d, hs, Q', calls, _, h3.wake (.inl rfl) hl fun c hc' => h3.fit f (hc d _ hs) c hc', ?_⟩
-  obtain ⟨g, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩ := h4
-  exact ⟨g, ob, got, os, a1, a2, a3, a4, a5, a6, a7, rfl⟩
+  obtain ⟨g, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩ := h4
+  exact ⟨g, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, rfl⟩
 
 /-! ## `waitable-set` -/
 
@@ -463,7 +474,7 @@ theorem run_wsnew (ho : CfOk K cf) (h : Run K cf d m t rs W s) (hn : cf.par = tr
   refine ⟨?_, fun i i1 i2 i3 => hk o i _ i1 i2 ⟨Q, calls, { Wb with V := { Wb.V with hd := upd Wb.V.hd i (some o), n := Wb.V.n + 1, ob := upd Wb.V.ob o (some (.wset [] 0)) } }, ?_, ?_⟩⟩
   · show _ ∨ W.V.n < TMAX
     rw [e2]
-    obtain ⟨f, _, _, _, -, -, -, -, -, -, -, rfl⟩ := h2
+    obtain ⟨f, _, _, _, -, -, -, -, -, -, -, -, rfl⟩ := h2
     exact h1.hroom ho (k := 0) hn f
   · have hbo : Wb.V.ob o = none := by rw [← chs_base h2 (by rw [ho1]; intro x h; cases h)]; exact ho1
     exact h1.res (rs' := { rs with hs := (i, o) :: rs.hs, ws := (o, [], 0) :: rs.ws }) (h1.hk.add (by rw [← e1]; exact i3)) (h1.sk.add hbo) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) h1.gds
@@ -572,8 +583,8 @@ theorem rinv_cf [Inhabited U] (ho : CfOk K cf) (hf : CfFn K cf) (hst : K.syn →
       have hw : Wd K cf d (cf.M d) (some (t + 2)) [(t, { cs := cl.map (·.c), pr := cl.map (·.c.a), x := some x })] Q calls { W with w := E.C.next W.w (.call (t + 1) nm args), V := W.V.prm t (Val.endsList args), nt := W.nt + 1, ex := some (t + 2) } s := by
         rw [← a5]
         refine ⟨_, b3, ?_⟩
-        obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, g7, g8⟩ := b2
-        refine ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, g7, ?_⟩
+        obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, g8⟩ := b2
+        refine ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, ?_⟩
         have q := g8
         rw [CW.mk.injEq] at q
         obtain ⟨q1, q2, q3, q4, q5, q6⟩ := q
@@ -613,13 +624,13 @@ theorem rinv_cf [Inhabited U] (ho : CfOk K cf) (hf : CfFn K cf) (hst : K.syn →
     refine enter_run (d := d) (calls := calls) (Q := Q') ho hf hx c7 c3 c5 c4 ?_ (by have := b2.room (b1.room ho (.inl rfl)); exact this)
     rw [← c6]
     refine ⟨_, b3, ?_⟩
-    obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, g7, rfl⟩ := b2
-    exact ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, g7, rfl⟩
+    obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, rfl⟩ := b2
+    exact ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, rfl⟩
   cxls nm e hx has := by
     intro W s g r args hI _ _ _ _ _ h
     rw [(inv_no hI).1] at h; cases h
   cancel W s c hI h := by
-    obtain ⟨d, m, ex, Q, calls, -, -, Wb, -, f, _, _, _, -, -, -, -, -, -, -, rfl⟩ := hI
+    obtain ⟨d, m, ex, Q, calls, -, -, Wb, -, f, _, _, _, -, -, -, -, -, -, -, -, rfl⟩ := hI
     exact (ho.cxl _ _ _ _ h).elim
   cbs nm e cb hx h1 has := by
     useI E.I, noHost
@@ -634,5 +645,10 @@ theorem rinv_cf [Inhabited U] (ho : CfOk K cf) (hf : CfFn K cf) (hst : K.syn →
       obtain ⟨b1, b2⟩ := run_wset (es' := es) (k' := n - 1) a4'
       exact ⟨es, n, b1, hf.set _ _ _ hx h1 d g r w es n ws _ s a2 a3 rfl hme a1 a5 b2⟩
   stuck := hst
+
+/-- 처음 세상 -/
+theorem inv_init (ho : CfOk K cf) (d : D) {w : E.C.W} {s : store} (hw : w = cf.sts d (fun _ => none) fun _ => none) (hm : cf.M d (fun _ => []) s) : Inv K cf { w := w } s := by
+  refine ⟨d, cf.M d, none, [], fun _ => none, fun _ => rfl, (fun _ h => by cases h), { w := w }, ?_, fun _ => none, fun _ => none, fun _ => [], [], List.nodup_nil, (fun _ h => by cases h), fun u => .inl rfl, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ _ _ h => by cases h), (fun _ _ => rfl), ⟨fun _ _ => rfl, hm⟩, by rw [hw]⟩
+  exact ⟨⟨(fun _ h => by cases h), List.nodup_nil, rfl⟩, ⟨(fun _ h => by cases h), List.nodup_nil, (fun _ _ h => by cases h)⟩, List.nodup_nil, (fun _ h => by cases h), (fun _ h => by cases h), fun _ _ => rfl, (fun _ h => by cases h), (fun _ _ h => by cases h), rfl, rfl, ⟨rfl, rfl, rfl⟩, (fun _ h => by cases h), (fun _ h => by cases h), ho.fit d⟩
 end
 end Jeongbon.Assemble.React.Multi

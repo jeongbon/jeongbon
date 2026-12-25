@@ -33,10 +33,10 @@ structure FiL (C : RSpec) {Λ : Type} (sts : (Nat → Option Λ) → C.W) (mk : 
   cancel : ∀ f b v, f e = some (mk ⟨none, some v, false, b⟩) → C.next (sts f) (.cancelCopy e) = sts f
   drop : ∀ f d b, f e = some (mk ⟨d, none, false, b⟩) → C.next (sts f) (.dropEnd e) = sts (upd f e (some (mk ⟨d, none, true, b⟩)))
   /-- 바깥이 제가 쥔 읽는 끝에서 닫힘을 본다 -/
-  seen : ∀ f c, f e = some (mk ⟨none, none, true, false⟩) → C.ok (sts f) (.copied o c 1 []) ∧ C.next (sts f) (.copied o c 1 []) = sts (upd f e (some (mk ⟨none, none, true, true⟩)))
+  seen : ∀ f c, f o = none → f e = some (mk ⟨none, none, true, false⟩) → C.ok (sts f) (.copied o c 1 []) ∧ C.next (sts f) (.copied o c 1 []) = sts (upd f e (some (mk ⟨none, none, true, true⟩)))
   /-- 읽는 끝은 건네기만 한다 -/
-  noRead : ∀ f l n, f e = some (mk l) → ¬ C.req (sts f) (.read o n)
-  noDrop : ∀ f l, f e = some (mk l) → ¬ C.req (sts f) (.dropEnd o)
+  noRead : ∀ f l n, f o = none → f e = some (mk l) → ¬ C.req (sts f) (.read o n)
+  noDrop : ∀ f l, f o = none → f e = some (mk l) → ¬ C.req (sts f) (.dropEnd o)
 
 /-- 성분이 읽는 끝을 먼저 버릴 수 있으면: 바깥이 그 소식을 받는다 -/
 def FiG (C : RSpec) {Λ : Type} (sts : (Nat → Option Λ) → C.W) (mk : FLed → Λ) (e : Nat) : Prop :=
@@ -86,9 +86,9 @@ def fIn (mk : FLed → Λ) (t : Option ValType) (F : Rd) (pa : Ph) (rcv : Option
   ⟨o, e, fun l got x y => ∃ l0 z, l = some (mk l0) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
     ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb false z y ∧ PbL pb l0 z))⟩
 
-/-- 성분이 읽는 끝을 버린 퓨처 -/
-def fInD (mk : FLed → Λ) (t : Option ValType) (o e : Nat) : Chan Λ :=
-  ⟨o, e, fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0 z, l = some (mk l0) ∧ ((l0.closed = true ∧ y.outside = false) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb true z y ∧ PbL pb l0 z))⟩
+/-- 성분이 읽는 끝을 버린 퓨처. `rcv`: 버리기 전에 받은 값 -/
+def fInD (mk : FLed → Λ) (t : Option ValType) (o e : Nat) (rcv : Option Val := none) : Chan Λ :=
+  ⟨o, e, fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0 z, l = some (mk l0) ∧ (∀ v, rcv = some v → z = some v) ∧ ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb true z y ∧ PbL pb l0 z))⟩
 
 /-- 내보내는 퓨처의 읽는 끝 -/
 inductive RfS (t : Option ValType) (g : Nat) (p : P) : Option Nat → End → Option (HF P) → Bool → Option Val → Prop
@@ -193,7 +193,7 @@ theorem two_two {V : HV} {a b : Nat} {x y x' y' : End} : two (two V a b x y) a b
 theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts mk o e) (ht : ∀ t', t = some t' → PlainTs [t'] = true) (hpm : F.pm = true → ∃ u, o ∈ pr u)
     (hD : ∀ bb c, pa = .busy bb c → ∀ got v, FitO t v → Xf K (.host [v] 0 1) bb v (fun s => M (upd got e []) s) (fun s => M (upd got e [v]) s)) :
     (fIn mk t F pa rcv o e).Ok E K G sts pr M := by
-  rintro hne φ W s f got rd wr hw hp hn a1 a2 ⟨l, z, hl, hg, hfit, hr, hwr⟩ hM hφ
+  rintro hne φ W s f got rd wr hw hp hn hoo a1 a2 ⟨l, z, hl, hg, hfit, hr, hwr⟩ hM hφ
   dsimp only [fIn] at hne a1 a2 hl hg hr hwr hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
   have eV' : two W.V e o wr rd = W.V := (two_comm hne).symm.trans eV
@@ -203,14 +203,14 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
   · obtain ⟨_, _, _, _, _, rfl⟩ := hr.fe
     rcases h4 with ⟨h, -⟩ | ⟨-, k, -, -, rfl⟩
     · cases h
-    · rw [hw] at h5; exact (hS.noRead _ _ _ hl h5).elim
+    · rw [hw] at h5; exact (hS.noRead _ _ _ hoo hl h5).elim
   · have ho : F.own = false := by rw [hr.out] at h2; simpa using h2
     have hq : F.pm = false := by cases hq : F.pm <;> first | rfl | (obtain ⟨u', hu'⟩ := hpm hq; exact (hz u' hu').elim)
     obtain ⟨b, hb⟩ := hr.st_cp h3
     unfold phI at hb
     rw [ho, hq, if_neg (by simp)] at hb
     split at hb <;> cases hb
-  · rw [hw] at h5; exact (hS.noDrop _ _ hl h5).elim
+  · rw [hw] at h5; exact (hS.noDrop _ _ hoo hl h5).elim
   · have ho : F.own = false := by rw [hr.out] at h2; simpa using h2
     have hq : F.pm = false := by cases hq : F.pm <;> first | rfl | (obtain ⟨u', hu'⟩ := hpm hq; exact (hz u' hu').elim)
     have hph : ∀ l, phI F pa l = if l.seen then .fin else .idle := fun l => by unfold phI; rw [ho, hq, if_neg (by simp)]
@@ -238,7 +238,7 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
     refine f_outTake a1 e1 ?_
     dsimp only
     rw [hw, h6]
-    obtain ⟨j1, j2⟩ := hS.seen f (fcode true) hl
+    obtain ⟨j1, j2⟩ := hS.seen f (fcode true) hoo hl
     refine ⟨j1, ?_⟩
     rw [j2]
     have : one W.V o x' = two W.V o e x' wr := by

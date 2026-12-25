@@ -1,5 +1,6 @@
 import Jeongbon.Tool.Io
 import Jeongbon.Assemble.ReactX
+import Jeongbon.Assemble.ReactNK
 
 /-!
 # 상태와 import가 있는 성분의 코어 함수 (무신뢰, design.md 8.12.1)
@@ -112,8 +113,8 @@ elab "co_end" : tactic => do
 /-- 목표 `CoreC …`를 코어 export의 계약으로: `co_call at_<export> c_<함수> 인자…`. 남는 목표는 사전조건과 돌아온 뒤이다.
 문맥에 `I`와 `hN`이, 이름공간에 `kok`이 있어야 한다. -/
 elab "co_call " a:ident c:ident xs:(ppSpace colGt term:max)* : tactic => withMainContext do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
-  unless t.isAppOf ``CoreC do throwError "co_call: CoreC 목표가 아님"
+  let t ← whnfR (← instantiateMVars (← (← getMainGoal).getType))
+  unless t.isAppOf ``CoreC || t.isAppOf ``CoreT do throwError "co_call: CoreC 목표가 아님{indentExpr t}"
   let n := t.getAppNumArgs
   let W ← Term.exprToSyntax (t.getArg! (n - 3)); let r ← Term.exprToSyntax (t.getArg! (n - 4))
   let I := mkIdent `I; let hN := mkIdent `hN; let kok := mkIdent `kok
@@ -185,9 +186,10 @@ elab_rules : command
     let fs := id "fs"; let m := id "m"; let S := id "S"; let args := id "args"; let W := id "W"
     let S' := id "S'"; let vs := id "vs"; let W' := id "W'"; let I := id "I"; let T := id "T"; let ι := id "ι"; let names := id "names"; let tys := id "tys"
     let r := id "r"; let r' := id "r'"; let r0 := id "_r0"; let dd := id "_d"; let hK := id "hK"; let wd := id "wd"; let On := id "hOn"; let hr := id "_hr"; let he := id "_he"; let hm := id "_hme"
-    let Gh := mkIdent (ns ++ `Gh); let Inv := mkIdent (ns ++ `Inv); let Kt := mkIdent (ns ++ `Kt)
+    let Gh := mkIdent (ns ++ `Gh); let Kt := mkIdent (ns ++ `Kt)
+    let inv ← if env.contains (ns ++ `cf) then `(React.Multi.Inv ($Kt $fs $m) ($(mkIdent (ns ++ `cf)) $I $fs $tys $names $m)) else `($(mkIdent (ns ++ `Inv)) $m)
     let E ← `(Env0.mk $I $prog $fs $tys $names $m)
-    let host ← `(hostOf $E (stdS $E ($Kt $fs $m) ($Inv $m)) (SX $E (stdS $E ($Kt $fs $m) ($Inv $m))) (CS.a $r0) ($r0).ex.canon $T)
+    let host ← `(hostOf $E (stdS $E ($Kt $fs $m) $inv) (SX $E (stdS $E ($Kt $fs $m) $inv)) (CS.a $r0) ($r0).ex.canon $T)
     let a := id "a"; let d := id "d"; let hd := id "_hd"; let hF := id "_hF"; let hmod := id "_hmod"; let hz := id "hz"
     let ims ← importsOf prog
     let mut height := 0
@@ -219,7 +221,7 @@ elab_rules : command
         hyps := hyps.push (← `(bracketedBinder| ($C : IsHost $names $fs $m $aj $(quote full) [$ts,*] [$rs,*])))
         let hn := id s!"_hn{j}"; let hh := id s!"_hh{j}"; let hm := id s!"_hm{j}"
         pre := pre.push (← `(tactic| obtain ⟨$hn, ⟨_, _, $hh⟩, $hm⟩ := $C))
-        pre := pre.push (← `(tactic| have $C := fun ($r0 : CS) => imp_con (E := $E) (K := $Kt $fs $m) (I := $Inv $m) $hK $r0 (cn := ($r0).ex.canon) (T := $T) (im := $im) $hn rfl (by assumption) $hh
+        pre := pre.push (← `(tactic| have $C := fun ($r0 : CS) => imp_con (E := $E) (K := $Kt $fs $m) (I := $inv) $hK $r0 (cn := ($r0).ex.canon) (T := $T) (im := $im) $hn rfl (by assumption) $hh
           (by simp [valtype_i32, valtype_i64, valtype_f32, valtype_f64]) rfl rfl (by decide)))
       else
         let C := id s!"c_{nm}"
@@ -327,6 +329,11 @@ elab "jb_co_module " ns:ident : command => do
   let rid := fun (n : Name) => mkIdent (`_root_ ++ nsN ++ n)
   let A := fun (n : Name) => id (`Asm ++ n)
   let M := A `M; let prog := id `prog; let I := mkIdent `I; let F := id `F; let m := id `m
+  -- 호출 여럿의 틀(`Cf`)을 쓰는 성분은 `cf`, `cfok`, `fns`에서 불변식과 의무가 나온다
+  let hasCf := (← getEnv).contains (nsN ++ `cf)
+  let inv ← if hasCf then `(fun N => React.Multi.Inv ($(id `Kt) $F $m) ($(id `cf) $I $F $(A `tys) N $m)) else `(fun _ => $(id `Inv) $m)
+  let rinv ← if hasCf then `(fun _ hN => React.Multi.rinv_cf $(id `cfok) ($(id `fns) (I := $I) hN) fun h => h.elim) else `(fun _ hN => $(id `rinv) $I hN)
+  let init ← if hasCf then `(fun _ h => React.Multi.inv_init $(id `cfok) $(id `d0) rfl ($(id `init_ok) $I h)) else `(fun _ h => $(id `init_ok) $I h)
   elabCommand (← `(command|
     noncomputable def $(rid `proof) ($I : Impl) : RProof $I $M $prog where
       tys := $(A `tys)
@@ -338,7 +345,7 @@ elab "jb_co_module " ns:ident : command => do
       bootOk := $(A `bootOk)
       tysOk := $(A `tysOk)
       startWf := by rw [show startInstrs (startOf $M) = [] from rfl]; simp [WfL]
-      start := rproof_start (fun _ => $(id `Kt) $F $m) (fun _ => $(id `Inv) $m) rfl (fun _ hN => $(id `kok) $I hN) (fun _ hN => $(id `rinv) $I hN) (fun _ h => $(id `init_ok) $I h)))
+      start := rproof_start (fun _ => $(id `Kt) $F $m) $inv rfl (fun _ hN => $(id `kok) $I hN) $rinv $init))
   elabCommand (← `(command|
     /-- **최종 정리** -/
     theorem $(rid `verified) : Wasm.Verified $(id (`Lock ++ `bytes)) $(id `spec) :=
