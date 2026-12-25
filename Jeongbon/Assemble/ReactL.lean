@@ -101,12 +101,8 @@ theorem Ext.unpark {sh tb pk sd} (h : Ext sh tb pk sd L hs none) (hp : pk a = no
     · rw [e, updL_eq'] at h2; cases h2
     · rw [updL_ne' _ e] at h2; exact h.sds _ _ _ h2 h3 h4
 
-theorem Base.unpark (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (hp : ∀ so g tk th, m = .wait so g tk th → th.ready ≠ none) :
+theorem Base.unpark0 (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (hp : W.pk a = none) :
     Base E K { W with L := upd W.L a none } (updL L a none) hs (some a) := by
-  have hp : W.pk a = none := by
-    cases h1 : W.pk a with
-    | none => rfl
-    | some b => obtain ⟨_, _, _, _, _, h2, h3, -⟩ := h.ext.pks _ _ h1; rw [ha] at h2; cases h2; exact (hp _ _ _ _ rfl h3).elim
   refine ⟨h.rel, h.ex, fun i => ?_, h.tab, fun i m' hi => ?_, h.ext.unpark hp⟩
   · unfold updL; simp only [upd]; split <;> first | rfl | exact h.gs i
   · by_cases e : i = a
@@ -117,6 +113,35 @@ theorem Base.unpark (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some
       · by_cases e2 : task + 1 = a
         · exact .inr (by rw [e2, updL_eq'])
         · exact .inl (updL_ne' _ e2 _)
+
+theorem Base.unpark (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (hp : ∀ so g tk th, m = .wait so g tk th → th.ready ≠ none) :
+    Base E K { W with L := upd W.L a none } (updL L a none) hs (some a) := by
+  refine h.unpark0 ha ?_
+  cases h1 : W.pk a with
+  | none => rfl
+  | some b => obtain ⟨_, _, _, _, _, h2, h3, -⟩ := h.ext.pks _ _ h1; rw [ha] at h2; cases h2; exact (hp _ _ _ _ rfl h3).elim
+
+/-- 멈춰 선 표시를 지운다 -/
+theorem Base.dropPk (h : Base E K W L hs act) (o : Nat) : Base E K { W with pk := upd W.pk o none } L hs act :=
+  ⟨h.rel, h.ex, h.gs, h.tab, h.mem, ⟨h.ext.shs, h.ext.tbs, fun i b hi => by
+    simp only [upd] at hi; split at hi
+    · cases hi
+    · exact h.ext.pks i b hi, h.ext.shc, h.ext.sds⟩⟩
+
+/-- 멈춰 선 표시를 단다 -/
+theorem Base.setPk (h : Base E K W L hs act) {o so g tk th t b} (h1 : L o = some (.wait so g tk th)) (h2 : th.ready = none) (h3 : hs.thread? o = some t) (h4 : t.ready = if b then none else some .always) :
+    Base E K { W with pk := upd W.pk o (some b) } L hs act :=
+  ⟨h.rel, h.ex, h.gs, h.tab, h.mem, ⟨h.ext.shs, h.ext.tbs, fun i b' hi => by
+    simp only [upd] at hi; split at hi
+    · rename_i e; subst e; cases hi; exact ⟨so, g, tk, th, t, h1, h2, h3, h4⟩
+    · exact h.ext.pks i b' hi, h.ext.shc, h.ext.sds⟩⟩
+
+/-- 번호를 안다 -/
+theorem Base.setTb (h : Base E K W L hs act) {i o t} (h1 : hs.thread? o = some t) (h2 : t.index = some i) : Base E K { W with tb := upd W.tb i (some o) } L hs act :=
+  ⟨h.rel, h.ex, h.gs, h.tab, h.mem, ⟨h.ext.shs, fun j o' hj => by
+    simp only [upd] at hj; split at hj
+    · rename_i e; subst e; cases hj; exact ⟨t, h1, h2⟩
+    · exact h.ext.tbs j o' hj, h.ext.pks, h.ext.shc, h.ext.sds⟩⟩
 
 theorem CW.updL_id {W : CW E.C G} (h : W.L a = none) : { W with L := upd W.L a none } = W := by
   have : upd W.L a none = W.L := by funext j; simp only [upd]; split <;> simp_all

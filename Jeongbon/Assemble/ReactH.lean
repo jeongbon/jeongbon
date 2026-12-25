@@ -1,4 +1,4 @@
-import Jeongbon.Assemble.ReactJ
+import Jeongbon.Assemble.ReactW
 
 /-!
 # 표준 불변식 위의 import 3: 오류 문맥, `subtask.cancel`과 전부를 묶은 `imp_run` (무신뢰, design.md 8.12.1의 2)
@@ -55,7 +55,14 @@ def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (
   | .cancelCopy st rd t as => CancelOk E K I cn st rd t as xs r W s Q
   | .dropEnd st rd t => DropEndOk E K cn st rd t xs r W s Q
   | .forward st t => ForwardOk E K cn st t xs r W s Q
-  | _ => False
+  | .threadIndex => ThrIdxOk E r W s Q
+  | .threadNewIndirect tb b => ThrNewOk E K I tb b xs r W s Q
+  | .threadResumeLater => ResLaterOk E xs r W s Q
+  | .threadSuspend => Slp E I r W s true Q
+  | .threadSuspendThenResume => ThenResOk E I false xs r W s Q
+  | .threadYieldThenResume => ThenResOk E I true xs r W s Q
+  | .threadSuspendThenPromote => ThenProOk E I false xs r W s Q
+  | .threadYieldThenPromote => ThenProOk E I true xs r W s Q
 
 end
 
@@ -256,7 +263,14 @@ theorem i_all (hK : KOk.{0} E K) (hA : Ans E K r d An Q) (h : On E K r W d wd) (
   | cancelCopy => exact i_cancel hK hX hA h hs0 h1
   | dropEnd => exact i_dropEnd hK hX hA h hs0 h1
   | forward => exact i_forward hK hX hA h hs0 h1
-  | _ => exact h1.elim
+  | threadIndex => exact i_thrIdx (xs := xs) hA h hs0 h1
+  | threadNewIndirect => exact i_thrNew hA h hs0 hX h1
+  | threadResumeLater => exact i_resLater hA h hs0 h1
+  | threadSuspend => exact i_suspend (xs := xs) hA h h1
+  | threadSuspendThenResume => exact i_thenRes (y := false) hA h h1
+  | threadYieldThenResume => exact i_thenRes (y := true) hA h h1
+  | threadSuspendThenPromote => exact i_thenPro (y := false) hA h hs0 h1
+  | threadYieldThenPromote => exact i_thenPro (y := true) hA h hs0 h1
 
 /-- 코어가 import를 부를 때의 규칙. 증명하는 사람은 `ImpOk`만 보이면 된다. -/
 theorem imp_run (hK : KOk.{0} E K) {T : Prop} {nm : String} {t1 t2 : List valtype} {args : List val} {im : Import} {cn0 : Canon} {P : Wd E.C (Memo E.C (WT G)) → store → List val → Prop}
