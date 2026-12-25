@@ -121,8 +121,8 @@ elab "co_call " a:ident c:ident xs:(ppSpace colGt term:max)* : tactic => withMai
 
 /-- 주소로 부르는 함수(스레드의 몸)의 목표 `CoreT … (.inr fa) …`를 그 함수의 계약으로: `co_run ty_<함수> c_<함수> 인자…` -/
 elab "co_run " a:ident c:ident xs:(ppSpace colGt term:max)* : tactic => withMainContext do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
-  unless t.isAppOf ``CoreT do throwError "co_run: CoreT 목표가 아님"
+  let t ← whnfR (← instantiateMVars (← (← getMainGoal).getType))
+  unless t.isAppOf ``CoreT do throwError "co_run: CoreT 목표가 아님{indentExpr t}"
   let n := t.getAppNumArgs
   let W ← Term.exprToSyntax (t.getArg! (n - 3)); let r ← Term.exprToSyntax (t.getArg! (n - 4))
   let I := mkIdent `I; let hN := mkIdent `hN; let kok := mkIdent `kok

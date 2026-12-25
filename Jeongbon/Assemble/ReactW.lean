@@ -431,7 +431,7 @@ def ThrNewOk (tb : Nat) (is64 : Bool) (xs : List (CoreValType × Nat)) (r : CS) 
     (∀ n, HostAccess s (.tableSize tb n) s → fi < n) ∧ (∀ rf, HostAccess s (.tableGet tb fi rf) s → refFunc rf = some fa) ∧
     (∀ ts rs, HostAccess s (.funcType fa ts rs) s → ts = [pt.toVal] ∧ rs = []) ∧
     Q [(.i32, 0xffffffff)] r W s ∧
-    ∀ o, W.L o = none → r.task + 2 < o → r.a ≠ o → ∃ g, ThrOk E K I fa (pt, c) g (r.kid o) ∧ ∀ i, 0 < i → i < 2 ^ 28 → (∀ o, W.tb i = some o → W.L o = none) → Q [(.i32, i)] { r with solo := false } (W.born r o i g) s
+    ∀ o, W.L o = none → r.task + 2 < o → r.a ≠ o → ∃ g, ThrOk E K I fa (pt, c) g (r.kid o) ∧ ∀ i, 0 < i → i < 2 ^ 28 → (∀ o, W.tb i = some o → W.L o = none ∧ o ≠ r.a) → Q [(.i32, i)] { r with solo := false } (W.born r o i g) s
 end
 
 section
@@ -822,10 +822,14 @@ theorem i_thrNew (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) 
             refine fin (bb.share hla hs4' (hw.main (.inl h0)).1 h0 (by rw [ht.thread, et]) (b := r.ret) (c := r.can) hst) (by rw [et]; simp [upd]) ?_
             unfold CW.born; rw [hsl, et]; rfl
         refine i_ans hA (r := { r with solo := false }) (W := W.born r o i g) ⟨tk, th, _, _, rfl, ht.share, hw4⟩ hs0 (g2 i a6 a7 fun o' ho' => ?_)
-        apply Classical.byContradiction
-        intro h4
-        have := (tb_live hb ho' h4).1
-        rw [hg0.get, a8] at this; cases this
+        refine ⟨Classical.byContradiction fun h4 => ?_, ?_⟩
+        · have := (tb_live hb ho' h4).1
+          rw [hg0.get, a8] at this; cases this
+        · rintro rfl
+          obtain ⟨t', h4, h6⟩ := hb.ext.tbs _ _ ho'
+          have h7 := hs1.thr; rw [h4] at h7; cases h7
+          have := hs1.idx _ h6
+          rw [hg0.get, a8] at this; cases this
       · cases a5 : hs2.threads.add o with
         | none => exact h5.resolve_left hn'
         | some x =>

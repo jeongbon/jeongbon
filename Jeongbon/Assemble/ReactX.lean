@@ -45,6 +45,8 @@ variable [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»
   [«$R_idot_add.Impl»] [«$R_iq15mulr.Impl»] [«$R_trunc_u.Impl»] [«$R_trunc_s.Impl»]
   [«$R_swizzle.Impl»] [«$R_laneselect.Impl»] [«$relaxed_trunc_R».Impl] [«$hostcall.Impl»]
 
+theorem Tbl.mem {s : store} {tb : Nat} {l : List (Option Nat)} (h : Tbl s tb l) (m : moduleinst) (x : idx) (ea : Nat) (bs : List byte) : Tbl (smemSet s m x ea bs) tb l := h.congr (smemSet_fields s m x ea bs).2.1
+
 /-- 콜백 없는 코어 함수가 끝났다 -/
 def BackS (E : Env0) (I : CW E.C (WT G) → store → Prop) (e : Export) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := vs' = [] ∧ Dn E r' W' ∧ I (fin E e W') s'
 
@@ -96,7 +98,7 @@ variable {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G}
 theorem thr_make {tb fi c fa : Nat} {t1 t2 : CoreValType} {l : List (Option Nat)} (ha : r.ex.ft.async_ = true) (hr : Room E W) (hF : s.FUNCS = E.F) (hT : Tbl s tb l) (hl : l[fi]? = some (some fa))
     (hy : FnTy E fa [.I32] []) (h0 : Q [(.i32, 0xffffffff)] r W s)
     (h1 : ∀ o, W.L o = none → r.task + 2 < o → r.a ≠ o → ∃ g, ThrOk E K I fa (.i32, c) g (r.kid o) ∧
-      ∀ i, 0 < i → i < 2 ^ 28 → (∀ o, W.tb i = some o → W.L o = none) → Q [(.i32, i)] { r with solo := false } (W.born r o i g) s) :
+      ∀ i, 0 < i → i < 2 ^ 28 → (∀ o, W.tb i = some o → W.L o = none ∧ o ≠ r.a) → Q [(.i32, i)] { r with solo := false } (W.born r o i g) s) :
     ThrNewOk E K I tb false [(t1, fi), (t2, c)] r W s Q := by
   obtain ⟨ti, h2, rfl⟩ := hT
   have h3 : fi < ti.REFS.length := by have := (List.getElem?_eq_some_iff.mp hl).1; simpa using this

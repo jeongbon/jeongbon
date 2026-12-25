@@ -1,0 +1,9 @@
+name = "crew"
+defaultTargets = ["CrewEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "CrewEx"
