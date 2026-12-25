@@ -104,12 +104,25 @@ theorem Sk.set {es es' : List Nat} {k k' : Nat} (h : Sk ((i, es, k) :: ws) ob) :
 theorem Sk.top {es : List Nat} {k : Nat} (h : Sk ((i, es, k) :: ws) ob) : ob i = some (.wset es k) := h.at_ (i, es, k) (List.mem_cons_self ..)
 end
 
+/-- 비동기 export가 받는 것: 한 칸짜리 값이거나 스트림이나 퓨처의 끝 -/
+def isArg (t : ValType) : Prop := isOne t ∨ ∃ u, t = .stream u ∨ t = .future u
+
 /-- 콜백으로 올린 비동기 export -/
 structure IsCb (e : Export) : Prop where
   as : e.ft.async_ = true
   cx : e.canon.cx.async_ = true
   cb : ∃ cb, e.canon.callback = some cb
   len : e.ft.params.length ≤ 16
+  args : ∀ t ∈ e.ft.params, isArg t
+
+/-- 인자의 채널들이 타입에 맞는 종류다 -/
+def AgC {Λ : Type} (Ag : Bool → Option ValType → InCh Λ → Prop) : List ValType → List (InCh Λ) → Prop
+  | .stream t :: ts, a :: cl => Ag true t a ∧ AgC Ag ts cl
+  | .future t :: ts, a :: cl => Ag false t a ∧ AgC Ag ts cl
+  | .stream _ :: _, [] => False
+  | .future _ :: _, [] => False
+  | _ :: ts, cl => AgC Ag ts cl
+  | [], cl => cl = []
 
 /-- 컴포넌트가 정하는 것 -/
 structure Cf (E : Env0) (Λ X D U : Type) where
@@ -117,6 +130,10 @@ structure Cf (E : Env0) (Λ X D U : Type) where
   sts : D → (Nat → Option X) → (Nat → Option Λ) → E.C.W
   /-- 성분의 손을 떠난 채널의 종류 -/
   Os : Chan Λ → Prop
+  /-- 성분이 내보낸 채널의 장부인가. 바깥은 이런 끝을 성분에 되돌려 주지 않는다 (명세의 `req`) -/
+  Own : Option Λ → Prop
+  /-- 스트림이나 퓨처 인자가 되는 채널의 모습 -/
+  Ag : Bool → Option ValType → InCh Λ → Prop
   /-- 배타 자리가 비었을 때 메모리의 사실 -/
   M : D → Mp
   /-- 콜백으로 자는 호출이 있을 수 있는가. 그러면 호출이 몇이든 겹치므로 명세가 trap을 허락해야 한다 -/
@@ -131,6 +148,7 @@ variable {E : Env0} (K : Contracts) {Λ X D U : Type} (cf : Cf E Λ X D U)
 
 /-- 공유 상태가 `d`이고 메모리의 사실이 `m`일 때, `rs`를 가진 호출의 채널 `c`가 지켜진다 -/
 def Good (d : D) (m : Mp) (rs : Rs Λ X) (c : Chan Λ) : Prop :=
+  (∀ l g x y, c.S l g x y → (x.outside = true → c.a ∈ rs.pr) ∧ (y.outside = true → y.readable = true → cf.Own l)) ∧
   ∀ calls pr, (∀ o ∈ rs.pr, ∃ u, o ∈ pr u) → c.Ok E K (WT (Gh Λ X D U)) (cf.sts d calls) pr m
 
 /-- 콜백으로 자는 호출들의 채널은 메모리의 사실이 `m`이어도 지켜진다 -/
@@ -140,9 +158,10 @@ def Fit (d : D) (m : Mp) : Prop := ∀ f, cf.Fk d f → ∀ c ∈ f.g.rs.cs, Goo
 def Slpg (d : D) (m : Mp) (ex : Option Nat) (f : WT (Gh Λ X D U)) : Prop :=
   f.r.me = none ∧ f.r.solo = true ∧ match f.k with
   | .enter nm args => ∃ cl x, E.C.iface.exports nm = some f.r.ex ∧ f.r = { task := f.r.task, ex := f.r.ex } ∧ ArgsC f.r.ex.ft.params args cl ∧
-      (∀ x ∈ cl, x.Ok ∧ ∀ d m rs, x.c.a ∈ rs.pr → Good K cf d m rs x.c) ∧ f.g.rs = { cs := cl.map (·.c), pr := cl.map (·.c.a), x := some x } ∧ cf.En nm args cl x
+      (∀ x ∈ cl, x.Ok ∧ (∀ d m rs, x.c.a ∈ rs.pr → Good K cf d m rs x.c) ∧ ∀ i d m rs, Good K cf d m rs (x.c' i)) ∧ AgC cf.Ag f.r.ex.ft.params cl ∧ f.g.rs = { cs := cl.map (·.c), pr := cl.map (·.c.a), x := some x } ∧ cf.En nm args cl x
   | .on _ => ex = some (f.r.task + 2) ∧ f.g.d = d ∧ f.g.m = m ∧ ∀ c ∈ f.g.rs.cs, Good K cf d m f.g.rs c
-  | .set _ | .yield => cf.par = true ∧ cf.Fk d f
+  | .set w => cf.par = true ∧ cf.Fk d f ∧ ∃ es n ws, f.g.rs.ws = (w, es, n) :: ws
+  | .yield => cf.par = true ∧ cf.Fk d f
   | _ => False
 
 def lv (f : WT (Gh Λ X D U)) : Bool := match f.k with | .enter .. => false | _ => true
@@ -184,6 +203,14 @@ structure CfOk : Prop where
   trap : cf.par = true → ∀ d calls f, E.C.ok (cf.sts d calls f) .trap
   cxl : ∀ d calls f c, ¬ E.C.req (cf.sts d calls f) (.cancel c)
   exps : ∀ nm e, E.C.iface.exports nm = some e → IsCb e
+  /-- 바깥이 쥔 읽는 끝은 인자가 될 수 있다 -/
+  argA : ∀ c l x y t, cf.Os c → c.S l [] x y → x.readable = true → ValType.beqOpt x.t t = true → x.state = .IDLE → x.outside = true →
+    ∃ a : InCh Λ, a.c.a = c.a ∧ a.c.b = c.b ∧ (∀ l g y, c.S l g x y → a.c.S l g x y) ∧ cf.Ag x.stream t a ∧ a.Ok ∧ (∀ d m rs, a.c.a ∈ rs.pr → Good K cf d m rs a.c) ∧ ∀ i d m rs, Good K cf d m rs (a.c' i)
+  /-- 성분이 내보낸 끝의 장부는 그렇게 적혀 있다 -/
+  argB : ∀ c l x y, cf.Os c → c.S l [] x y → y.outside = true → y.readable = true → cf.Own l
+  /-- 부름은 호출의 기록만 남긴다 -/
+  call : ∀ nm e, E.C.iface.exports nm = some e → ∀ d calls f t args, E.C.req (cf.sts d calls f) (.call (t + 1) nm args) → (∀ o ∈ Val.endsList args, ¬ cf.Own (f o)) ∧
+    ∃ x, E.C.next (cf.sts d calls f) (.call (t + 1) nm args) = cf.sts d (upd calls (t + 1) (some x)) f ∧ ∀ cl, ArgsC e.ft.params args cl → AgC cf.Ag e.ft.params cl → cf.En nm args cl x
   fit : ∀ d, Fit K cf d (cf.M d)
 end
 
@@ -203,18 +230,18 @@ theorem Bk.goods (h : Bk K cf d m ex R Q calls Wb) : ∀ c ∈ (R ++ Q.map kv).f
   obtain ⟨a, ha, hc⟩ := List.mem_flatMap.mp hc
   have hpr : ∀ o ∈ a.2.pr, ∃ u, o ∈ Wb.V.pr u := fun o ho => ⟨a.1, by rw [h.pr a ha]; exact ho⟩
   rcases List.mem_append.mp ha with ha | ha
-  · exact h.good a ha c hc calls _ hpr
+  · exact (h.good a ha c hc).2 calls _ hpr
   · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ha
     obtain ⟨-, -, hs⟩ := h.slp f hf
     have hc : c ∈ f.g.rs.cs := hc
     split at hs
-    · obtain ⟨cl, x, -, -, -, h5, h6, -⟩ := hs
+    · obtain ⟨cl, x, -, -, -, h5, -, h6, -⟩ := hs
       have hc' : c ∈ cl.map (·.c) := by rw [h6] at hc; exact hc
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hc'
-      exact (h5 y hy).2 d m f.g.rs (by rw [h6]; exact List.mem_map.mpr ⟨y, hy, rfl⟩) calls _ hpr
-    · exact hs.2.2.2 c hc calls _ hpr
-    · exact h.fit f hs.2 c hc calls _ hpr
-    · exact h.fit f hs.2 c hc calls _ hpr
+      exact ((h5 y hy).2.1 d m f.g.rs (by rw [h6]; exact List.mem_map.mpr ⟨y, hy, rfl⟩)).2 calls _ hpr
+    · exact (hs.2.2.2 c hc).2 calls _ hpr
+    · exact (h.fit f hs.2.1 c hc).2 calls _ hpr
+    · exact (h.fit f hs.2 c hc).2 calls _ hpr
     · exact hs.elim
 
 /-- 태스크가 같은 자는 호출은 하나뿐이다 -/
@@ -261,7 +288,7 @@ theorem Bk.alone (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (hp : cf.
     obtain ⟨-, -, hs⟩ := h.slp f hf
     unfold lv
     split at hs
-    · rename_i he; obtain ⟨cl, x, -, -, -, -, h6, -⟩ := hs; rw [he, h6]; exact ⟨rfl, rfl, rfl⟩
+    · rename_i he; obtain ⟨cl, x, -, -, -, -, -, h6, -⟩ := hs; rw [he, h6]; exact ⟨rfl, rfl, rfl⟩
     · exact (h.nin hf (by simpa using hs.1.symm)).elim
     · rw [hp] at hs; cases hs.1
     · rw [hp] at hs; cases hs.1

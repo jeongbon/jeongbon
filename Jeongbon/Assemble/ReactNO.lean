@@ -24,7 +24,7 @@ variable (K cf) in
 /-- 채널 `cs`와, 콜백으로 자는 호출들의 채널이 지켜진다 -/
 def Gds (d : D) (m : Mp) (pr : List Nat) (cs : List (Chan Λ)) : Prop := (∀ c ∈ cs, Good K cf d m { cs := [], pr := pr } c) ∧ Fit K cf d m
 
-theorem Good.pr (h : Good K cf d m rs c) (e : rs.pr = rs'.pr) : Good K cf d m rs' c := fun calls pr h' => h calls pr (by rw [e]; exact h')
+theorem Good.pr (h : Good K cf d m rs c) (e : rs.pr = rs'.pr) : Good K cf d m rs' c := ⟨fun l g x y hS => by rw [← e]; exact h.1 l g x y hS, fun calls pr h' => h.2 calls pr (by rw [e]; exact h')⟩
 
 theorem Bk.gds (h : Bk K cf d m ex [(t, rs)] Q calls Wb) : Gds K cf d m rs.pr rs.cs := ⟨fun c hc => (h.good _ (List.mem_singleton.mpr rfl) c hc).pr rfl, h.fit⟩
 
@@ -55,7 +55,7 @@ theorem Bk.res (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (hk : Hk (r
     split at h2
     · exact h2
     · exact (h.nin hf (by simpa using h2.1.symm)).elim
-    · exact ⟨h2.1, hd _ h2.2⟩
+    · exact ⟨h2.1, hd _ h2.2.1, h2.2.2⟩
     · exact ⟨h2.1, hd _ h2.2⟩
     · exact h2
   · intro a ha c hc
@@ -337,7 +337,7 @@ theorem run_wait {w i : Nat} {es : List Nat} {k : Nat} {ws : List (Nat × List N
   have b1 : Bk K cf d (cf.M d) (some (r.task + 2)) [(r.task, { rs with ws := (w, es, k + 1) :: ws })] Q calls Wc := by
     refine Bk.res (d' := d) h1 (rs' := { rs with ws := (w, es, k + 1) :: ws }) h1.hk (hsk.set) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨fun c hc => ?_, hf⟩
     exact (hf _ hF c hc).pr rfl
-  have b2 := b1.sleep (g := ⟨d, { rs with ws := (w, es, k + 1) :: ws }, m, u⟩) (r := r) (k := .set w) (ex' := none) rfl rfl rfl ⟨hme, hso, hp, hF⟩ (.inr rfl)
+  have b2 := b1.sleep (g := ⟨d, { rs with ws := (w, es, k + 1) :: ws }, m, u⟩) (r := r) (k := .set w) (ex' := none) rfl rfl rfl ⟨hme, hso, hp, hF, _, _, _, rfl⟩ (.inr rfl)
   refine ⟨d, cf.M d, none, _ :: Q, calls, fun _ => rfl, (fun _ h => by cases h), _, b2, f, upd ob w (some (.wset es (k + 1))), got, os, a1, a2, ?_, ?_, ?_, ?_, a7, rfl⟩
   · intro u
     simp only [Wc, upd]
