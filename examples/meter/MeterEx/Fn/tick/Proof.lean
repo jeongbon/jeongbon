@@ -5,7 +5,7 @@ namespace MeterEx
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeongbon.Lib Jeongbon.Assemble Jeongbon.Assemble.React Jeongbon.Abi
 
 jb_co MeterEx.Fn.tick (n : Nat)
-  requires args = [] ∧ r.ret = false ∧ W = { w := { last := n, ph := .called (r.task + 1) }, nt := 1 } ∧ Mem m n S ∧ ¬ T
+  requires args = [] ∧ r.ret = false ∧ r.solo = true ∧ W = { w := { last := n, ph := .called (r.task + 1) }, nt := 1 } ∧ Mem m n S ∧ ¬ T
   ensures ∃ t : Nat, t < 2 ^ 32 ∧ r' = r ∧ W' = { w := { last := n, ph := .got (r.task + 1) t }, nt := 1 } ∧ vs = [i32c ((t + 2 ^ 32 - n) % 2 ^ 32)] ∧ Mem m t S'
   by
     unfold Mem at *

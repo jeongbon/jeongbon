@@ -6,7 +6,7 @@ open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeo
 
 jb_co RelayEx.Fn._async_lift_run (t x : Nat)
   requires args = [i32c x] ∧ x < 2 ^ 32 ∧ r = { task := t, ex := run } ∧ W = busy t (.called (t + 1) x) {} ∧ Mem m S ∧ ¬ T
-  ensures (vs = [i32c 0] ∧ r' = ⟨t, run, true, (0, 0), false⟩ ∧ W' = busy t .idle {} ∧ Mem m S') ∨
+  ensures (vs = [i32c 0] ∧ r' = CS.returned { task := t, ex := run, sto := (0, 0) } ∧ W' = busy t .idle {} ∧ Mem m S') ∨
     ∃ o i ws j st, Num o i ws j ∧ vs = [i32c (j * 16 + 2)] ∧ r' = cs t x ∧ W' = busy t (ph t x o st) (pic o i ws j 0 (sub x i ws st)) ∧ Mem m S' ∧ Saved m i j S'
   by
     unfold Mem at *

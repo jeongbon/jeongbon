@@ -56,6 +56,31 @@ theorem thr_new {hs : HState} (x : Obj) (o : Nat) : (hs.newObj x).2.thread? o =
     · rw [List.getElem?_append_right (by omega), List.getElem?_eq_none (l := hs.objs) (by omega),
         List.getElem?_eq_none (by simp; omega)]
 
+theorem TS.refl (hs : HState) : TS hs hs := fun _ _ h => h
+theorem TS.trans {a b c : HState} (h : TS a b) (h' : TS b c) : TS a c := fun o tk h1 => h' o tk (h o tk h1)
+theorem TS.set {hs : HState} {a : Nat} {t : ThreadObj} (h : hs.thread? a = some t) (t' : ThreadObj) : TS hs (hs.setObj a (.thread t')) := fun o tk h1 => by
+  have e : a ≠ o := by
+    rintro rfl
+    unfold HState.thread? at h; unfold HState.task? at h1
+    split at h <;> simp_all
+  unfold HState.task? HState.obj HState.setObj at *
+  dsimp only; rw [List.getElem?_set_ne e]; exact h1
+theorem TS.mod (hs : HState) (a : Nat) (f : ThreadObj → ThreadObj) : TS hs (modT hs a f) := by
+  unfold modT; split
+  · rename_i t h; exact TS.set h _
+  · exact TS.refl _
+theorem TS.new (hs : HState) (x : Obj) : TS hs (hs.newObj x).2 := fun o tk h1 => by
+  unfold HState.task? HState.obj HState.newObj at *
+  dsimp only
+  by_cases hl : o < hs.objs.length
+  · rw [List.getElem?_append_left hl]; exact h1
+  · rw [List.getElem?_eq_none (by omega)] at h1; cases h1
+
+/-- 태스크가 그대로인 까닭 -/
+macro "ts_same" : tactic => `(tactic| first
+  | exact TS.refl _ | exact TS.mod _ _ _ | exact TS.new _ _ | exact (TS.new _ _).trans (TS.new _ _)
+  | exact TS.set (by assumption) _ | fail "태스크가 그대로임을 보이지 못했다")
+
 theorem modThread_eq (m : Mach) (a : Nat) (f : ThreadObj → ThreadObj) : m.modThread a f = { m with hs := modT m.hs a f } := by
   unfold Mach.modThread modT; split <;> simp_all
 
@@ -149,7 +174,7 @@ def CtOk (a : Nat) : Ct E.C Λ → Prop
 def ChF (i : Nat) (l : Λ) (d : Bool × Option Nat) (ct : Ct E.C Λ) (cn : Canon) (p : Prog Unit) : Prop :=
   (∃ g k, p = .turn g k ∧ Back E S i l d.1 (fun _ hs _ => g hs = true) id (PW E S ct i cn k)) ∨
   (∃ task k, p = .waitResolved task k ∧ Back E S i l d.1 (fun _ hs _ => Resolved hs task) id (PW E S ct i cn k) ∧
-    BackT E S i l d.1 task) ∨
+    BackT E S i l task) ∨
   ∃ c, d.2 = some c ∧ BackR E S i c l d.1 (PW E S ct i cn p)
 
 def Sus (hs : HState) (slot : Nat → Slot) (i : Nat) (l : Λ) (ct : Ct E.C Λ) (d : Bool × Option Nat) : Prop :=
@@ -169,6 +194,20 @@ def Rn (L : Nat → Option Λ) (hs : HState) (chain : List Nat) : Prop := ∀ i 
 /-- 돌고 있거나 자리를 내준 칸 -/
 def Live (L : Nat → Option Λ) (act : Option Nat) (i : Nat) : Prop := L i ≠ none ∨ act = some i
 
+/-- 도는 스레드와 사슬에서, export 호출이 들어온 자리는 맨 밑이다 -/
+def Low (hs : HState) : List Nat → Prop
+  | [] => True
+  | f :: rest => (Btm hs f → rest = []) ∧ Low hs rest
+
+theorem Low.congr {hs hs' : HState} : ∀ {l : List Nat}, Low hs l → (∀ i ∈ l, Btm hs' i → Btm hs i) → Low hs' l
+  | [], _, _ => trivial
+  | _ :: _, h, h1 => ⟨fun h2 => h.1 (h1 _ (List.mem_cons_self ..) h2), h.2.congr fun i hi => h1 i (.tail _ hi)⟩
+
+theorem Low.same {hs hs' : HState} {l : List Nat} (h : Low hs l) (h1 : ∀ i ∈ l, hs'.thread? i = hs.thread? i) (hk : TS hs hs') : Low hs' l :=
+  h.congr fun i hi h2 => by
+    obtain ⟨t, h3, -⟩ := id h2
+    exact h2.back ((h1 i hi).symm.trans h3) h3 rfl fun tk h4 => ⟨tk, hk _ _ h4, rfl⟩
+
 structure Com (hs : HState) (slot : Nat → Slot) (chain : List Nat) (st : Nat → List Activation) (L : Nat → Option Λ)
     (ct : Nat → Ct E.C Λ) (dr : Nat → Bool × Option Nat) (act : Option Nat) : Prop where
   sus : ∀ i l, L i = some l → Sus E S hs slot i l (ct i) (dr i)
@@ -179,6 +218,7 @@ structure Com (hs : HState) (slot : Nat → Slot) (chain : List Nat) (st : Nat �
   own : ∀ i, Live L act i → (ct i).own → st (tidOf hs i) = (ct i).acts
   sts : ∀ t, st t ≠ [] → ∃ i, Live L act i ∧ (ct i).own ∧ tidOf hs i = t
   inj : ∀ i j, Live L act i → (ct i).own → Live L act j → (ct j).own → tidOf hs i = tidOf hs j → i = j
+  low : Low hs (act.toList ++ chain)
   nodup : chain.Nodup
   chain : ∀ i ∈ chain, L i ≠ none ∧ ∃ t, hs.thread? i = some t ∧ t.status ≠ .blocked
 
@@ -206,14 +246,14 @@ theorem Com.at (h : Com E S hs slot chain st L ct dr act) (a : Nat)
     (a5 : Live L' act' a → (ct' a).own → st' (tidOf hs' a) = (ct' a).acts ∧ ∀ i, i ≠ a → Live L act i → (ct i).own → tidOf hs i ≠ tidOf hs' a)
     (b1 : ∀ i, i ≠ a → Live L act i → (ct i).own → st' (tidOf hs i) = st (tidOf hs i))
     (b2 : ∀ t, st' t ≠ [] → (Live L' act' a ∧ (ct' a).own ∧ tidOf hs' a = t) ∨ ∃ i, i ≠ a ∧ Live L act i ∧ (ct i).own ∧ tidOf hs i = t)
-    (c1 : chain'.Nodup) (c2 : ∀ i ∈ chain', L' i ≠ none ∧ ∃ t, hs'.thread? i = some t ∧ t.status ≠ .blocked) :
+    (c1 : chain'.Nodup) (c2 : ∀ i ∈ chain', L' i ≠ none ∧ ∃ t, hs'.thread? i = some t ∧ t.status ≠ .blocked) (c3 : Low hs' (act'.toList ++ chain')) :
     Com E S hs' slot' chain' st' L' ct' dr' act' := by
   have live : ∀ i, i ≠ a → (Live L' act' i ↔ Live L act i) := fun i hi => by unfold Live; rw [hL i hi, hact i hi]
   have tid : ∀ i, i ≠ a → Live L act i → tidOf hs' i = tidOf hs i := fun i hi hl => by
     obtain ⟨t, h1⟩ := h.thr hl
     obtain ⟨t', h2, h3, -⟩ := hT i t hi hl h1
     rw [tidOf_of h1, tidOf_of h2, h3]
-  refine ⟨?_, hR, ?_, ?_, ?_, ?_, ?_, ?_, c1, c2⟩
+  refine ⟨?_, hR, ?_, ?_, ?_, ?_, ?_, ?_, c3, c1, c2⟩
   · intro i l hl
     by_cases e : i = a
     · subst e; exact a1 l hl
@@ -273,7 +313,7 @@ theorem Com.setSlot (h : Com E S hs slot chain st L ct dr (some a)) (hS : ∀ i,
   have ha := h.act_ok a rfl
   refine h.at a (fun i t _ _ h1 => ⟨t, h1, rfl, rfl⟩) hS (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => Iff.rfl) h.rdy
     (fun l hl => by rw [ha.1] at hl; cases hl) (fun _ h1 => (h1 rfl).elim) (fun _ => ha) (h.oks a) (fun h1 h2 => ⟨h.own a h1 h2, fun i h3 h4 h5 h6 => h3 (h.inj i a h4 h5 h1 h2 h6)⟩)
-    (fun _ _ _ _ => rfl) (fun t ht => ?_) h.nodup h.chain
+    (fun _ _ _ _ => rfl) (fun t ht => ?_) h.nodup h.chain h.low
   obtain ⟨i, h1, h2, h3⟩ := h.sts t ht
   by_cases e : i = a
   · subst e; exact .inl ⟨h1, h2, h3⟩
@@ -290,7 +330,7 @@ theorem Com.keep (h : Com E S hs slot chain st L ct dr (some a)) (hk : Keep a (f
   have la : Live L (some a) a := .inr rfl
   refine h.at a (fun i t _ _ h1 => ?_) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => Iff.rfl) ?_
     (fun l hl => by rw [h1] at hl; cases hl) (fun _ h1 => (h1 rfl).elim) (fun _ => ?_) (h.oks a) (fun h1 h2 => ?_)
-    (fun _ _ _ _ => rfl) (fun t ht => ?_) h.nodup fun i hi => ?_
+    (fun _ _ _ _ => rfl) (fun t ht => ?_) h.nodup (fun i hi => ?_) (h.low.congr fun i hi => ?_)
   · obtain ⟨t', h2, h3, h4, -⟩ := hk.old i t h1; exact ⟨t', h2, h3, h4⟩
   · intro o t' h4 h5 h6
     rcases hk.new o t' h4 with ⟨t0, h7⟩ | ⟨-, h7⟩
@@ -310,6 +350,12 @@ theorem Com.keep (h : Com E S hs slot chain st L ct dr (some a)) (hk : Keep a (f
   · obtain ⟨h4, t, h5, h6⟩ := h.chain i hi
     obtain ⟨t', h7, -, h8, -⟩ := hk.old i t h5
     exact ⟨h4, t', h7, h8 ▸ h6⟩
+  · intro k1
+    obtain ⟨t0, k3⟩ : ∃ t, hs.thread? i = some t := by
+      rcases List.mem_cons.mp hi with rfl | hi
+      · exact ⟨t, h2⟩
+      · exact (h.chain i hi).2.imp fun _ h => h.1
+    exact hk.btm i t0 k3 k1
 
 end
 

@@ -76,7 +76,7 @@ def WsPollOk (cn c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.
 
 def WsWaitOk (cn c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   ∃ t i t' ptr ws es n, xs[0]? = some (t, i) ∧ xs[1]? = some (t', ptr) ∧ W.V.hd i = some ws ∧ W.V.ob ws = some (.wset es n) ∧
-    CoreWait E I r { W with V := W.V.setO ws (some (.wset es (n + 1))) } s fun W' s' => ∃ es' n', W'.V.ob ws = some (.wset es' n') ∧
+    CoreWait E K I r { W with V := W.V.setO ws (some (.wset es (n + 1))) } s (.wset ws) fun W' s' => ∃ es' n', W'.V.ob ws = some (.wset es' n') ∧
       WsGet E K cn c ptr es' r { W' with V := W'.V.setO ws (some (.wset es' (n' - 1))) } s' Q
 
 def WsDropOk (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
@@ -94,7 +94,7 @@ def SubDropOk (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s :
   ∃ t i o x, xs[0]? = some (t, i) ∧ W.V.hd i = some o ∧ W.V.ob o = some (.subtask x) ∧ x.lenders = none ∧
     ({ W.V with hd := upd W.V.hd i none, n := W.V.n - 1 } : HV).join o none fun V => Forget V o fun V => Q [] r { W with V := V } s
 
-def YieldOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop := CoreWait E I r W s fun W' s' => Q [(.i32, 0)] r W' s'
+def YieldOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop := CoreWait E K I r W s .always fun W' s' => Q [(.i32, 0)] r W' s'
 
 def BpIncOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   if W.V.bp + 1 = 2 ^ 16 then CanTrap E W else Q [] r { W with V := { W.V with bp := W.V.bp + 1 } } s
@@ -131,13 +131,13 @@ variable {X : Sem E.C (Memo E.C (WT G))} {r : CS} {wd : Wd E.C (Memo E.C (WT G))
 
 /-! ## 걸음 -/
 
-theorem o_hget (h : On E K r W d wd) {i o : Nat} (h1 : W.V.hd i = some o) {f : Nat → Prog β} (h2 : TWP E (stdS E K I) X An Go cn (r.task + 2) (f o) Q0 wd s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((handlesGet i).bind f) Q0 wd s := by
+theorem o_hget (h : On E K r W d wd) {i o : Nat} (h1 : W.V.hd i = some o) {f : Nat → Prog β} (h2 : TWP E (stdS E K I) X An Go cn r.a (f o) Q0 wd s) :
+    TWP E (stdS E K I) X An Go cn r.a ((handlesGet i).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h; exact w_hget hw h1 h2
 
 theorem o_hrem (h : On E K r W d wd) {i o : Nat} (h1 : W.V.hd i = some o) {f : Nat → Prog β}
-    (h2 : ∀ wd', On E K r { W with V := { W.V with hd := upd W.V.hd i none, n := W.V.n - 1 } } d wd' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f o) Q0 wd' s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((handlesRemove i).bind f) Q0 wd s := by
+    (h2 : ∀ wd', On E K r { W with V := { W.V with hd := upd W.V.hd i none, n := W.V.n - 1 } } d wd' → TWP E (stdS E K I) X An Go cn r.a (f o) Q0 wd' s) :
+    TWP E (stdS E K I) X An Go cn r.a ((handlesRemove i).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have hr := hw.run.base.rel
   dsimp only at hr
@@ -148,11 +148,11 @@ theorem o_hrem (h : On E K r W d wd) {i o : Nat} (h1 : W.V.hd i = some o) {f : N
   exact ⟨rfl, (sk_hd _ _).keep _ _, h2 _ ⟨tk, th, _, _, rfl, ht, hw.sk (hw.run.sk h4 (sk_hd _ _)) (sk_hd _ _)⟩⟩
 
 theorem o_elems (h : On E K r W d wd) {ws : Nat} {es : List Nat} {n : Nat} (h1 : W.V.ob ws = some (.wset es n)) {f : List Nat × Nat → Prog β}
-    (h2 : TWP E (stdS E K I) X An Go cn (r.task + 2) (f (es, n)) Q0 wd s) : TWP E (stdS E K I) X An Go cn (r.task + 2) ((wsetElems ws).bind f) Q0 wd s := by
+    (h2 : TWP E (stdS E K I) X An Go cn r.a (f (es, n)) Q0 wd s) : TWP E (stdS E K I) X An Go cn r.a ((wsetElems ws).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h; exact w_elems hw h1 h2
 
 theorem o_getObj (h : On E K r W d wd) {o : Nat} {x : Obj} (h1 : W.V.ob o = some x) {f : Obj → Prog β}
-    (h2 : TWP E (stdS E K I) X An Go cn (r.task + 2) (f x) Q0 wd s) : TWP E (stdS E K I) X An Go cn (r.task + 2) ((getObj o).bind f) Q0 wd s := by
+    (h2 : TWP E (stdS E K I) X An Go cn r.a (f x) Q0 wd s) : TWP E (stdS E K I) X An Go cn r.a ((getObj o).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have := (hw.run.base.rel.ob _ _ h1).1
   dsimp only at this
@@ -161,15 +161,15 @@ theorem o_getObj (h : On E K r W d wd) {o : Nat} {x : Obj} (h1 : W.V.ob o = some
   rw [this]; exact h2
 
 theorem o_set (h : On E K r W d wd) {o : Nat} {x y : Obj} (ho : W.V.ob o = some x) (hy : ¬ IsTT y) {f : Unit → Prog β}
-    (h1 : ∀ wd', On E K r { W with V := W.V.setO o (some y) } d wd' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f ()) Q0 wd' s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((setObj o y).bind f) Q0 wd s := by
+    (h1 : ∀ wd', On E K r { W with V := W.V.setO o (some y) } d wd' → TWP E (stdS E K I) X An Go cn r.a (f ()) Q0 wd' s) :
+    TWP E (stdS E K I) X An Go cn r.a ((setObj o y).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   exact r_set hw.run ho hy fun hs' h3 h4 => h1 _ ⟨tk, th, _, _, rfl, ht, hw.sk h3 h4⟩
 
 theorem o_uwp (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (h : On E K r W d wd) (hs0 : StOk E s) (hn : Room E W) {p : Prog α} {R : α → HV → store → Prop} {f : α → Prog β}
     (h1 : UWP K cn (CanTrap E W) (· = r.task) R p W.V s)
-    (h2 : ∀ a V' wd' s', R a V' s' → On E K r { W with V := V' } d wd' → StOk E s' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f a) Q0 wd' s') :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (p.bind f) Q0 wd s := by
+    (h2 : ∀ a V' wd' s', R a V' s' → On E K r { W with V := V' } d wd' → StOk E s' → TWP E (stdS E K I) X An Go cn r.a (f a) Q0 wd' s') :
+    TWP E (stdS E K I) X An Go cn r.a (p.bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   exact w_uwp hK hX hw hs0 hn (by rw [ht.task]; exact h1) fun a V' hs' s' h3 h4 h5 => h2 a V' _ s' h3 ⟨tk, th, _, _, rfl, ht, h4⟩ h5
 
@@ -190,7 +190,7 @@ theorem wt_hs {V : HV} {hs : HState} (hr : Rel V hs) {o : Nat} {w : Waitable} (h
   rcases ob_wt h with ⟨x, h1, rfl⟩ | ⟨x, h1, rfl⟩ <;> rw [(hr.ob _ _ h1).1]
 
 theorem o_getW (h : On E K r W d wd) {o : Nat} {w : Waitable} (h1 : W.V.wt o = some w) {f : Waitable → Prog β}
-    (h2 : TWP E (stdS E K I) X An Go cn (r.task + 2) (f w) Q0 wd s) : TWP E (stdS E K I) X An Go cn (r.task + 2) (getState.bind fun s => (need (s.waitable? o)).bind f) Q0 wd s := by
+    (h2 : TWP E (stdS E K I) X An Go cn r.a (f w) Q0 wd s) : TWP E (stdS E K I) X An Go cn r.a (getState.bind fun s => (need (s.waitable? o)).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have := wt_hs hw.run.base.rel h1
   dsimp only at this
@@ -198,8 +198,8 @@ theorem o_getW (h : On E K r W d wd) {o : Nat} {w : Waitable} (h1 : W.V.wt o = s
   rw [this]; exact h2
 
 theorem o_modW (h : On E K r W d wd) {o : Nat} {w : Waitable} (h1 : W.V.wt o = some w) {g : Waitable → Waitable} {f : Unit → Prog β}
-    (h2 : ∀ wd', On E K r { W with V := W.V.setW o (g w) } d wd' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f ()) Q0 wd' s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((modWaitable o g).bind f) Q0 wd s := by
+    (h2 : ∀ wd', On E K r { W with V := W.V.setW o (g w) } d wd' → TWP E (stdS E K I) X An Go cn r.a (f ()) Q0 wd' s) :
+    TWP E (stdS E K I) X An Go cn r.a ((modWaitable o g).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have hr := hw.run.base.rel
   dsimp only at hr
@@ -225,8 +225,8 @@ theorem setW_ob {V : HV} {o u : Nat} {w : Waitable} (h : u ≠ o) : (V.setW o w)
   unfold HV.setW; split <;> simp [upd, h]
 
 theorem o_join2 (h : On E K r W d wd) {o : Nat} {w : Waitable} (h1 : W.V.wt o = some w) {wset : Option Nat} {R : HV → Prop} (h2 : W.V.join2 o w wset R) {f : Unit → Prog β}
-    (hk : ∀ V' wd', R V' → On E K r { W with V := V' } d wd' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f ()) Q0 wd' s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (((modWaitable o fun w => { w with wset := wset }).bind fun _ => match wset with
+    (hk : ∀ V' wd', R V' → On E K r { W with V := V' } d wd' → TWP E (stdS E K I) X An Go cn r.a (f ()) Q0 wd' s) :
+    TWP E (stdS E K I) X An Go cn r.a (((modWaitable o fun w => { w with wset := wset }).bind fun _ => match wset with
       | some ws => (getState.bind fun s => match s.obj ws with | some (.wset es n) => setObj ws (.wset (es ++ [o]) n) | _ => .trap)
       | none => pure ()).bind f) Q0 wd s := by
   rw [prog_assoc]
@@ -245,8 +245,8 @@ theorem o_join2 (h : On E K r W d wd) {o : Nat} {w : Waitable} (h1 : W.V.wt o = 
     exact o_set (W := { W with V := W.V.setW o { w with wset := some ws } }) ⟨tk, th, hs, L, rfl, ht, hw⟩ h6 (y := .wset (es ++ [o]) n) id fun wd' h8 => hk _ _ h5 h8
 
 theorem o_join (h : On E K r W d wd) {o : Nat} {wset : Option Nat} {R : HV → Prop} (h2 : W.V.join o wset R) {f : Unit → Prog β}
-    (hk : ∀ V' wd', R V' → On E K r { W with V := V' } d wd' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f ()) Q0 wd' s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((waitableJoin o wset).bind f) Q0 wd s := by
+    (hk : ∀ V' wd', R V' → On E K r { W with V := V' } d wd' → TWP E (stdS E K I) X An Go cn r.a (f ()) Q0 wd' s) :
+    TWP E (stdS E K I) X An Go cn r.a ((waitableJoin o wset).bind f) Q0 wd s := by
   obtain ⟨⟨pe, wo, sw⟩, h1, h2⟩ := h2
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have hr := hw.run.base.rel
@@ -270,29 +270,29 @@ theorem o_join (h : On E K r W d wd) {o : Nat} {wset : Option Nat} {R : HV → P
 /-! ## import마다 -/
 
 theorem i_ev (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {c : Canon} {ptr : Nat} {ev : Nat × Nat × Nat}
-    (h1 : EvOk E K cn c ptr ev r W s Q) : TWP E (stdS E K I) X An Go cn (r.task + 2) (unpackEvent c ptr ev) Never wd s := by
+    (h1 : EvOk E K cn c ptr ev r W s Q) : TWP E (stdS E K I) X An Go cn r.a (unpackEvent c ptr ev) Never wd s := by
   rw [unpack_eq]
   exact o_uwp hK hX h hs0 h1.1 h1.2 fun _ V' wd' s' h2 h3 h4 => i_ans hA h3 h4 h2
 
 theorem i_wsNew (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : WsNewOk E r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .waitableSetNew xs) Never wd s :=
+    TWP E (stdS E K I) X An Go cn r.a (builtin .waitableSetNew xs) Never wd s :=
   o_ml h (o_new h (x := .wset [] 0) id fun o wd' h2 h3 => o_hadd h3 (h1 o h2) fun i V' wd'' h4 h5 => i_ans hA h5 hs0 h4)
 
 theorem o_take (h : On E K r W d wd) {o : Nat} {R : Nat × Nat × Nat → HV → Prop} (h1 : TakeEv W.V (CanTrap E W) (· = r.task) o R) (hp : wd.hs.hasPendingEvent o = true) {f : Nat × Nat × Nat → Prog β}
-    (hk : ∀ ev V' wd', R ev V' → On E K r { W with V := V' } d wd' → TWP E (stdS E K I) X An Go cn (r.task + 2) (f ev) Q0 wd' s) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((getPendingEvent o).bind f) Q0 wd s := by
+    (hk : ∀ ev V' wd', R ev V' → On E K r { W with V := V' } d wd' → TWP E (stdS E K I) X An Go cn r.a (f ev) Q0 wd' s) :
+    TWP E (stdS E K I) X An Go cn r.a ((getPendingEvent o).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   exact w_take hw (by rw [ht.task]; exact h1) hp fun ev V' hs' h2 h3 => hk ev V' _ h2 ⟨tk, th, _, _, rfl, ht, h3⟩
 
 theorem i_wsGet (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {c : Canon} {ptr ws n : Nat} {es : List Nat}
     (h0 : W.V.ob ws = some (.wset es n)) (h1 : WsGet E K cn c ptr es r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) ((wsetGetPendingEvent ws).bind fun ev => unpackEvent c ptr ev) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a ((wsetGetPendingEvent ws).bind fun ev => unpackEvent c ptr ev) Never wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   refine w_wget hw h0 (R := fun ev V => EvOk E K cn c ptr ev r { W with V := V } s Q) (by rw [ht.task]; exact h1) fun ev V' hs' h2 h3 => ?_
-  exact i_ev hK hX hA ⟨tk, th, _, _, rfl, ht, h3⟩ hs0 h2
+  exact i_ev (W := { W with V := V' }) hK hX hA ⟨tk, th, _, _, rfl, ht, h3⟩ hs0 h2
 
 theorem i_wsPoll (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {c : Canon} (h1 : WsPollOk E K cn c xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.waitableSetPoll c) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.waitableSetPoll c) xs) Never wd s := by
   obtain ⟨t, i, t', ptr, ws, es, n, h2, h3, h4, h5, h6, h7⟩ := h1
   refine o_ml h (i_arg h2 (o_hget h h4 (o_elems h h5 (i_arg h3 ?_))))
   have h0 := h
@@ -313,7 +313,7 @@ theorem i_wsPoll (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans
     | some w => unfold HState.hasPendingEvent at h8; rw [wt_hs hr hw] at h8; exact h8
 
 theorem i_wsWait (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {c : Canon} (h1 : WsWaitOk E K I cn c xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.waitableSetWait c) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.waitableSetWait c) xs) Never wd s := by
   obtain ⟨t, i, t', ptr, ws, es, n, h2, h3, h4, h5, h6⟩ := h1
   refine o_ml h (i_arg h2 (o_hget h h4 (o_elems h h5 (i_arg h3 ?_))))
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
@@ -332,13 +332,13 @@ theorem i_wsWait (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans
     ⟨tk, th, _, _, rfl, ht, h7⟩ hs0' (by simp [HV.setO, upd]) h11
 
 theorem i_wsDrop (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : WsDropOk E xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .waitableSetDrop xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin .waitableSetDrop xs) Never wd s := by
   obtain ⟨t, i, ws, h2, h3, h4, h5⟩ := h1
   refine o_ml h (i_arg h2 (o_hrem h h3 fun wd' h6 => o_elems h6 h4 ?_))
   exact i_ans hA (h6.forget h4 trivial) hs0 h5
 
 theorem i_join (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : JoinOk E xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .waitableJoin xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin .waitableJoin xs) Never wd s := by
   obtain ⟨t, i, t', si, o, w, h2, h3, h4, h5, h6, h7⟩ := h1
   refine o_ml h (i_arg h2 (o_hget h h4 (o_getW h h5 ?_)))
   have hfr : ∃ q hs L, wd = ⟨q, hs, L, d, none⟩ := by obtain ⟨_, _, hs, L, rfl, -⟩ := h; exact ⟨_, hs, L, rfl⟩
@@ -356,7 +356,7 @@ theorem i_join (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h
 theorem On.fr (h : On E K r W d wd) : ∃ hs L, wd = ⟨.up W.w, hs, L, d, none⟩ := by obtain ⟨_, _, hs, L, rfl, -⟩ := h; exact ⟨hs, L, rfl⟩
 
 theorem i_subDrop (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : SubDropOk E xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .subtaskDrop xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin .subtaskDrop xs) Never wd s := by
   obtain ⟨t, i, o, x, h2, h3, h4, h5, h6⟩ := h1
   refine o_ml h (i_arg h2 (o_hrem h h3 fun wd' h7 => o_getSub h7 h4 ?_))
   obtain ⟨hs, L, rfl⟩ := h7.fr
@@ -365,12 +365,12 @@ theorem i_subDrop (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s)
   · exact i_ans hA h9 hs0 h8
   · exact i_ans hA (h9.forget h10 h11) hs0 h8
 
-theorem i_yield (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : YieldOk E I r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .threadYield xs) Never wd s :=
+theorem i_yield (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : YieldOk E K I r W s Q) :
+    TWP E (stdS E K I) X An Go cn r.a (builtin .threadYield xs) Never wd s :=
   o_ml h (o_wait h hs0 h1 fun W' s' q hs' L' d' h2 h3 _ h4 h5 => i_ans (fun rs r' W' s' d'' wd' a1 a2 => hA rs r' W' s' d'' wd' a1 fun a3 => h4 (a2 a3)) h5 h3 h2)
 
 theorem i_bpInc (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : BpIncOk E r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .backpressureInc xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin .backpressureInc xs) Never wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have hr := hw.run.base.rel
   dsimp only at hr
@@ -382,10 +382,10 @@ theorem i_bpInc (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (
   unfold BpIncOk at h1
   split
   · rename_i e; rw [if_pos e] at h1; exact h1
-  · rename_i e; rw [if_neg e] at h1; exact i_ans hA ⟨tk, th, _, _, rfl, ht, h2⟩ hs0 h1
+  · rename_i e; rw [if_neg e] at h1; exact i_ans (W := { W with V := { W.V with bp := W.V.bp + 1 } }) hA ⟨tk, th, _, _, rfl, ht, h2⟩ hs0 h1
 
 theorem i_bpDec (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : BpDecOk E r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .backpressureDec xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin .backpressureDec xs) Never wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   have hr := hw.run.base.rel
   dsimp only at hr
@@ -397,10 +397,10 @@ theorem i_bpDec (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (
   unfold BpDecOk at h1
   split
   · rename_i e; rw [if_pos e] at h1; exact h1
-  · rename_i e; rw [if_neg e] at h1; exact i_ans hA ⟨tk, th, _, _, rfl, ht, h2⟩ hs0 h1
+  · rename_i e; rw [if_neg e] at h1; exact i_ans (W := { W with V := { W.V with bp := W.V.bp - 1 } }) hA ⟨tk, th, _, _, rfl, ht, h2⟩ hs0 h1
 
 theorem i_errDrop (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : ErrDropOk E xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin .errorContextDrop xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin .errorContextDrop xs) Never wd s := by
   obtain ⟨t, i, o, m, h2, h3, h4, h5⟩ := h1
   refine o_ml h (i_arg h2 (o_hrem h h3 fun wd' h7 => o_getObj h7 h4 ?_))
   rcases h5 with h8 | ⟨y, h10, h11, h8⟩

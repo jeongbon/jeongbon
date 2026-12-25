@@ -124,18 +124,26 @@ theorem t_getThread {o : Nat} (h : hs.thread? o = some th) {f : ThreadObj → Pr
   show TWP E S X An Go cn a ((need (hs.thread? o)).bind f) Q _ s
   rw [h]; exact h1
 
-theorem keep_tk {live} (h : hs.task? task = some tk) (t' : TaskObj) : Keep a live hs (hs.setObj task (.task t')) := by
+theorem keep_tk {live} (h : hs.task? task = some tk) (t' : TaskObj) (hr : t'.resolver = tk.resolver := by rfl) : Keep a live hs (hs.setObj task (.task t')) := by
   have h1 := sk0_tsk (x := fun o => o = task) (t' := t') h rfl
   have hne : ∀ o t, hs.thread? o = some t → o ≠ task := by rintro o t h2 rfl; rw [thr_obj, tsk_obj.mp h] at h2; cases h2
-  refine ⟨h1.len, fun o t h2 => ⟨t, h1.thr o t (hne o t h2) h2, rfl, rfl, .inl⟩, fun o t h2 => ?_⟩
+  refine ⟨h1.len, fun o t h2 => ⟨t, h1.thr o t (hne o t h2) h2, rfl, rfl, .inl⟩, fun o t h2 => ?_, fun o t h2 h3 => h3.back h2 (h1.thr o t (hne o t h2) h2) rfl fun k h4 => by
+    by_cases e : t.task = task
+    · rw [e] at h4 ⊢; rw [h] at h4; cases h4
+      exact ⟨t', by rw [tsk_obj, obj_set _ _ _ _ (obj_lt (tsk_obj.mp h)), if_pos rfl], hr⟩
+    · obtain ⟨n, h5⟩ := h1.tsk _ _ e h4; exact ⟨_, h5, rfl⟩⟩
   have : o ≠ task := by rintro rfl; rw [thr_obj, obj_set _ _ _ _ (obj_lt (tsk_obj.mp h)), if_pos rfl] at h2; cases h2
   rcases h1.thn o t this h2 with h3 | h3
   · exact .inl ⟨t, h3⟩
   · exact .inr ⟨h3.1, h3.2.1⟩
 
-theorem keep_th {live} (h : hs.thread? a = some th) {t' : ThreadObj} (h1 : t'.tid = th.tid) (h2 : t'.status = th.status) : Keep a live hs (hs.setObj a (.thread t')) := by
+theorem keep_th {live} (h : hs.thread? a = some th) {t' : ThreadObj} (h1 : t'.tid = th.tid) (h2 : t'.status = th.status) (hk : t'.task = th.task := by rfl) : Keep a live hs (hs.setObj a (.thread t')) := by
   have e := thr_set h t'
-  refine ⟨by simp [HState.setObj], fun o t h3 => ?_, fun o t h3 => ?_⟩
+  refine ⟨by simp [HState.setObj], fun o t h3 => ?_, fun o t h3 => ?_, fun o t h3 h4 => by
+    have ts : ∀ tk, hs.task? t.task = some tk → ∃ tk', (hs.setObj a (.thread t')).task? t.task = some tk' ∧ tk'.resolver = tk.resolver := fun tk h => ⟨tk, TS.set ‹hs.thread? a = some th› _ _ _ h, rfl⟩
+    by_cases h5 : o = a
+    · subst h5; rw [h] at h3; cases h3; exact h4.back h (by rw [e, if_pos rfl]) hk ts
+    · exact h4.back h3 (by rw [e, if_neg h5]; exact h3) rfl ts⟩
   · by_cases h4 : o = a
     · subst h4; rw [h] at h3; cases h3; exact ⟨t', by rw [e, if_pos rfl], h1, h2, fun _ => .inr (.inr rfl)⟩
     · exact ⟨t, by rw [e, if_neg h4]; exact h3, rfl, rfl, .inl⟩
@@ -145,23 +153,23 @@ theorem keep_th {live} (h : hs.thread? a = some th) {t' : ThreadObj} (h1 : t'.ti
 
 theorem keep_same {live} {hs' : HState} (h : hs'.objs = hs.objs) : Keep a live hs hs' := by
   have e : ∀ u, hs'.thread? u = hs.thread? u := fun u => by unfold HState.thread? HState.obj; rw [h]
-  exact ⟨by rw [h]; exact Nat.le_refl _, fun u t h => ⟨t, by rw [e]; exact h, rfl, rfl, .inl⟩, fun u t h => .inl ⟨t, by rw [e] at h; exact h⟩⟩
+  exact ⟨by rw [h]; exact Nat.le_refl _, fun u t h => ⟨t, by rw [e]; exact h, rfl, rfl, .inl⟩, fun u t h => .inl ⟨t, by rw [e] at h; exact h⟩, fun u t h1 h2 => h2.back h1 (by rw [e]; exact h1) rfl fun tk h3 => ⟨tk, by unfold HState.task? HState.obj at *; rw [h]; exact h3, rfl⟩⟩
 
 theorem t_tk (h : Own b V task a tk th g n ml e hs) {f : TaskObj → TaskObj} {k : Unit → Prog β} (hb : (f tk).numBorrows = tk.numBorrows)
-    (h1 : ∀ hs', Own b V task a (f tk) th g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ V.pr task = [] := by exact .inl rfl) :
+    (h1 : ∀ hs', Own b V task a (f tk) th g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ V.pr task = [] := by exact .inl rfl) (hr : (f tk).resolver = tk.resolver := by rfl) :
     TWP E S X An Go cn a ((Abi.modTask task f).bind k) Q ⟨q, hs, L, d, none⟩ s := by
   have e : hs.modTask task f = hs.setObj task (.task (f tk)) := by unfold HState.modTask; rw [tsk_obj.mp h.tsk]
   show _ ∧ _ ∧ _
   refine ⟨rfl, ?_, ?_⟩
-  · show Keep a _ hs (hs.modTask task f); rw [e]; exact keep_tk h.tsk _
+  · show Keep a _ hs (hs.modTask task f); rw [e]; exact keep_tk h.tsk _ hr
   · show TWP E S X An Go cn a (k ()) Q ⟨q, hs.modTask task f, L, d, none⟩ s; rw [e]; exact h1 _ (h.setTk _ hb hc ha)
 
 theorem t_th (h : Own b V task a tk th g n ml e hs) {f : ThreadObj → ThreadObj} {k : Unit → Prog β} (hb : (f th).tid = th.tid) (hc : (f th).status = th.status)
-    (h1 : ∀ hs', Own b V task a tk (f th) g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) :
+    (h1 : ∀ hs', Own b V task a tk (f th) g n ml e hs' → TWP E S X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hk : (f th).task = th.task := by rfl) :
     TWP E S X An Go cn a ((Abi.modThread a f).bind k) Q ⟨q, hs, L, d, none⟩ s := by
   show TWP E S X An Go cn a (((getThread a).bind fun t => setObj a (.thread (f t))).bind k) Q _ s
   rw [prog_assoc]
-  refine t_getThread h.thr ⟨rfl, keep_th h.thr hb hc, h1 _ (h.setTh _)⟩
+  refine t_getThread h.thr ⟨rfl, keep_th h.thr hb hc hk, h1 _ (h.setTh _)⟩
 
 theorem t_modify {f : HState → HState} {k : Unit → Prog β} (hk : ∀ live, Keep a live hs (f hs)) (h1 : TWP E S X An Go cn a (k ()) Q ⟨q, f hs, L, d, none⟩ s) :
     TWP E S X An Go cn a ((Abi.modify f).bind k) Q ⟨q, hs, L, d, none⟩ s := ⟨rfl, hk _, h1⟩

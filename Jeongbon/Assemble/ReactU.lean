@@ -68,7 +68,7 @@ theorem exp_stream (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e : Export} {cb 
       (W.V.bp ≤ 0 ∧ W.ex = none ∧ W.V.nw = 0) ∧ ∃ (st : Led → E.C.W) (V : HV) (p : Nat) (l : Led) (M : List Val → store → Prop), o ≠ p ∧ Src E.C o p st ∧ w0 = st l ∧ l.seen = false ∧ PipeV t { own := false } V o p none [] M l W.V s ∧
         (∀ l, W.nt + 1 < TMAX ∨ E.C.ok (st l) .trap) ∧ V.n < TMAX ∧ V.pr task = [] ∧ (∀ u x, u ≠ o → u ≠ p → V.ob u = some (.send x) → x.outside = false) ∧ (∀ u x, V.ob u = some (.subtask x) → x.state.resolved = true) ∧
         ∀ i l V' s', 0 < i → i < 2 ^ 28 → V.hd i = none → PipeV t { ix := some i } { V with hd := upd V.hd i (some o), n := V.n + 1 } o p none [] M l V' s' →
-          CoreC E K I e.core [i32c i] { task := task, ex := e } { W with w := st l, V := V', nt := W.nt + 1, ex := some (task + 2) } s' (Back1 E I)) :
+          CoreC E K I e.core [i32c i] { task := task, ex := e } { W with w := st l, V := V', nt := W.nt + 1, ex := some (task + 2) } s' (Back1 E K I)) :
     ExpOk E K I nm e := by
   useI E.I, noHost
   refine ⟨fun h => (by rw [h1] at h; cases h), fun W s task args hI hL hnb hreq hg => ?_⟩
@@ -146,7 +146,7 @@ theorem exp_stream (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e : Export} {cb 
     rw [e3]; rfl
   dsimp only
   rw [e2]
-  refine this.mono fun _ _ _ _ _ _ h rs hrs => ?_
+  refine this.mono fun _ _ _ _ _ _ _ h rs hrs => ?_
   rw [if_neg (by rw [h2.1]; simp), h3]
   exact h.rs rs hrs
 

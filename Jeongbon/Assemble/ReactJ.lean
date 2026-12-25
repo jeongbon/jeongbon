@@ -115,15 +115,15 @@ def EndFin (as : Bool) (o : Nat) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : A
   ∃ x, W.V.ob o = some (.send x) ∧
     if x.w.pending.isSome = true then EndTake E o r W s Q
     else if as = true then Q [(.i32, BLOCKED)] r W s
-    else CoreWait E I r { W with V := W.V.setO o (some (sw x true)) } s fun W2 s2 => ∃ x2, W2.V.ob o = some (.send x2) ∧
+    else CoreWait E K I r { W with V := W.V.setO o (some (sw x true)) } s (.waitable o) fun W2 s2 => ∃ x2, W2.V.ob o = some (.send x2) ∧
       (x2.w.pending.isSome = true → EndTake E o r { W2 with V := W2.V.setO o (some (sw x2 false)) } s2 Q)
 
 def EndsNewOk (cn : Canon) (st : Bool) (t : Option ValType) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   UPre E K cn (endsNewP st t) r W s fun p => Q [(.i64, p.1 ||| (p.2 <<< 32))] r
 def CopyOk (cn : Canon) (st rd : Bool) (t : Option ValType) (c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
-  UPre E K cn (copyP st rd t c xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E I c.cx.async_ o r W2 s2 Q
+  UPre E K cn (copyP st rd t c xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E K I c.cx.async_ o r W2 s2 Q
 def CancelOk (cn : Canon) (st rd : Bool) (t : Option ValType) (as : Bool) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
-  UPre E K cn (cancelP st rd t as xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E I as o r W2 s2 Q
+  UPre E K cn (cancelP st rd t as xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E K I as o r W2 s2 Q
 def DropEndOk (cn : Canon) (st rd : Bool) (t : Option ValType) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   UPre E K cn (dropEndP st rd t xs) r W s fun _ W1 s1 => Trn E K W1 s1 (Q [] r)
 def ForwardOk (cn : Canon) (st : Bool) (t : Option ValType) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
@@ -143,11 +143,11 @@ theorem On.pend (h : On E K r W d wd) {o : Nat} {x : End} (hx : W.V.ob o = some 
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h; exact hs_pend hw.run.base.rel hx
 
 theorem i_endTake (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {o : Nat} {x : End} (hx : W.V.ob o = some (.send x)) (hp : x.w.pending.isSome = true) (h1 : EndTake E o r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (endAns o) Never wd s :=
+    TWP E (stdS E K I) X An Go cn r.a (endAns o) Never wd s :=
   o_take h h1 (by rw [h.pend hx]; exact hp) fun ev V' wd' h2 h3 => i_ans hA h3 hs0 h2
 
-theorem i_endFin (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {as : Bool} {o : Nat} (h1 : EndFin E I as o r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (endTail as o) Never wd s := by
+theorem i_endFin (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {as : Bool} {o : Nat} (h1 : EndFin E K I as o r W s Q) :
+    TWP E (stdS E K I) X An Go cn r.a (endTail as o) Never wd s := by
   obtain ⟨x, hx, h1⟩ := h1
   have h0 := h
   have hp := h.pend hx
@@ -155,8 +155,8 @@ theorem i_endFin (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) 
   dsimp only at hp
   show TWP E _ X An Go cn _ (if (!hs.hasPendingEvent o && as) = true then answer [(.i32, BLOCKED)] else
     getState.bind fun hs => if (!hs.hasPendingEvent o) = true then (waitForPendingEvent o).bind fun _ => endAns o else endAns o) _ _ _
-  have tl : TWP E (stdS E K I) X An Go cn (r.task + 2) (if (!hs.hasPendingEvent o) = true then (waitForPendingEvent o).bind fun _ => endAns o else endAns o) Never ⟨.up W.w, hs, L, d, none⟩ s →
-      TWP E (stdS E K I) X An Go cn (r.task + 2) (getState.bind fun hs => if (!hs.hasPendingEvent o) = true then (waitForPendingEvent o).bind fun _ => endAns o else endAns o) Never ⟨.up W.w, hs, L, d, none⟩ s := id
+  have tl : TWP E (stdS E K I) X An Go cn r.a (if (!hs.hasPendingEvent o) = true then (waitForPendingEvent o).bind fun _ => endAns o else endAns o) Never ⟨.up W.w, hs, L, d, none⟩ s →
+      TWP E (stdS E K I) X An Go cn r.a (getState.bind fun hs => if (!hs.hasPendingEvent o) = true then (waitForPendingEvent o).bind fun _ => endAns o else endAns o) Never ⟨.up W.w, hs, L, d, none⟩ s := id
   rw [hp] at tl ⊢
   cases hq : x.w.pending.isSome with
   | true =>
@@ -190,27 +190,27 @@ theorem i_endFin (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) 
       exact i_endTake (x := { x2 with w := { x2.w with hasSyncWaiter := false } }) (ans_dir hA c4) c9 c2 (by simp [HV.setO, upd]) c8 (c7 c8)
 
 theorem i_endsNew (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {st : Bool} {t : Option ValType} (h1 : EndsNewOk E K cn st t r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.endsNew st t) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.endsNew st t) xs) Never wd s := by
   rw [endsNew_eq]
   exact o_ml h (o_uwp hK hX h hs0 h1.1 h1.2 fun p V' wd' s' h2 h3 h4 => i_ans hA h3 h4 h2)
 
 theorem i_copy (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {st rd : Bool} {t : Option ValType} {c : Canon} (h1 : CopyOk E K I cn st rd t c xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.copy st rd t c) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.copy st rd t c) xs) Never wd s := by
   rw [copy_eq]
   exact o_ml h (o_uwp hK hX h hs0 h1.1 h1.2 fun p V' wd' s' h2 h3 h4 => o_turn h3 h2 fun W1 s1 q1 hs1 L1 a3 a4 a5 a6 => i_endFin hA a6 a4 a3)
 
 theorem i_cancel (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {st rd : Bool} {t : Option ValType} {as : Bool} (h1 : CancelOk E K I cn st rd t as xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.cancelCopy st rd t as) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.cancelCopy st rd t as) xs) Never wd s := by
   rw [cancel_eq]
   exact o_ml h (o_uwp hK hX h hs0 h1.1 h1.2 fun p V' wd' s' h2 h3 h4 => o_turn h3 h2 fun W1 s1 q1 hs1 L1 a3 a4 a5 a6 => i_endFin hA a6 a4 a3)
 
 theorem i_dropEnd (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {st rd : Bool} {t : Option ValType} (h1 : DropEndOk E K cn st rd t xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.dropEnd st rd t) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.dropEnd st rd t) xs) Never wd s := by
   rw [dropEnd_eq]
   exact o_ml h (o_uwp hK hX h hs0 h1.1 h1.2 fun p V' wd' s' h2 h3 h4 => o_turn h3 h2 fun W1 s1 q1 hs1 L1 a3 a4 a5 a6 => i_ans hA a6 a4 a3)
 
 theorem i_forward (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).nc.Le X) (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {st : Bool} {t : Option ValType} (h1 : ForwardOk E K cn st t xs r W s Q) :
-    TWP E (stdS E K I) X An Go cn (r.task + 2) (builtin (.forward st t) xs) Never wd s := by
+    TWP E (stdS E K I) X An Go cn r.a (builtin (.forward st t) xs) Never wd s := by
   rw [forward_eq]
   exact o_ml h (o_uwp hK hX h hs0 h1.1 h1.2 fun p V' wd' s' h2 h3 h4 => o_turn h3 h2 fun W1 s1 q1 hs1 L1 a3 a4 a5 a6 => i_ans hA a6 a4 a3)
 

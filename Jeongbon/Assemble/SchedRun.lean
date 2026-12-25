@@ -23,6 +23,8 @@ def startHs (hs : HState) (ex : Export) (args : List Val) (n : Nat) : HState :=
 /-- 함께 지키는 불변식이 지켜야 할 것: 바깥이 하는 일마다 -/
 structure SysOk : Prop where
   blk : ∀ L q hs s, S.J L q hs s → (∀ i t, L i ≠ none → hs.thread? i = some t → t.status = .blocked) → S.Rq L
+  /-- 막힌 채 기다리는 스레드는 export 호출이 들어온 자리가 아니다 -/
+  nb : ∀ L i l q hs s t, L i = some l → hs.thread? i = some t → t.status = .blocked → S.J L q hs s ∨ S.Rs L i l q hs s → ¬ Btm hs i
   start : ∀ L w hs s nm ex args n, S.J L (.up w) hs s → StOk E s → E.C.iface.exports nm = some ex → Given hs ex.ft.params args →
     E.C.req w (.call (hs.objs.length + 1) nm args) → (∀ o x, hs.thread? o = some x → x.tid ≠ n) →
     (∀ i t, L i ≠ none → hs.thread? i = some t → t.status = .blocked) →
@@ -31,12 +33,12 @@ structure SysOk : Prop where
   move : ∀ L q hs s n oc hs', S.J L q hs s → StOk E s → Up E.C q → OMove hs n oc none hs' → ReqOk E.C q oc → S.J L (stepO E.C q oc) hs' s
   run : ∀ L q hs s n oc c p cn hs', S.J L q hs s → StOk E s → Up E.C q → OMove hs n oc (some (c, p, cn)) hs' → ReqOk E.C q oc → L c = none →
     (∀ c', oc = some (.cancel c') → ∀ i t, L i ≠ none → hs.thread? i = some t → t.status = .blocked) →
-    (∀ t, hs.thread? c = some t → t.status ≠ .blocked) ∧
+    (∀ t, hs.thread? c = some t → t.status ≠ .blocked) ∧ (Btm hs' c → ∀ i t, L i ≠ none → hs.thread? i = some t → t.status = .blocked) ∧
     TWP E S (SX E S).nc Never Never cn c p (fun _ => Exit E S c NoP) ⟨stepO E.C q oc, hs', L, false, none⟩ s
 
 /-- 만들었지만 아직 돌리지 않은 스레드 -/
 def FrOk (hs : HState) (slot : Nat → Slot) (st : Nat → List Activation) (L : Nat → Option Λ) (ct : Nat → Ct E.C Λ) (act : Option Nat) (fr : Option Nat) : Prop :=
-  ∀ th, fr = some th → L th = none ∧ act ≠ some th ∧ ∃ t task, hs.thread? th = some t ∧ hs.task? t.task = some task ∧
+  ∀ th, fr = some th → L th = none ∧ (act ≠ some th ∧ ¬ Btm hs th) ∧ ∃ t task, hs.thread? th = some t ∧ hs.task? t.task = some task ∧
     slot th = ⟨some (bodyOf t.body, task.canon), []⟩ ∧ (∀ i, Live L act i → (ct i).own → tidOf hs i ≠ t.tid) ∧ st t.tid = []
 
 /-- 칸 `a`의 프로그램이 돌고 있다 -/
@@ -56,11 +58,11 @@ def PM (x : E.C.Rd) (s : store) (st : Nat → List Activation) : Prop :=
 /-- 사슬의 꼭대기: 아무도 없거나, 바깥 차례거나 태스크를 기다리는 칸 -/
 def JTop (m : Mach) (L : Nat → Option Λ) (ct : Nat → Ct E.C Λ) (dr : Nat → Bool × Option Nat) : Prop :=
   (m.active = none ∧ m.chain = [] ∧ Rn L m.hs []) ∨
-  ∃ a l p cn t, m.active = some a ∧ L a = some l ∧ a ∉ m.chain ∧ m.slot a = ⟨some (p, cn), (ct a).stack⟩ ∧ (ct a).prog ∧ m.hs.thread? a = some t ∧ t.status ≠ .blocked ∧
+  ∃ a l p cn t, m.active = some a ∧ L a = some l ∧ (a ∉ m.chain ∧ (Btm m.hs a → m.chain = [])) ∧ m.slot a = ⟨some (p, cn), (ct a).stack⟩ ∧ (ct a).prog ∧ m.hs.thread? a = some t ∧ t.status ≠ .blocked ∧
     Link E S m.slot ct dr (dr a).1 (ct a).D m.chain ∧ (∀ c, (dr a).2 = some c → c ≠ a ∧ c ∉ m.chain) ∧ Rn L m.hs (a :: m.chain) ∧
     ((∃ g k, p = .turn g k ∧ Back E S a l (dr a).1 (fun _ hs _ => g hs = true) id (PW E S (ct a) a cn k)) ∨
      (∃ task k, p = .waitResolved task k ∧ Back E S a l (dr a).1 (fun _ hs _ => Resolved hs task) id (PW E S (ct a) a cn k) ∧
-        BackT E S a l (dr a).1 task))
+        BackT E S a l task))
 
 def JM (x : E.C.Rd) (s : store) (st : Nat → List Activation) : Prop :=
   ∃ L ct dr, x.m.dead = false ∧ S.J L x.q x.m.hs s ∧ Com E S x.m.hs x.m.slot x.m.chain st L ct dr none ∧ JTop E S x.m L ct dr
@@ -103,7 +105,7 @@ theorem PC.run (h : PC E S m st L ct dr a d fr) (p : Prog Unit) (c : Canon) : PC
   com := h.com.setSlot fun i hi => by rw [run_slot, if_neg hi]
   fr := fun th e => by
     obtain ⟨h1, h2, t, task, h3, h4, h5, h6⟩ := h.fr th e
-    have : th ≠ a := fun e => h2 (e ▸ rfl)
+    have : th ≠ a := fun e => h2.1 (e ▸ rfl)
     exact ⟨h1, h2, t, task, h3, h4, by rw [run_slot, if_neg this]; exact h5, h6⟩
   link := h.link.slot fun i hi => by rw [run_slot, if_neg (h.nc i hi)]
   rn := h.rn
@@ -151,10 +153,10 @@ theorem pop_J {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain : 
     rw [h2] at k1; cases k1
     rcases k4 with ⟨k4, -⟩ | ⟨-, k4 | k4 | k4⟩
     · exact (h3 k4).elim
-    · exact .inr (.inl ⟨L, ct, dr, rfl, hJ, hc', .inr ⟨f, l, p, cn, t, rfl, hl0, hn, k2, k3, h2, h3, hl.2.2, hl.2.1, hr, .inl k4⟩⟩)
-    · exact .inr (.inl ⟨L, ct, dr, rfl, hJ, hc', .inr ⟨f, l, p, cn, t, rfl, hl0, hn, k2, k3, h2, h3, hl.2.2, hl.2.1, hr, .inr k4⟩⟩)
+    · exact .inr (.inl ⟨L, ct, dr, rfl, hJ, hc', .inr ⟨f, l, p, cn, t, rfl, hl0, ⟨hn, hc.low.1⟩, k2, k3, h2, h3, hl.2.2, hl.2.1, hr, .inl k4⟩⟩)
+    · exact .inr (.inl ⟨L, ct, dr, rfl, hJ, hc', .inr ⟨f, l, p, cn, t, rfl, hl0, ⟨hn, hc.low.1⟩, k2, k3, h2, h3, hl.2.2, hl.2.1, hr, .inr k4⟩⟩)
     · obtain ⟨c, hc1, k4⟩ := k4
-      refine .inl ⟨updL L f none, ct, dr, f, (dr f).1, none, p, cn, ⟨rfl, rfl, by simp [k2], k3, hc'.wake (fun _ _ => rfl) rfl h1 ⟨t, h2, h3⟩ hn, fun th e => (by cases e), hl.2.2, hr.pop⟩,
+      refine .inl ⟨updL L f none, ct, dr, f, (dr f).1, none, p, cn, ⟨rfl, rfl, by simp [k2], k3, hc'.wake (fun _ _ => rfl) rfl h1 ⟨t, h2, h3⟩ hn hc.low.1, fun th e => (by cases e), hl.2.2, hr.pop⟩,
         by simp [k2], k4 L q hs s hJ hs0 hu hl0 fun l' h4 => ?_⟩
       obtain ⟨t', _, _, h5, -⟩ := hc.sus c l' h4
       refine ⟨t', h5, Classical.byContradiction fun h6 => ?_⟩
@@ -166,9 +168,9 @@ theorem wake_thr {hs : HState} {th : Nat} {t : ThreadObj} (h : hs.thread? th = s
     (wakeHs hs th).thread? o = if o = th then some { t with ready := none, status := .running } else hs.thread? o := thr_modT h _ o
 
 /-- 불변식이 선 채 기다리던 스레드 `th`를 깨운다 -/
-theorem wake_J {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain : List Nat} {s : store} (hc : Com E S hs slot chain st L ct dr none)
-    (hJ : S.J L q hs s) (hs0 : StOk E s) (hu : Up E.C q) {D : SP E.C Λ} (hl : Link E S slot ct dr false D chain) (hr : Rn L hs chain) {th : Nat} {l : Λ} {t : ThreadObj}
-    (h1 : L th = some l) (h2 : hs.thread? th = some t) (h3 : t.status = .blocked) (h4 : (hs.threadReady th = true ∨ S.Rs l q hs s) ∧ S.Rq L) :
+theorem wake_J (hS : SysOk E S) {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain : List Nat} {s : store} (hc : Com E S hs slot chain st L ct dr none)
+    (hs0 : StOk E s) (hu : Up E.C q) {D : SP E.C Λ} (hl : Link E S slot ct dr false D chain) (hr : Rn L hs chain) {th : Nat} {l : Λ} {t : ThreadObj}
+    (h1 : L th = some l) (h2 : hs.thread? th = some t) (h3 : t.status = .blocked) (h4 : ((S.J L q hs s ∧ hs.threadReady th = true) ∨ S.Rs L th l q hs s) ∧ S.Rq L) :
     Inv E S ⟨q, ⟨wakeHs hs th, slot, some th, chain, false⟩⟩ s st := by
   refine ⟨hs0, hu, .inl ?_⟩
   obtain ⟨t', p, cn, k1, k2, k3, k4⟩ := hc.sus th l h1
@@ -178,9 +180,12 @@ theorem wake_J {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain :
     obtain ⟨-, t', g1, g2⟩ := hc.chain th hi
     rw [h2] at g1; cases g1; exact g2 h3
   have ht : tidOf (wakeHs hs th) th = tidOf hs th := by rw [tidOf_of h2, tidOf_of (by rw [wake_thr h2, if_pos rfl])]
+  have hnb : Btm (wakeHs hs th) th → chain = [] := by
+    intro g1
+    exact (hS.nb L th l q hs s t h1 h2 h3 (h4.1.imp_left (·.1)) (g1.back h2 ((wake_thr h2 th).trans (if_pos rfl)) rfl fun tk h => ⟨tk, TS.mod _ _ _ _ _ h, rfl⟩)).elim
   refine ⟨updL L th none, ct, dr, th, false, none, p, cn, ⟨rfl, rfl, by simp [k2], k3,
-      hc.wake (fun o e => by rw [wake_thr h2, if_neg e]) ht (by rw [h1]; simp) ⟨_, by rw [wake_thr h2, if_pos rfl], by simp⟩ hn, fun th e => (by cases e), hl.off, fun i t' g1 g2 g3 => ?_⟩,
-    by simp [k2], k4 L q hs s hJ hs0 hu h1 h4⟩
+      hc.wake (fun o e => by rw [wake_thr h2, if_neg e]) ht (by rw [h1]; simp) ⟨_, by rw [wake_thr h2, if_pos rfl], by simp⟩ hn hnb, fun th e => (by cases e), hl.off, fun i t' g1 g2 g3 => ?_⟩,
+    by simp [k2], k4 L q hs s hs0 hu h1 h4⟩
   by_cases e : i = th
   · subst e; simp at g1
   · rw [updL_ne _ _ e] at g1; rw [wake_thr h2, if_neg e] at g2; exact hr i t' g1 g2 g3
@@ -228,12 +233,15 @@ theorem run_J (hS : SysOk E S) {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat �
     · cases h1 : L hs.objs.length with
       | none => rfl
       | some l => exact absurd (lt _ (.inl (by rw [h1]; simp))) (Nat.lt_irrefl _)
-  obtain ⟨hb, hw⟩ := hS.run L q hs s n oc c p cn hs' hJ hs0 hu hm hr hlc hbl
+  obtain ⟨hb, hbt, hw⟩ := hS.run L q hs s n oc c p cn hs' hJ hs0 hu hm hr hlc hbl
   have hsl : ∀ i, i ≠ c → (fun u => if u = c then (⟨some (p, cn), (slot c).stack⟩ : Slot) else slot u) i = slot i := fun i e => if_neg e
+  have hbc : Btm hs' c → chain = [] := fun h => List.eq_nil_iff_forall_not_mem.mpr fun i hi => by
+    obtain ⟨h1, t, h2, h3⟩ := hc.chain i hi
+    exact h3 (hbt h i t h1 h2)
   have hC : Com E S hs' (fun u => if u = c then ⟨some (p, cn), (slot c).stack⟩ else slot u) chain st L (updL ct c .out) dr (some c) := by
     rcases omove_run hm with ⟨rfl, t, h1⟩ | ⟨rfl, b, rfl⟩
-    · exact hc.enter (fun _ _ => rfl) hc.rdy hlc ⟨t, h1, hb t h1⟩ hsl
-    · refine hc.enter (fun i hi => ?_) (fun o t h1 h2 h3 => outsideTid_thr hs n _ _ hc.rdy h1 h2 h3) hlc ⟨_, by rw [thr_new, if_pos rfl], by simp⟩ hsl
+    · exact hc.enter (fun _ _ => rfl) hc.rdy hlc ⟨t, h1, hb t h1⟩ hsl hbc
+    · refine hc.enter (fun i hi => ?_) (fun o t h1 h2 h3 => outsideTid_thr hs n _ _ hc.rdy h1 h2 h3) hlc ⟨_, by rw [thr_new, if_pos rfl], by simp⟩ hsl hbc
       rw [thr_new, if_neg (Nat.ne_of_lt (lt i hi))]
   have hne : ∀ i ∈ chain, i ≠ c := fun i hi e => (hc.chain i hi).1 (e ▸ hlc)
   refine ⟨hs0, hu', .inl ⟨L, updL ct c .out, dr, c, false, none, p, cn, ⟨rfl, rfl, ?_, by rw [updL_self]; trivial, hC, fun th e => (by cases e), ?_, ?_⟩, by simp, ?_⟩⟩

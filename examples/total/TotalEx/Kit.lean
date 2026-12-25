@@ -35,7 +35,7 @@ def pic (f : Nat → Option Obj) (i o : Nat) : HV := { hd := upd (fun _ => none)
 def busy (t : Nat) (f : Nat → Option Obj) (i o : Nat) : World := { w := none, V := pic f i o, nt := 1, ex := some (t + 2) }
 def cs (t : Nat) : CS := { task := t, ex := total }
 /-- 읽기 안에서 기다린다 -/
-def asleep (t : Nat) (g : Gh) : World := { busy t g.f g.i g.o with L := upd (fun _ => none) (t + 2) (some ⟨g, cs t, .core⟩) }
+def asleep (t : Nat) (g : Gh) : World := { busy t g.f g.i g.o with L := upd (fun _ => none) (t + 2) (some ⟨g, cs t, .on (.waitable g.o)⟩) }
 
 def Idle (m : moduleinst) (nt : Nat) (ex : Option Nat) (W : World) (s : store) : Prop := ∃ f, W = rest f nt ex ∧ Quiet { ob := f } ∧ Mem m s
 /-- 바깥이 스트림을 만들었고 아직 부르지 않았다 -/
@@ -98,16 +98,16 @@ theorem moves {I : Impl} {F tys names} {m : moduleinst} (h0 : m.MEMS[0]? = some 
   · exact ⟨_, pipe_moves h1 (by rintro ⟨⟩) (src h1) (by rintro _ ⟨⟩; exact dst I h0) plain (fun _ => .inl (show 1 < TMAX by decide)) (quiet_ne h2) h2.1, h3, fun _ _ h => .inr ⟨t, g, h1, h2, h⟩⟩
 
 /-- 바깥은 취소하지 않고, 기다리는 자리는 읽기 안뿐이다 -/
-theorem inv_no {m : moduleinst} {W : World} {s : store} (h : Inv m W s) : (∀ t, W.V.cq t = false) ∧ ∀ i g r k, k ≠ .core → W.L i ≠ some ⟨g, r, k⟩ := by
+theorem inv_no {m : moduleinst} {W : World} {s : store} (h : Inv m W s) : (∀ t, W.V.cq t = false) ∧ ∀ i g r k, (∀ o, k ≠ .on o) → W.L i ≠ some ⟨g, r, k⟩ := by
   rcases h with ((⟨f, rfl, -, -⟩ | ⟨o, e, f, -, -, l, V', ⟨rd, wr, got, -, -, rfl, -⟩, rfl⟩) | ⟨t, g, -, -, l, V', ⟨rd, wr, got, -, -, rfl, -⟩, rfl⟩)
   · exact ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩
   · exact ⟨fun _ => rfl, fun _ _ _ _ _ h => by cases h⟩
   · refine ⟨fun _ => rfl, fun k' g r k hk h6 => ?_⟩
     simp only [asleep, upd] at h6
     split at h6 <;> cases h6
-    exact hk rfl
+    exact hk _ rfl
 
-theorem inv_core {m : moduleinst} {t : Nat} {g : Gh} {W : World} {s : store} (h : Inv m W s) (h1 : W.L (t + 2) = some ⟨g, cs t, .core⟩) : Sleep m t g W s := by
+theorem inv_core {m : moduleinst} {t : Nat} {g : Gh} {W : World} {s : store} (h : Inv m W s) (h1 : W.L (t + 2) = some ⟨g, cs t, .on (.waitable g.o)⟩) : Sleep m t g W s := by
   rcases h with ((⟨f, rfl, -, -⟩ | ⟨o, e, f, -, -, l, V', -, rfl⟩) | ⟨t', g', -, -, h⟩)
   · cases h1
   · cases h1

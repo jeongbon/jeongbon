@@ -7,6 +7,6 @@ namespace AddEx.Fn.Index
 open Jeongbon.Tool
 
 /-- `add` (함수 0) -/
-def add : Ix := Ix.ofLists [] [] [0] [] [] [] [] []
+def «add» : Ix := Ix.ofLists [] [] [0] [] [] [] [] []
 
 end AddEx.Fn.Index

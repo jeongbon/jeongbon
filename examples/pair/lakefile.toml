@@ -1,0 +1,9 @@
+name = "pair"
+defaultTargets = ["PairEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "PairEx"

@@ -33,20 +33,20 @@ theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) 
     intro i l2 V2 s2 h4 h5 _ h6
     co_call at__async_lift_total c__async_lift_total t o e i f l2 V2
     · exact ⟨rfl, h5, h1, h2, rfl, rfl, h6, id⟩
-    · rintro _ _ s' _ ⟨h7, rfl, h8⟩ - -
+    · rintro _ _ s' _ ⟨h7, rfl, h8⟩ - - -
       exact ⟨by rw [h7]; rfl, 0, by decide, h7, rfl, .inl (fin_rest h8)⟩
   · cases hreq.2.2.1
 
 /-- 콜백이 받을 사건이 없다: 읽기는 함수 안에서 기다린다 -/
 theorem back_ok : CbOk (envOf I M prog tys names) (Kt F m) (Inv m) "[callback][async-lift]total" total := by
   useI I, noHost
-  refine cb_ok (fun W s h => ⟨(inv_no h).1, fun i g r => (inv_no h).2 i g r .cxl (by rintro ⟨⟩)⟩) ?_
-  rintro W s g r h - -
-  exact ⟨fun h1 => ((inv_no h).2 _ _ _ _ (by rintro ⟨⟩) h1).elim, fun ws h1 => ((inv_no h).2 _ _ _ _ (by rintro ⟨⟩) h1).elim⟩
+  refine cb_ok (fun W s h => ⟨(inv_no h).1, fun i g r => (inv_no h).2 i g r .cxl (by rintro _ ⟨⟩)⟩) ?_
+  rintro W s g r h - - -
+  exact ⟨fun h1 => ((inv_no h).2 _ _ _ _ (by rintro _ ⟨⟩) h1).elim, fun ws h1 => ((inv_no h).2 _ _ _ _ (by rintro _ ⟨⟩) h1).elim⟩
 
 theorem no_ent (nm : String) : EntOk (envOf I M prog tys names) (Kt F m) (Inv m) nm total ∧ EntCxl (envOf I M prog tys names) (Kt F m) (Inv m) nm total := by
   useI I, noHost
-  exact ent_none fun _ _ i g r _ h => (inv_no h).2 i g r _ (by rintro ⟨⟩)
+  exact ent_none fun _ _ i g r _ h => (inv_no h).2 i g r _ (by rintro _ ⟨⟩)
 
 theorem no_cancel {w : prog.W} {c : Nat} : ¬ prog.req w (.cancel c) := by cases w <;> exact id
 

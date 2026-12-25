@@ -1397,18 +1397,29 @@ inductive Behavior where
 
 #### 성분 증명의 층 (진행 상황, 2026-12-24)
 
-`Jeongbon/Assemble/React*.lean`. 본보기는 `examples/meter`(상태와 동기 import)와 `examples/relay`(비동기 import를 기다리는 콜백)이다.
+`Jeongbon/Assemble/React*.lean`. 본보기는 `examples/meter`(상태와 동기 import), `examples/relay`(비동기 import를 기다리는 콜백), `examples/total`(들어오는 스트림), `examples/crew`(비동기 export의 스레드), `examples/pair`(동기 export의 스레드)이다.
 
 - 엔진 `Sched*`: `Sys.Rq`, `BackW`, `BackT`, `SysOk.blk` (깨어난 스레드는 바깥 차례인 스레드가 없음을 안다).
 - `ReactS/L`: 표준 불변식 `stdS I`, 바깥이 하는 일 `Moves`, 기다림 `w_wait`, 줄 서서 들어가기 `w_enterA`(`HV.bp`, `HV.nw`).
 - `ReactC/E`: 의무 `ExpOk`(export), `EntOk`(줄 섰던 호출), `CbOk`(콜백), `EntCxl`(줄 선 채 취소), `RInv.cancel`(취소 요청). 이들을 모은 `RInv`에서 `react_gw`가 `RProof.start`를 준다.
 - `ReactF/G/H/J`: import의 의무 `ImpOk`와 규칙 `imp_run`. import를 더하려면 의무 하나, 보조정리 `i_*` 하나, `ImpOk`와 `i_all`의 줄 하나씩을 더한다. `ReactJ`가 스트림과 퓨처이다. 쓰는 쪽은 `UWP`(표를 보는 `look`, 바꾸는 `act`)와 `u_*` 규칙으로 말한다.
 - `ReactP/Q/R`: 쓰는 쪽의 규칙. `moves_quiet`(나가 있는 호출이 없을 때), `moves_flight`(하나가 나가 있을 때), `moves_cover`(경우를 나눌 때), `exp_one`, `exp_cb`, `cb_ok`, `cb_all`.
+- `ReactT/U`: 바깥이 쓰고 우리가 읽는 스트림(`Pipe`, `exp_stream`, `pipe_read_wait`, `pipe_drop`). 명세의 장부는 `Led`(건너온 것, 닫혔는가)이고, 두 끝의 상태와 버퍼는 `Pipe`가 감춘다.
+- `ReactW/X`: 스레드. 아래에 따로 적는다.
 - `Tool/Co.lean`: `jb_co`(import를 부르는 함수의 계약), `jb_co_link`, `jb_co_module`, 전술 `co_*`.
 
 **취소.** 바깥이 export를 취소하면 `HV.cq`가 켜진다. 그다음 콜백은 사건 대신 `TASK_CANCELLED`를 받고(`Pend`, `CS.can`), 성분은 `task.cancel`이나 `task.return`으로 끝낸다. 취소를 허락하지 않는 명세(`Closed`)는 `cb_ok`와 `ent_none`으로 이 의무를 한 줄에 버린다. 허락하는 명세는 `cb_all`을 쓴다.
 
 신뢰 대상 `RSpec.allow`는 바깥이 `.call`과 `.cancel`을 성분의 스레드가 하나도 돌고 있지 않을 때만 보낸다고 적는다. Component Model에서 성분에 들어가는 길은 이 둘뿐이고, 둘 다 돌고 있는 스레드가 멈춘 뒤에 온다.
+
+**스레드.** 멈춘 스레드마다 메모 `⟨g, r, k⟩` 하나가 `W.L`에 있다. `g`는 증명하는 사람의 것, `r`은 어느 호출의 어느 스레드인가, `k`는 무엇을 기다리는가이다.
+
+- `W.pk o = some true`는 "누가 깨워 줄 때까지 돌지 않는다", `some false`는 "깨웠다. 곧 돈다"이다. `thread.resume-later`가 앞의 것을 뒤의 것으로 바꾼다. 막 넘겨받아 바로 도는 스레드도 `some false`로 본다.
+- 규칙은 `thr_idx`, `thr_make`, `thr_wake`, `thr_swap`(만들기, 깨우기, 멈추며 넘기기)이고, 스레드의 몸은 주소로 부르는 함수의 계약 `ThrOk`이다. `co_run`이 `jb_co` 계약에서 그것을 만든다.
+- 태스크의 상태는 스레드 하나의 것이 아니게 되므로 `W.sh`(돌려주었나, 취소됐나)로 옮긴다. 혼자 도는 동안(`solo`)은 `r` 안에 있다.
+
+**동기 export가 기다릴 때.** Component Model에서는 보통 함수도 자기 스레드를 기다릴 수 있다. 부른 자리는 그동안 돌 수 있는 스레드를 돌리고, 하나도 없으면 trap이다. 이것을 쓰는 성분은 계약을 `Contracts.sync`로 두고 의무 하나를 더 진다: `RInv.stuck`(`Stuck`), 곧 "결과를 못 받은 동기 호출이 있는데 아무도 돌 수 없는 때는 오지 않는다(또는 명세가 trap을 허락한다)". 증명하는 사람은 멈춘 스레드가 저마다 무엇을 기다리는지(`Sy.on`)와 그것이 아직 서지 않았음을 받는다. 깨워 둔 스레드(`some false`)가 하나라도 있으면 한 줄로 끝난다. 쓰지 않는 성분에는 아무것도 늘지 않는다.
+엔진에서는 부른 자리(`Btm`)가 스케줄러의 바닥에 있다는 것과, 그 위의 스레드가 모두 막혔을 때의 의무(`BackT`)로 말한다.
 
 **남의 버퍼.** 스트림의 값을 옮길 때 상대 버퍼의 메모리는 그 버퍼 주인의 `realloc`으로 잡는다(`reallocBy`).
 
@@ -1455,6 +1466,7 @@ inductive Behavior where
 
 `examples/cart`를 본뜬다. 사람(AI)이 쓰는 것은 명세(`Spec.lean`), 구현, 함수마다의 계약(`jb_fn … requires … ensures …`), 메모리에 쓰는 루프의 불변식(`jb_loop`), 관계 `J`이다. 나머지 파일은 `Gen`이 만든다. 재귀는 `calls`에 자기 이름을 적고 `decreasing`을 준다. 예외를 내는 함수는 `throws`를 적는다.
 
+- 성분이면서 상태나 바깥 부름, 스레드, 스트림이 있으면 `jb_co`와 `jb_co_module`을 쓴다. 본보기는 8.12.1의 「성분 증명의 층」에 있다.
 - 바깥에 쓰기만 하면 `examples/hello`, 입력을 읽고 끝없이 돌 수 있으면 `examples/upper`, 파일과 시계를 쓰면 `examples/backup`(바깥에 닿는 함수는 `jb_io`, 모듈은 `jb_io_module`), 스레드가 있으면 `examples/counter`, 성분이면 `examples/greet`, C이면 `examples/num`, 남의 라이브러리를 쓰면 `examples/usekit`.
 
 #### 언어
@@ -1476,7 +1488,7 @@ preview1은 다 있다. 다른 인터페이스의 함수를 더할 때도 같은
 
 #### 성분의 값 타입
 
-`Lib/Abi.lean`에 `VWP` 규칙 두 개: 내리기(`lower_str`가 본보기)와 들어올리기(`lift_str`).
+타입마다 더할 규칙은 없다. 들어올리기(`evalR`)와 내리기(`At`)가 모든 타입에 한 번 증명되어 있다. 새 타입을 쓰는 성분은 `examples/best`를 본떠, 코어 함수의 계약에서 결과 자리의 바이트가 그 값임(`At`)만 말한다.
 
 #### 동시성 부품
 
@@ -1492,7 +1504,21 @@ preview1은 다 있다. 다른 인터페이스의 함수를 더할 때도 같은
 
 - 2026-12-25에 고친 것: WASI preview1의 나머지를 더했다(`WasiOp.lean`, `WasiSys.lean`). `World`에 `sys`, `std`, `fds` 칸을 기본값과 함께 더했을 뿐, `table`의 아홉 함수의 뜻은 그대로다. `World`의 정의가 바뀌었으므로 `hello`와 `upper`의 `spec.lock`은 다시 적었다.
 
+- 2026-12-24에 고친 것: 스트림의 값을 옮길 때 상대 버퍼의 메모리를 그 버퍼 주인의 `realloc`으로 잡게 했다(`reallocBy`). 다른 정의의 `realloc`을 부르던 것이 원문과 달랐다. 또 바깥의 `.call`과 `.cancel`은 성분의 스레드가 돌고 있지 않을 때만 온다고 적었다(`RSpec.allow`).
+
 - 2026-12-24에 고친 것: `StrOk`가 UTF-16 글의 코드 단위 수를 바이트 수로 적어 두 배로 잡고 있었다. 원본(`store_string_copy`의 `assert`)대로 `2 * n = 바이트 수`로 고쳤다. 그때까지의 예제는 UTF-8만 써서 영향이 없다. 모든 문자열 짝의 내리기를 증명하다가 드러났다.
+
+#### 규칙과 전술을 짤 때 걸리는 것
+
+- 문지기는 목표의 머리 기호를 본다. 먼저 `mdata`와 베타를 벗긴다. 전술을 이어 짠 `first`는 `fail "…"`로 끝내야 실패한 까닭이 보인다.
+- `try`와 `first`는 `maxRecDepth` 넘침을 잡지 못한다. 세상 `W`를 통째로 `simp_all`에 넣지 말고 `upd_same`, `upd_one` 같은 등식으로 고쳐 쓴다.
+- 글자로 된 큰 수를 `rfl`이나 dsimproc으로 고쳐 쓰면 커널이 그 수를 센다. 증명 항이 남는 등식으로 고쳐 쓴다.
+- `subst_vars`는 등식의 양쪽을 펼쳐 본다. 큰 값이 있으면 `jb_substs`를 쓴다. 지운 변수는 `_r0.task`처럼 나온다.
+- `omega`는 `% 2^32`가 많으면 느리다. 필요한 가정만 남긴 보조정리로 뺀다.
+- 구조체의 뒤 칸이나 `⟨…⟩`에서 앞 칸의 빈칸은 뒤 칸이 정해 버린다. 증인은 드러내어 적는다. 세상이 바뀌는 자리에서는 `(W := …)`를 준다.
+- `split at h`는 의존하는 `if`에서 실패한다. 경우마다의 등식을 따로 둔다.
+- 자동 인자(`by rfl`)는 정리의 맨 뒤에 둔다.
+- 기계가 고르는 답(`«$ND.Impl»` 등)에 기대는 정리는 그 인스턴스 묶음을 `variable`로 받고, 쓰는 자리에서 `useI I, noHost`로 연다.
 
 #### 빠르게 유지하는 법
 

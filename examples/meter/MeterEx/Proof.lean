@@ -20,8 +20,8 @@ theorem tick_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names)
   obtain rfl : args = [] := by cases args with | nil => rfl | cons => exact hf.elim
   refine ⟨.inl (show 0 < TMAX by decide), .inl (show 1 < TMAX by decide), ?_⟩
   co_call at_tick c_tick n
-  · exact ⟨rfl, rfl, rfl, hm, id⟩
-  · rintro _ _ s' _ ⟨t, ht, rfl, rfl, rfl, hm'⟩ - -
+  · exact ⟨rfl, rfl, rfl, rfl, hm, id⟩
+  · rintro _ _ s' _ ⟨t, ht, rfl, rfl, rfl, hm'⟩ - - -
     have hn := hm.1
     refine ⟨rfl, [.int (((t : Int) - n) % 2 ^ 32)], ?_, ⟨⟨by omega, by omega⟩, trivial⟩, .inl (show 1 < TMAX by decide), rfl, rfl, quiet0, ⟨t, rfl, rfl⟩, t, rfl, hm'⟩
     show [i32c _] = [i32c _]

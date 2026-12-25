@@ -36,7 +36,7 @@ theorem TabOk.uniq {t : Table} {g g' : Nat → Option Nat} {n n' : Nat} (h : Tab
   ⟨funext fun i => (h.get i).symm.trans (h'.get i), h.cnt.symm.trans h'.cnt⟩
 
 theorem keep_new {hs : HState} {live} (x : Obj) (hx : ∀ t, x = .thread t → t.ready = none) : Keep a live hs (hs.newObj x).2 := by
-  refine ⟨by simp [HState.newObj], fun o t h2 => ⟨t, by rw [thr_new, if_neg (Nat.ne_of_lt (thr_lt h2))]; exact h2, rfl, rfl, .inl⟩, fun o t h2 => ?_⟩
+  refine ⟨by simp [HState.newObj], fun o t h2 => ⟨t, by rw [thr_new, if_neg (Nat.ne_of_lt (thr_lt h2))]; exact h2, rfl, rfl, .inl⟩, fun o t h2 => ?_, fun o t h2 h3 => h3.back h2 (by rw [thr_new, if_neg (Nat.ne_of_lt (thr_lt h2))]; exact h2) rfl fun tk h => ⟨tk, TS.new _ _ _ _ h, rfl⟩⟩
   rw [thr_new] at h2; split at h2
   · rename_i e; cases x <;> simp at h2; subst h2; exact .inr ⟨Nat.le_of_eq e.symm, hx _ rfl⟩
   · exact .inl ⟨t, h2⟩
@@ -93,7 +93,7 @@ theorem inner_run (hK : KOk.{u} E K) {l0 : Λ} (hD : DeadL S l0) (hs0 : StOk E s
   -- 태스크와 스레드를 만든다
   refine ⟨rfl, keep_new (hs := hs) (.task tk0) (by simp), ?_⟩
   refine ⟨rfl, keep_new (hs := hs1) (.thread th0) (by rintro t ⟨⟩; rfl), ?_⟩
-  refine ⟨th0, tk0, t2, k2, hL.fresh (by show _ ≤ me; rw [l1]; omega), hane, rfl, rfl, fun m hm => .inl ?_⟩
+  refine ⟨th0, tk0, t2, k2, hL.fresh (by show _ ≤ me; rw [l1]; omega), ⟨hane, fun ⟨t, h1, _, h2⟩ => by cases t2.symm.trans h1; exact h2 tk0 k2 rfl⟩, rfl, rfl, fun m hm => .inl ?_⟩
   show TWP E S _ An Go cn a _ Q ⟨q, hs2.setObj me (.thread { th0 with tid := m, status := .blocked }), L, d, some me⟩ s
   let hs3 := hs2.setObj me (.thread { th0 with tid := m, status := .blocked })
   have t3 : hs3.thread? me = some { th0 with tid := m, status := .blocked } := by rw [thr_set t2, if_pos rfl]
