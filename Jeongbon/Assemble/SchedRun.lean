@@ -168,7 +168,7 @@ theorem wake_thr {hs : HState} {th : Nat} {t : ThreadObj} (h : hs.thread? th = s
 /-- 불변식이 선 채 기다리던 스레드 `th`를 깨운다 -/
 theorem wake_J {q : RSpec.Ph E.C.W} {hs : HState} {slot : Nat → Slot} {chain : List Nat} {s : store} (hc : Com E S hs slot chain st L ct dr none)
     (hJ : S.J L q hs s) (hs0 : StOk E s) (hu : Up E.C q) {D : SP E.C Λ} (hl : Link E S slot ct dr false D chain) (hr : Rn L hs chain) {th : Nat} {l : Λ} {t : ThreadObj}
-    (h1 : L th = some l) (h2 : hs.thread? th = some t) (h3 : t.status = .blocked) (h4 : (hs.threadReady th = true ∨ S.Rs l q hs s) ∧ S.Rq L) :
+    (h1 : L th = some l) (h2 : hs.thread? th = some t) (h3 : t.status = .blocked) (h4 : (hs.threadReady th = true ∨ S.Rs th l q hs s) ∧ S.Rq L) :
     Inv E S ⟨q, ⟨wakeHs hs th, slot, some th, chain, false⟩⟩ s st := by
   refine ⟨hs0, hu, .inl ?_⟩
   obtain ⟨t', p, cn, k1, k2, k3, k4⟩ := hc.sus th l h1
