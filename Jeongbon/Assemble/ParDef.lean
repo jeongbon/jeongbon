@@ -203,6 +203,9 @@ structure NewI (mi : moduleinst) (A : store) : Prop where
   elems : ∀ a ∈ mi.ELEMS, A.ELEMS.length ≤ a
   datas : ∀ a ∈ mi.DATAS, A.DATAS.length ≤ a
 
+theorem App.refl (A : store) : App A A :=
+  ⟨rfl, ⟨[], by simp⟩, ⟨[], by simp⟩, ⟨[], by simp⟩, ⟨[], by simp⟩, ⟨[], by simp⟩, ⟨[], by simp⟩, rfl, rfl, rfl⟩
+
 theorem app_get {α : Type} {l l' : List α} (h : ∃ e, l' = l ++ e) {a : Nat} (ha : a < l.length) : l'[a]? = l[a]? := by
   obtain ⟨e, rfl⟩ := h; exact List.getElem?_append_left ha
 
