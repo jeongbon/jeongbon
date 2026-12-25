@@ -9,7 +9,7 @@ jb_co RelayEx.Fn._callback__async_lift_run (t x o i ws j : Nat)
     (args = [i32c 1, i32c i, i32c 1] ∧ W = busy t (.asked (t + 1) x o) (pic o i ws j 0 (sub x i ws true)) ∨
       args = [i32c 1, i32c i, i32c 2] ∧ ∃ y, y < 2 ^ 32 ∧ sld32 S m x0 1048576 = y ∧ W = busy t (.got (t + 1) x y) (pic o i ws j 0 (subDone i ws)))
   ensures (vs = [i32c (j * 16 + 2)] ∧ r' = cs t x ∧ W' = busy t (.asked (t + 1) x o) (pic o i ws j 0 (sub x i ws true)) ∧ Mem m S' ∧ Saved m i j S') ∨
-    (vs = [i32c 0] ∧ r' = ⟨t, run, true, (x, 0), false⟩ ∧ W' = busy t .idle {} ∧ Mem m S')
+    (vs = [i32c 0] ∧ r' = CS.returned { task := t, ex := run, sto := (x, 0) } ∧ W' = busy t .idle {} ∧ Mem m S')
   by
     unfold Mem Saved Num cs at *
     jb_split

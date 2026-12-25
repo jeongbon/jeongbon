@@ -326,8 +326,10 @@ theorem func_async (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {name : Strin
 theorem ret_one (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType} {xs : List (CoreValType × Nat)} {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G} (res : List Val) (hrt : ValType.beqList rts r.ex.ft.result = true)
     (h1 : r.ex.canon.cx.async_ = true ∧ c.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c.cx.mem = 0 ∧ r.ex.canon.cx.mem = 0) (h2 : r.ex.ft.result.all isOne ∧ r.ex.ft.result.length ≤ 16) (hr : Room E W)
     (hx : (List.zipWith Lib.one r.ex.ft.result res).mapM valNat = some xs) (hf : FitsL AnyH r.ex.ft.result res)
-    (h3 : r.rt W.sh = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res)) (h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } (W3.rtS r) s3) :
+    (h3 : r.ret = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res)) (h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } W3 s3) (hso : r.solo = true := by rfl) :
     TaskRetOk E K cn rts c xs r W s Q := by
+  have h3 : r.rt W.sh = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res) := by rw [CS.rt_solo hso]; exact h3
+  have h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } (W3.rtS r) s3 := by simpa only [CW.rtS_solo hso] using h4
   refine ⟨h1.1, hrt, h1.2.1, by rw [h1.2.2.1, h1.2.2.2], hr, ?_⟩
   obtain ⟨ys, g1, -, g3⟩ := res_one (cx := { c.cx with direction := .lift, scope := r.task }) (M := membytes s E.mi) (b := false) (i := 0) h2.1 hf
   rw [hx] at g1; cases g1

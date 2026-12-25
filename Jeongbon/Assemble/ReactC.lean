@@ -31,6 +31,9 @@ abbrev CS.c (r : CS) : Nat := r.task + 1
 /-- 도는 스레드 -/
 def CS.a (r : CS) : Nat := match r.me with | none => r.task + 2 | some a => a
 
+/-- 결과를 돌려준 뒤 -/
+abbrev CS.returned (r : CS) : CS := { r with ret := true }
+
 theorem CS.a_main {r : CS} (h : r.me = none) : r.a = r.task + 2 := by unfold CS.a; rw [h]
 
 /-- 기다리는 자리: 콜백의 `YIELD`, 콜백의 `WAIT`(`waitable-set`의 객체), 코어가 부른 import 안 -/
@@ -247,6 +250,9 @@ def After (r : CS) (W : CW E.C (WT G)) (s : store) (p : Nat) : Prop :=
     (¬ Pend r W → ∃ g ws es n, W.V.hd (p / 16) = some ws ∧ W.V.ob ws = some (.wset es n) ∧
       I { W with ex := none, L := upd W.L (r.task + 2) (some ⟨g, r, .set ws⟩), V := { W.V with ob := upd W.V.ob ws (some (.wset es (n + 1))) } } s)
   | _ => False
+
+variable {E} in
+theorem Dn.one {r : CS} {W : CW E.C (WT G)} (h : r.ret = true) (hs : r.solo = true := by rfl) : Dn E r W := by unfold Dn; rw [hs]; exact h
 
 variable {E} in
 theorem Dn.of {r : CS} {W : CW E.C (WT G)} (h : r.rt W.sh = true) : Dn E r W := by

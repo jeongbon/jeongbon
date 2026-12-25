@@ -51,8 +51,8 @@ elab "co_step " h:ident xs:(ppSpace colGt term:max)* : tactic => do
 
 /-- 돌아온 뒤의 증명을 import의 의무 안으로 넣는다 -/
 macro "co_k" : tactic => `(tactic| (
-  rintro wd1 s1 vs1 ⟨hF1, r1, W1, d1, hd1, hOn1, ht1, he1, hQ1⟩ hz1 - -
-  revert hF1 hd1 hOn1 ht1 he1 hz1
+  rintro wd1 s1 vs1 ⟨hF1, r1, W1, d1, hd1, hOn1, ht1, he1, hm1, hQ1⟩ hz1 - -
+  revert hF1 hd1 hOn1 ht1 he1 hm1 hz1
   revert d1 wd1
   exact hQ1))
 

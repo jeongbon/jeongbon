@@ -9,7 +9,7 @@ open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeo
 jb_co TotalEx.Fn._async_lift_total (t o e i : Nat) (f : Nat → Option Obj) (l : Led) (V : HV)
   requires args = [i32c i] ∧ i < 2 ^ 28 ∧ o ≠ e ∧ Quiet { ob := f } ∧ r = cs t ∧ W = { busy t f i o with w := st o e (some (t + 1)) l, V := V } ∧
     PipeV .u32 { ix := some i } (pic f i o) o e none [] (fun _ s => Mem m s) l V S ∧ ¬ T
-  ensures vs = [i32c 0] ∧ r' = ⟨t, total, true, (0, 0), false⟩ ∧ Rest m 1 (some (t + 2)) W' S'
+  ensures vs = [i32c 0] ∧ r' = CS.returned { task := t, ex := total } ∧ Rest m 1 (some (t + 2)) W' S'
   by
     jb_split
     subst_vars

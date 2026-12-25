@@ -59,9 +59,9 @@ theorem back_wait {vs : List val} {t x o i ws j : Nat} {st : Bool} {s : store} (
   rw [e]
   exact h
 
-theorem back_done {vs : List val} {t : Nat} {r : CS} {s : store} (h1 : r.ret = true) (h2 : r.ex = run) (hm : Mem m s) (hv : vs = [i32c 0]) :
+theorem back_done {vs : List val} {t : Nat} {r : CS} {s : store} (h1 : r.ret = true ∧ r.solo = true) (h2 : r.ex = run) (hm : Mem m s) (hv : vs = [i32c 0]) :
     Back1 (envOf I M prog tys names) (Inv m) vs r (busy t .idle {}) s :=
-  ⟨0, by decide, hv, h1, .inl ⟨by unfold fin; rw [h2]; rfl, hm⟩⟩
+  ⟨0, by decide, hv, .one h1.1 h1.2, .inl ⟨by unfold fin; rw [h2]; rfl, hm⟩⟩
 
 theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) (Kt F m) (Inv m) "run" run := by
   useI I, noHost
@@ -82,8 +82,8 @@ theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) 
   simp only [run, FitsL, Fits, and_true] at hf
   co_call at__async_lift_run c__async_lift_run t x.toNat
   · exact ⟨rfl, by omega, rfl, rfl, hm, id⟩
-  · rintro _ _ s' _ (⟨h1, rfl, rfl, h4⟩ | ⟨o, i, ws, j, st, hn, h1, rfl, rfl, h4, h5⟩) - -
-    · exact ⟨by rw [h1]; rfl, back_done rfl rfl h4 h1⟩
+  · rintro _ _ s' _ (⟨h1, rfl, rfl, h4⟩ | ⟨o, i, ws, j, st, hn, h1, rfl, rfl, h4, h5⟩) - - -
+    · exact ⟨by rw [h1]; rfl, back_done ⟨rfl, rfl⟩ rfl h4 h1⟩
     · exact ⟨by rw [h1]; rfl, back_wait hn (by omega) h4 h5 h1⟩
 
 /-- 바깥은 취소하지 않고, 줄을 선 호출도 없다 -/
@@ -104,7 +104,7 @@ theorem inv_no (I : Impl) {W : World} {s : store} (h : Inv m W s) : (∀ t, W.V.
 theorem back_ok (hN : NamesOk Asm.imps names) : CbOk (envOf I M prog tys names) (Kt F m) (Inv m) "[callback][async-lift]run" run := by
   useI I, noHost
   refine cb_ok (fun W s h => ⟨(inv_no I h).1, fun i g r => (inv_no I h).2 i g r .cxl (fun _ h => by cases h)⟩) ?_
-  rintro W s ⟨⟩ r (⟨rfl, -⟩ | ⟨t, x, o, i, ws, j, st, s0, hn, hx, h3, h4, h5⟩) hr hW
+  rintro W s ⟨⟩ r (⟨rfl, -⟩ | ⟨t, x, o, i, ws, j, st, s0, hn, hx, h3, h4, h5⟩) hr - hW
   · exact ⟨fun h => (by cases h), fun ws h => (by cases h)⟩
   have hl : ∀ {k}, W.L (r.task + 2) = some ⟨(), r, k⟩ → r = cs t x ∧ k = .set ws := by
     intro k h
@@ -126,9 +126,9 @@ theorem back_ok (hN : NamesOk Asm.imps names) : CbOk (envOf I M prog tys names) 
       rcases hc with ⟨rfl, rfl, rfl⟩ | ⟨rfl, y, h1, h2, rfl, rfl⟩
       · exact .inl ⟨rfl, rfl⟩
       · exact .inr ⟨rfl, y, h1, h2, rfl⟩
-    · rintro _ _ s' _ (⟨h1, rfl, rfl, h4, h5⟩ | ⟨h1, rfl, rfl, h4⟩) - -
+    · rintro _ _ s' _ (⟨h1, rfl, rfl, h4, h5⟩ | ⟨h1, rfl, rfl, h4⟩) - - -
       · exact ⟨by rw [h1]; rfl, back_wait (st := true) hn hx h4 h5 h1⟩
-      · exact ⟨by rw [h1]; rfl, back_done rfl rfl h4 h1⟩
+      · exact ⟨by rw [h1]; rfl, back_done ⟨rfl, rfl⟩ rfl h4 h1⟩
   have now := hn.1
   rcases flight_cases I hn h3 h4 h5 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨y, hy, rfl, hm, hs, hv⟩
   · refine ⟨[o], 1, by simp [wait, pic, upd], fun o' ho => ?_⟩
