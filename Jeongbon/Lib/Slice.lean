@@ -181,7 +181,7 @@ elab "wpe_frame" : tactic => do
         withMainContext do
           let xs ← Term.exprToSyntax x.appArg!
           let ys ← Term.exprToSyntax y.appArg!
-          evalTactic (← `(tactic| rw [show $ys = $xs from by omega]))
+          evalTactic (← `(tactic| rw [show $ys = $xs from by wpe_omega]))
         any := true
       catch _ => restoreState saved
       if (← getUnsolvedGoals).isEmpty then return
@@ -189,7 +189,7 @@ elab "wpe_frame" : tactic => do
 end
 
 macro_rules
-  | `(tactic| wpe_fin_hook) => `(tactic| wpe_safe (wpe_frame; try first | omega | (wpe_congr; done)))
+  | `(tactic| wpe_fin_hook) => `(tactic| wpe_safe (wpe_frame; try first | wpe_omega | (wpe_congr; done)))
 
 /-- `wds S' … = wds S …` 목표: 이어 붙인 조각을 나누고, 복사나 틀로 옮긴다 -/
 syntax "wpe_wds" : tactic

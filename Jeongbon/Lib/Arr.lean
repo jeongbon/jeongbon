@@ -218,7 +218,7 @@ elab "arr_mods" : tactic => do
             unless ← Meta.isProp d.type do continue
             unless deps.contains d.fvarId do gb ← gb.tryClear d.fvarId
           setGoals [gb]
-          evalTacStr (← `(tactic| omega))
+          evalTacStr (← `(tactic| wpe_omega))
           let hM ← mkDecideProof (← mkEq (mkNatLit (2 * c)) (← mkAppM ``HAdd.hAdd #[M, M]))
           let pf ← mkAppM ``mod_cases #[← instantiateMVars hb, hM]
           let ty := mkApp2 (mkConst ``Or) (mkApp2 (mkConst ``And) (← mkAppM ``LT.lt #[x, M]) (← mkEq e x))
@@ -239,10 +239,10 @@ elab "arr_masks" : tactic => do
 
 /-- 주소·범위 부수 조건 -/
 macro "arr_side" : tactic => `(tactic| first
-  | omega
+  | wpe_omega
   | ((simp only [List.length_map, List.length_zipWith, List.length_replicate, List.length_range, List.length_reverse,
         List.length_take, List.length_drop, List.length_append, List.length_cons, List.length_nil, wds_length, txt_len, Nat.min_def])
-     all_goals ((repeat' split) <;> omega))
+     all_goals ((repeat' split) <;> wpe_omega))
   | wpe_mrng
   -- 마지막 갈래에서는 `all_goals`가 실패를 기록만 하고 넘어간다: 실패가 실패로 남게 한다
   | fail "arr_side")
@@ -275,7 +275,7 @@ elab "arr_unify" : tactic => do
         withMainContext do
           let xs ← Term.exprToSyntax x.appArg!
           let ys ← Term.exprToSyntax y.appArg!
-          evalTacStr (← `(tactic| rw [show $xs = $ys from by omega]))
+          evalTacStr (← `(tactic| rw [show $xs = $ys from by wpe_omega]))
         hit := true
       catch _ => restoreState saved
     unless hit do all := all.push x
@@ -304,7 +304,7 @@ elab "arr_substj " h:ident j:ident : tactic => withMainContext do
     | none => pure (mkNatLit r.c.toNat)
     | some y => Jeongbon.Elab.mkAdd y (mkNatLit r.c.toNat)
   let es ← Term.exprToSyntax v
-  evalTacStr (← `(tactic| (have _hsj : $j = $es := by omega
+  evalTacStr (← `(tactic| (have _hsj : $j = $es := by wpe_omega
                            subst _hsj)))
 
 /-- 목록 셈의 한 걸음: 뒤에 붙은 칸들을 밖으로 -/
@@ -331,7 +331,7 @@ elab "arr_lens" : tactic => do
     evalTacStr (← `(tactic| (try simp only [wds_length, txt_len, List.length_take, List.length_drop] at $(mkIdent `_ln):ident)))
 
 /-- 갈래에서 정해진 조건식을 푼다 -/
-macro "arr_cond" : tactic => `(tactic| simp (disch := first | with_reducible assumption | omega) only [decide_eq_true_eq, ite_eq_left, ite_eq_right,
+macro "arr_cond" : tactic => `(tactic| simp (disch := first | with_reducible assumption | wpe_omega) only [decide_eq_true_eq, ite_eq_left, ite_eq_right,
   List.append_nil, List.nil_append, List.length_append, List.length_cons, List.length_nil, Nat.zero_add, Nat.add_zero])
 
 open Lean Meta Elab Tactic in
@@ -369,8 +369,8 @@ elab "arr_base" : tactic => do
         let hs ← Term.exprToSyntax (mkFVar h)
         let xs ← Term.exprToSyntax x
         if ldSize x == 1 then
-          evalTacStr (← `(tactic| have $nm:ident : $xs = _ := Eff.ldgB $hs _ (by wpe_mrng) (by first | (intro _a _ha _hb; (try dsimp only); omega) | wpe_addr)))
-        else evalTacStr (← `(tactic| have $nm:ident : $xs = _ := Eff.ldg $hs _ (by wpe_mrng) (by first | (intro _a _ha _hb; (try dsimp only); omega) | wpe_addr)))
+          evalTacStr (← `(tactic| have $nm:ident : $xs = _ := Eff.ldgB $hs _ (by wpe_mrng) (by first | (intro _a _ha _hb; (try dsimp only); wpe_omega) | wpe_addr)))
+        else evalTacStr (← `(tactic| have $nm:ident : $xs = _ := Eff.ldg $hs _ (by wpe_mrng) (by first | (intro _a _ha _hb; (try dsimp only); wpe_omega) | wpe_addr)))
       eqs := eqs.push nm
     catch _ => restoreState saved
   unless eqs.isEmpty do
@@ -404,11 +404,11 @@ elab "arr_base" : tactic => do
       let hs ← Term.exprToSyntax (mkFVar d.fvarId)
       try
         let nm := mkIdent (← mkFreshUserName `_tk)
-        evalTacStr (← `(tactic| (have $nm:ident := $hs; simp (disch := omega) only [wds_take, txt_take] at $nm:ident)))
+        evalTacStr (← `(tactic| (have $nm:ident := $hs; simp (disch := wpe_omega) only [wds_take, txt_take] at $nm:ident)))
         let g ← getMainGoal
         setGoals [← g.tryClear h]
       catch _ => pure ()
-  try evalTacStr (← `(tactic| simp (disch := omega) only [wds_take, txt_take])) catch _ => pure ()
+  try evalTacStr (← `(tactic| simp (disch := wpe_omega) only [wds_take, txt_take])) catch _ => pure ()
 
 theorem ite_bnd {p : Prop} [Decidable p] {a b : Nat} : (if p then a else b) = a ∨ (if p then a else b) = b := by split <;> simp
 
@@ -448,14 +448,14 @@ elab "arr_len" : tactic => do
       if ← tryLen (withMainContext do
           let ns ← Term.exprToSyntax t.appArg!
           let fs ← Term.exprToSyntax t.appFn!
-          evalTacStr (← `(tactic| rw [show $fs $ns = $fs 0 from congrArg $fs (by omega)]))) then continue
+          evalTacStr (← `(tactic| rw [show $fs $ns = $fs 0 from congrArg $fs (by wpe_omega)]))) then continue
       let some u := u? | continue
       let le ← withMainContext do
         let g ← mkFreshExprSyntheticOpaqueMVar (← Meta.mkAppM ``LT.lt #[u.appArg!, t.appArg!])
         let saved ← saveState
         let ok ← try
             let gs ← getGoals
-            setGoals [g.mvarId!]; evalTacStr (← `(tactic| omega)); setGoals gs; pure true
+            setGoals [g.mvarId!]; evalTacStr (← `(tactic| wpe_omega)); setGoals gs; pure true
           catch _ => pure false
         restoreState saved
         return ok
@@ -469,7 +469,7 @@ elab "arr_len" : tactic => do
             let e' ← Jeongbon.Elab.mkAdd u.appArg! (mkNatLit d)
             let es ← Term.exprToSyntax e'
             let fs ← Term.exprToSyntax t.appFn!
-            evalTacStr (← `(tactic| rw [show $fs $ns = $fs $es from congrArg $fs (by omega)]))
+            evalTacStr (← `(tactic| rw [show $fs $ns = $fs $es from congrArg $fs (by wpe_omega)]))
           pure true
         catch _ => restoreState saved; pure false
       if ok then break
@@ -485,9 +485,9 @@ macro "arr_acc" : tactic => `(tactic| (
         | done
         | with_reducible rfl
         | (simp only [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm, Nat.max_assoc, Nat.max_comm, Nat.max_left_comm]; done)
-        | omega
-        | (arr_lens; arr_ites; omega)
-        | ((repeat' split) <;> first | with_reducible rfl | omega)
+        | wpe_omega
+        | (arr_lens; arr_ites; wpe_omega)
+        | ((repeat' split) <;> first | with_reducible rfl | wpe_omega)
         | fail "arr_acc")))
 
 open Lean Meta Elab Tactic in
@@ -502,8 +502,8 @@ elab "arr_prev" : tactic => withMainContext do
       let s ← saveState
       try
         let h ← Term.exprToSyntax (mkFVar h)
-        if fin then evalTacStr (← `(tactic| ((first | refine (upto_def.mp $h _ ?_).trans ?_ | refine (uptoB_def.mp $h _ ?_).trans ?_); (focus arr_side); with_reducible rfl)))
-        else evalTacStr (← `(tactic| ((first | refine (upto_def.mp $h _ ?_).trans ?_ | refine (uptoB_def.mp $h _ ?_).trans ?_); (focus arr_side); try with_reducible rfl)))
+        if fin then evalTacStr (← `(tactic| ((first | with_reducible refine (upto_def.mp $h _ ?_).trans ?_ | with_reducible refine (uptoB_def.mp $h _ ?_).trans ?_); (focus arr_side); with_reducible rfl)))
+        else evalTacStr (← `(tactic| ((first | with_reducible refine (upto_def.mp $h _ ?_).trans ?_ | with_reducible refine (uptoB_def.mp $h _ ?_).trans ?_); (focus arr_side); try with_reducible rfl)))
         return
       catch _ => restoreState s
   throwError "arr_prev"
@@ -532,10 +532,10 @@ elab "arr_old" : tactic => withMainContext do
     let s ← saveState
     try
       let h ← Term.exprToSyntax (mkFVar d.fvarId)
-      evalTacStr (← `(tactic| (first | refine (Eff.ldg $h _ ?_ ?_).trans ?_ | refine (Eff.ldgB $h _ ?_ ?_).trans ?_
-                               focus omega
-                               focus (intro _a _ha _hb; (try dsimp only); omega)
-                               first | with_reducible rfl | exact congrArg (sld32 _ _ _) (by omega) | exact congrArg (sld _ _ _ _) (by omega))))
+      evalTacStr (← `(tactic| (first | with_reducible refine (Eff.ldg $h _ ?_ ?_).trans ?_ | with_reducible refine (Eff.ldgB $h _ ?_ ?_).trans ?_
+                               focus wpe_omega
+                               focus (intro _a _ha _hb; (try dsimp only); wpe_omega)
+                               first | with_reducible rfl | exact congrArg (sld32 _ _ _) (by wpe_omega) | exact congrArg (sld _ _ _ _) (by wpe_omega))))
       return
     catch _ => restoreState s
   throwError "arr_old"
@@ -575,34 +575,38 @@ elab "arr_byte" : tactic => do
 
 /-- 칸 하나의 값: 목록 쪽을 안으로 풀고, 바뀌지 않은 자리의 읽기를 처음 저장소로 옮겨 맞춘다 -/
 macro "arr_val" : tactic => `(tactic| first
-  | (exfalso; omega)
-  | with_reducible assumption
-  | (arr_prev; done)
-  | arr_app
-  | ((try arr_prev)
+  | (exfalso; wpe_omega)
+  -- 갈래마다 `wpe_safe`: 재귀 상한은 `first`가 잡지 못해서, 한 갈래가 걸리면 다음 갈래가 돌지 않는다
+  | wpe_safe (with_reducible assumption)
+  | wpe_safe (arr_prev; done)
+  | wpe_safe (arr_app)
+  | ((try wpe_safe (arr_prev))
      (try simp (disch := arr_side) only [getD_map, getD_zipWith, getD_replicate, getD_range, getD_reverse, getD_take, getD_drop, getD_wds, getD_txt, wds_length, txt_len, wpe_ld])
      first
       | done
-      | with_reducible rfl
-      | (arr_unify; first | done | with_reducible rfl | with_reducible assumption | (simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.add_comm, Nat.add_left_comm]; done))
-      | omega
-      | arr_byte
-      | (wpe_frame; first | done | with_reducible rfl | (simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.add_comm, Nat.add_left_comm]; done))
-      | (wpe_frame; first | done | with_reducible rfl | omega | (wpe_congr; done) | arr_byte)
-      | arr_acc
-      | (wpe_congr; done))
+      | wpe_safe (with_reducible rfl)
+      | wpe_safe (arr_unify; first | done | with_reducible rfl | with_reducible assumption | (simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.add_comm, Nat.add_left_comm]; done))
+      | wpe_safe (wpe_omega)
+      | wpe_safe (arr_byte)
+      | wpe_safe (wpe_frame; first | done | with_reducible rfl | (simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.add_comm, Nat.add_left_comm]; done))
+      | wpe_safe (wpe_frame; first | done | with_reducible rfl | wpe_omega | (wpe_congr; done) | arr_byte)
+      | wpe_safe (arr_acc)
+      | wpe_safe (wpe_congr; done))
   | fail "arr_val")
 
 /-- 쓴 뒤의 메모리 길이: 쓰기를 먼저 걷고 셈한다 (쓴 값이 큰 식이면 `omega`가 길을 잃는다) -/
 macro "arr_mlen" : tactic => `(tactic| (
   (try simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop])
-  first | done | omega | wpe_mrng))
+  first | done | wpe_omega | wpe_mrng))
 
 /-- 쓰기 하나를 벗긴다 -/
 macro "arr_peel" : tactic => `(tactic| first
-  | (with_reducible refine ld_set_cases (by arr_mlen) (by omega) (by first | omega | (wpe_small; done)) ?_ ?_ <;> intro _he)
-  | (with_reducible refine byte_set_cases (by arr_mlen) ?_ ?_ <;> intro _he)
-  | (with_reducible refine byte_set_out (by arr_mlen) (by omega) ?_))
+  -- 부수 조건은 모양이 맞은 뒤에 푼다: `(by …)`로 적으면 모양이 안 맞을 때도 빈칸이 든 채로 돌아 끝없이 편다
+  | (with_reducible refine ld_set_cases ?_ ?_ ?_ ?_ ?_
+     (focus arr_mlen); (focus wpe_omega); (focus first | wpe_omega | (wpe_small; done))
+     all_goals intro _he)
+  | (with_reducible refine byte_set_cases ?_ ?_ ?_; (focus arr_mlen); all_goals intro _he)
+  | (with_reducible refine byte_set_out ?_ ?_ ?_; (focus arr_mlen); (focus wpe_omega)))
 
 /-- `Upto`: 칸마다, 쓰기를 바깥부터 벗긴다 -/
 macro "arr_upto" : tactic => `(tactic| (
@@ -640,7 +644,7 @@ macro "arr_wds" : tactic => `(tactic| first
      (try arr_len); (try arr_step); (try arr_unify); (try arr_cond); (try arr_lens); arr_splitj)
   | (with_reducible refine wds_of (by with_reducible assumption) ?_ ?_ <;> arr_side)
   | (with_reducible refine txt_of (by with_reducible assumption) ?_ ?_ <;> arr_side)
-  | ((try simp (disch := wpe_mrng) only [wds_set_out, txt_set]); (first | with_reducible apply Eff.wds | with_reducible apply Eff.txt); (with_reducible assumption); wpe_mrng; (first | wpe_safe (intro _a _ha; (try dsimp only); omega) | wpe_safe (wpe_addr)); done)
+  | ((try simp (disch := wpe_mrng) only [wds_set_out, txt_set]); (first | with_reducible apply Eff.wds | with_reducible apply Eff.txt); (with_reducible assumption); wpe_mrng; (first | wpe_safe (intro _a _ha; (try dsimp only); wpe_omega) | wpe_safe (wpe_addr)); done)
   | (with_reducible refine wds_copy ?_ ?_ ?_ (by with_reducible rfl) <;> wpe_mrng)
   | (with_reducible refine wds_ext ?_ ?_; (focus arr_side); arr_upto)
   | (with_reducible refine txt_extB ?_ ?_; (focus arr_side); arr_upto)
@@ -650,14 +654,14 @@ macro "arr_wds" : tactic => `(tactic| first
 macro "arr_point" : tactic => `(tactic| (
   (try simp (disch := arr_side) only [getD_map, getD_zipWith, getD_replicate, getD_range, getD_reverse, getD_take, getD_drop, getD_wds, getD_txt, wds_length, txt_len,
     beq_eq_false_iff_ne, bne_eq_false_iff_eq, decide_eq_false_iff_not, decide_eq_true_eq, beq_iff_eq, ne_eq])
-  first | done | with_reducible assumption | (arr_unify; first | with_reducible assumption | omega | with_reducible exact Eq.symm (by with_reducible assumption)) | omega | fail "arr_point"))
+  first | done | with_reducible assumption | (arr_unify; first | with_reducible assumption | wpe_omega | with_reducible exact Eq.symm (by with_reducible assumption)) | wpe_omega | fail "arr_point"))
 
 open Lean Meta Elab Tactic Jeongbon.Elab in
 /-- `∀ j, j < e' → P j`: 앞의 칸들은 가정에서, 이번에 본 칸들은 하나씩 -/
 elab "arr_all" : tactic => do
   evalTacStr (← `(tactic| intro _j _hj))
   let s ← saveState
-  try evalTacStr (← `(tactic| (exfalso; omega))); return
+  try evalTacStr (← `(tactic| (exfalso; wpe_omega))); return
   catch _ => restoreState s
   let hs ← withMainContext do
     let mut acc := #[]
@@ -680,13 +684,13 @@ elab "arr_all" : tactic => do
       let mut i := 0
       while i < 64 do
         let s ← saveState
-        let fin ← try evalTacStr (← `(tactic| (exfalso; omega))); pure true catch _ => restoreState s; pure false
+        let fin ← try evalTacStr (← `(tactic| (exfalso; wpe_omega))); pure true catch _ => restoreState s; pure false
         if fin then return
         withMainContext do
           let e' ← Jeongbon.Elab.mkAdd e (mkNatLit i)
           let es ← Term.exprToSyntax e'
           evalTacStr (← `(tactic| (refine (Nat.eq_or_lt_of_le _hl).elim (fun _hk => ?_) (fun _hk => ?_)
-                                   focus (have _hk : _j = $es := by omega
+                                   focus (have _hk : _j = $es := by wpe_omega
                                           subst _hk; arr_point; done)
                                    clear _hl; have _hl := _hk; clear _hk)))
         i := i + 1
@@ -724,10 +728,10 @@ elab "arr_diff" : tactic => withMainContext do
         let ys ← Term.exprToSyntax y
         evalTacStr (← `(tactic| (exfalso; refine $hs' ?_
                                  first
-                                  | (have _hd := wds_at_eq $hs (i := $es) (by omega)
-                                     refine Eq.trans (b := _) ?_ (Eq.trans _hd ?_) <;> (show sld32 _ _ _ _ = sld32 _ _ _ _; exact congrArg (sld32 _ _ _) (by omega)))
-                                  | (have _hd := txt_at_eq $hs (i := $es) (by omega)
-                                     refine Eq.trans (b := _) ?_ (Eq.trans _hd ?_) <;> (show sld _ _ _ _ _ = sld _ _ _ _ _; exact congrArg (sld _ _ _ _) (by omega))))))
+                                  | (have _hd := wds_at_eq $hs (i := $es) (by wpe_omega)
+                                     refine Eq.trans (b := _) ?_ (Eq.trans _hd ?_) <;> (show sld32 _ _ _ _ = sld32 _ _ _ _; exact congrArg (sld32 _ _ _) (by wpe_omega)))
+                                  | (have _hd := txt_at_eq $hs (i := $es) (by wpe_omega)
+                                     refine Eq.trans (b := _) ?_ (Eq.trans _hd ?_) <;> (show sld _ _ _ _ _ = sld _ _ _ _ _; exact congrArg (sld _ _ _ _) (by wpe_omega))))))
         let _ := xs; let _ := ys
         return
       catch _ => restoreState s
@@ -800,7 +804,7 @@ macro_rules
   | (arr_has_list; wpe_is_eq'; wpe_safe (arr_ret))
   | (wpe_arith; wpe_safe (wpe_mrng))
   | (wpe_is_eq'; wpe_safe (arr_ret))
-  | (arr_has_list; wpe_safe (arr_lens; omega))
+  | (arr_has_list; wpe_safe (arr_lens; wpe_omega))
   | ((try simp only [wpe_keep]); first | with_reducible assumption | (with_reducible refine Eq.trans (by with_reducible assumption) ?_; (try simp only [wpe_keep]); first | with_reducible rfl | with_reducible assumption))
   | fail "arr_leaf")
 

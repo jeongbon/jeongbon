@@ -709,12 +709,21 @@ def openUnk (g : MVarId) : TacticM MVarId := do
 def tryLeaf (g : MVarId) : TacticM Bool := do
   let s ← saveState
   let sb ← vcBudget.get' (30000, 200000)
+  let nmsg := (← getThe Core.State).messages.toList.length
   let ok ← tryCatchRuntimeEx (do
       setGoals [g]
       evalTacStr (← `(tactic| (arr_fin; done)))
       return true)
     (fun e => do
-      if ← getBoolOption `arr.trace then vlog s!"arr_solve: 못 닫음 {((← e.toMessageData.toString).take 1500)}"
+      if ← getBoolOption `arr.trace then
+        let nm ← match e with
+          | .internal id _ => (do return toString (← id.getName) : IO String)
+          | _ => pure ""
+        vlog s!"arr_solve: 못 닫음 {nm} {((← e.toMessageData.toString).take 1500)}"
+        let ms := (← getThe Core.State).messages.toList.drop nmsg
+        for x in ms.take 6 do
+          let t ← x.data.toString
+          vlog s!"arr_solve: 기록된 오류 {t.take 1500}"
       return false)
   vcBudget.set' sb
   if ok then return true
