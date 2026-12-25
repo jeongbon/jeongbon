@@ -216,10 +216,10 @@ theorem cfok : CfOk K (cf I F tys names m) where
   os _ calls pr := by
     rintro _ (⟨o, e, rfl⟩ | ⟨o, e, rcv, rfl⟩ | ⟨o, e, φ, rfl⟩ | ⟨o, e, rcv, fin, g, h, rfl⟩)
     · refine ⟨?_, fun N => sIn_ok (sil calls o e) plain (fun h => by cases h) (by rintro _ ⟨⟩)⟩
-      rintro l g x y ⟨l0, -, -, h⟩; cases h <;> rfl
-    · exact ⟨fun _ _ _ _ h => h.1, fun N => sInD_ok (sil calls o e) (sig calls o e) N⟩
-    · exact ⟨fun _ _ _ _ h => h.1, fun N => cGone_ok⟩
-    · exact ⟨fun _ _ _ _ h => h.1, fun N => sOutD_ok hJ (sol calls o e rcv fin) N⟩
+      rintro l g ⟨x, y, l0, -, -, h⟩; cases h <;> rfl
+    · exact ⟨Chan.sgS fun _ _ _ _ h => h.1, fun N => sInD_ok (sil calls o e) (sig calls o e) N⟩
+    · exact ⟨Chan.sgS fun _ _ _ _ h => h.1, fun N => cGone_ok⟩
+    · exact ⟨Chan.sgS fun _ _ _ _ h => h.1, fun N => sOutD_ok hJ (sol calls o e rcv fin) N⟩
   trap h := by cases h
   fk _ _ h := h.elim
   cxl _ _ _ _ h := h

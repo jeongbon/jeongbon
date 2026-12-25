@@ -76,7 +76,7 @@ theorem only {nm : String} {e : Export} (h : prog.iface.exports nm = some e) : n
 
 theorem cfok : CfOk K (cf I F tys names m) where
   nw _ _ _ := ⟨fun _ _ h => h, fun _ _ _ _ h => h.elim⟩
-  os _ calls _ := by rintro _ ⟨g, h, rfl⟩; exact ⟨fun _ _ _ _ h => h.1, fun N => sOutD_ok (fun _ _ => trivial) (sol calls) N⟩
+  os _ calls _ := by rintro _ ⟨g, h, rfl⟩; exact ⟨Chan.sgS fun _ _ _ _ h => h.1, fun N => sOutD_ok (fun _ _ => trivial) (sol calls) N⟩
   trap h := by cases h
   fk _ _ h := h.elim
   cxl _ _ _ _ h := h

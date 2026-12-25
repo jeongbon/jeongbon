@@ -238,6 +238,7 @@ theorem two_two {V : HV} {a b : Nat} {x y x' y' : End} : two (two V a b x y) a b
 theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts mk o e) (ht : ∀ t', t = some t' → PlainTs [t'] = true) (hpm : F.pm = true → ∃ u, o ∈ pr u)
     (hD : ∀ bb c, pa = .busy bb c → ∀ got v, FitO t v → Xf K (.host [v] 0 1) bb v (fun s => M (upd got e []) s) (fun s => M (upd got e [v]) s)) :
     (fIn mk t F pa rcv o e).Ok E K G sts pr M := by
+  refine .of ?_
   rintro hne φ W s f got rd wr hw hp hn hoo hnd a1 a2 ⟨l, z, hl, hfz, hg, hfit, hr, hwr⟩ hM hφ
   dsimp only [fIn] at hne a1 a2 hl hg hr hwr hφ ⊢
   have eV := two_eq (V := W.V) a1 a2

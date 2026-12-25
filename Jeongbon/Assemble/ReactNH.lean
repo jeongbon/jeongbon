@@ -14,6 +14,7 @@ variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ P : Type} {sts : (Nat 
 
 /-- 성분이 읽는 끝을 버린 퓨처: 바깥이 쥔 쓰는 끝만 남았다 -/
 theorem fInD_ok {mk : FLed → Λ} {rcv : Option Val} {cl : Prop} (hS : FiL E.C sts mk o e) (hG : FiG E.C sts mk e) (N : store → Prop) : (fInD mk t o e rcv cl).Ok E K G sts pr fun _ => N := by
+  refine .of ?_
   rintro hne φ W s f got rd wr hw hp hn hoo hnd a1 a2 ⟨hg, hx, l, z, hl, ⟨hz0, hzc⟩, hwr⟩ hM hφ
   dsimp only [fInD] at hne a1 a2 hl hφ ⊢
   refine ⟨not_req hx, fun h2 _ => ?_⟩
@@ -114,6 +115,7 @@ theorem fInD_ok {mk : FLed → Λ} {rcv : Option Val} {cl : Prop} (hS : FiL E.C 
 /-- 내보내는 퓨처의 바깥 차례 -/
 theorem fOut_ok {mk : HF P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J : (Nat → Option Λ) → Prop} (hJ : ∀ f, (∀ p ∈ nd, p.2 (f p.1)) → J f) {al : P → Val → Prop} {p : P} {mi : Option Nat} {pa : Ph} {snt : Option Val} (hS : FoL E.C al sts mk J) (ho : F.own = true) (hal : ∀ v, snt = some v → al p v)
     (hL : ∀ bb c, pa = .busy bb c → ∃ v, snt = some v ∧ ∀ got, Xf K bb (.host [] 0 1) v (M got) (M got)) : (fOut mk t F p mi pa snt g h nd).Ok E K G sts pr M := by
+  refine .of ?_
   rintro hne φ W s f got gw hr hw hp hn hoo hnd a1 a2 ⟨hg, l, z, gone, hl, h1, h2, h3⟩ hM hφ
   dsimp only [fOut] at hne a1 a2 hl hg h1 h2 h3 hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
@@ -230,6 +232,7 @@ theorem fOut_ok {mk : HF P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J 
 
 /-- 성분이 쓰는 끝을 버린 퓨처: 바깥이 쥔 읽는 끝만 남았다. 버리기 전에 값이 건너갔다. -/
 theorem fOutD_ok {mk : HF P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J : (Nat → Option Λ) → Prop} (hJ : ∀ f, (∀ p ∈ nd, p.2 (f p.1)) → J f) {al : P → Val → Prop} (hS : FoL E.C al sts mk J) (N : store → Prop) : (fOutD mk al t g h nd).Ok E K G sts pr fun _ => N := by
+  refine .of ?_
   rintro hne φ W s f got gw hr hw hp hn hoo hnd a1 a2 ⟨hg, hx, hy⟩ hM hφ
   dsimp only [fOutD] at hne a1 a2 hg hy hφ ⊢
   refine ⟨not_req hx, fun h5 _ => ?_⟩
@@ -369,9 +372,10 @@ def fInX (mk : FLed → Λ) (t : Option ValType) (F : Rd) (c : Bool) (o e : Nat)
   (c = true ∧ got = [] ∧ ev = (EventCode.FUTURE_READ, F.ix.getD 0, 2) ∧ c' = fIn mk t F .idle none o e)
 
 theorem fIn_cb {mk : FLed → Λ} {F' : Rd} {pa pa' : Ph} {rcv' : Option Val} (h1 : pa ≠ .fin) (h2 : ∀ v, rcv = some v → rcv' = some v) : Cb (fIn mk t F pa rcv o e) (fIn mk t F' pa' rcv' o e) :=
-  ⟨rfl, fun _ h => h, fun _ ⟨l0, h, h', _⟩ => ⟨l0, h, fun v hv => h' v (h2 v hv), fun hc => (h1 hc.2.1).elim⟩⟩
+  ⟨rfl, fun _ h => h, fun _ ⟨l0, h, h', _⟩ => ⟨l0, h, fun v hv => h' v (h2 v hv), fun hc => (h1 hc.2.1).elim⟩, rfl⟩
 
 theorem fIn_tk {mk : FLed → Λ} {ptr : Nat} {c : Canon} {cx : Opts} {cc : Bool} (ho : F.own = true) : (fIn mk t F (.busy (.guest t c cx ptr 0 1) cc) none o e).Tk (fInX mk t F cc o e) := by
+  refine ⟨rfl, ?_⟩
   rintro s0 V T tk l got x y Q hne ⟨l0, z, rfl, -, hg, hf, hr, hw⟩ hp hk
   dsimp only [fIn] at *
   have hph : ∀ pa, phI F pa l0 = pa := fun pa => by unfold phI; rw [ho]; rfl
@@ -408,7 +412,7 @@ theorem fIn_read {E : Env0} {mk : FLed → Λ} (h0 : E.mi.MEMS[0]? = some 0) (hb
     (hh : hd i = some o) (hb : GbOk E.mi t { c.cx with direction := .lower } ptr s)
     (hM : ∀ got, M got s → M' (upd got e []) s) (hD : ∀ got v, FitO t v → Xf K (.host [v] 0 1) (.guest t c { c.cx with direction := .lower } ptr 0 1) v (fun s => M' (upd got e []) s) (fun s => M' (upd got e [v]) s)) :
     (fIn mk t F .idle none o e).Go K cn (fIn mk t F (.busy (.guest t c { c.cx with direction := .lower } ptr 0 1) false) none o e) M M' hd s (· = o) hd id (copyP false true t c [(a, i), (b, ptr)]) := by
-  refine ⟨rfl, fIn_cb (by simp) (by simp), ?_⟩
+  refine ⟨rfl, fIn_cb (by simp) (by simp), rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, z, rfl, -, hg, hf, hr, hw⟩ hm
   dsimp only [fIn] at *
   have hph : ∀ pa, phI F pa l0 = pa := fun pa => by unfold phI; rw [ho]; rfl
@@ -470,7 +474,7 @@ theorem fIn_read {E : Env0} {mk : FLed → Λ} (h0 : E.mi.MEMS[0]? = some 0) (hb
 /-- **`future.cancel-read`** -/
 theorem fIn_cancel {mk : FLed → Λ} (hbq : ValType.beqOpt t t = true) (ho : F.own = true) (hsw : F.sw = false) {as : Bool} (hws : F.ws = none ∨ as = true) {i : Nat} {a : CoreValType} (hh : hd i = some o) {b : Buffer} :
     (fIn mk t F (.busy b false) rcv o e).Go K cn (fIn mk t F (.busy b true) rcv o e) M M hd s (· = o) hd id (cancelP false true t as [(a, i)]) := by
-  refine ⟨rfl, fIn_cb (by simp) fun _ h => h, ?_⟩
+  refine ⟨rfl, fIn_cb (by simp) fun _ h => h, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, z, rfl, -, hg, hf, hr, hw⟩ hm
   dsimp only [fIn] at *
   have hph : ∀ pa, phI F pa l0 = pa := fun pa => by unfold phI; rw [ho]; rfl
@@ -488,7 +492,7 @@ theorem fIn_cancel {mk : FLed → Λ} (hbq : ValType.beqOpt t t = true) (ho : F.
 /-- **`future.drop-readable`**: 읽었든 아니든 -/
 theorem fIn_drop {mk : FLed → Λ} (hbq : ValType.beqOpt t t = true) (ho : F.own = true) (hws : F.ws = none) {pa : Ph} (hpa : pa = .idle ∨ pa = .fin) {i : Nat} {a : CoreValType} (hh : hd i = some o) (hM : ∀ got, M got s → M (upd got e []) s) :
     (fIn mk t F pa rcv o e).Go K cn (fInD mk t o e rcv (pa = .fin ∧ rcv = none)) M M hd s (fun _ => True) (upd hd i none) (· - 1) (dropEndP false true t [(a, i)]) := by
-  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨l0, h, h1, h2⟩ => ⟨l0, h, h1, fun hc => h2 hc.2⟩⟩, ?_⟩
+  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨l0, h, h1, h2⟩ => ⟨l0, h, h1, fun hc => h2 hc.2⟩, rfl⟩, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, z, rfl, hfz, hg, hf, hr, hw⟩ hm
   dsimp only [fIn] at *
   have hph : ∀ pa, phI F pa l0 = pa := fun pa => by unfold phI; rw [ho]; rfl
@@ -538,6 +542,7 @@ def fOutX (mk : HF P → Λ) (t : Option ValType) (F : Rd) (p : P) (mi : Option 
   (c = true ∧ ev = (EventCode.FUTURE_WRITE, F.ix.getD 0, 2) ∧ c' = fOut mk t F p mi .idle none g h nd))
 
 theorem fOut_tk {b : Buffer} {cc : Bool} : (fOut mk t F p mi (.busy b cc) (some v) g h nd).Tk (fOutX mk t F p mi v cc g h nd) := by
+  refine ⟨rfl, ?_⟩
   rintro s0 V T tk l got x y Q hne ⟨hg, l0, z, gone, hl, h1, h2, h3⟩ hp hk
   dsimp only [fOut] at *
   obtain ⟨q, x', pa', e1, e2, e3⟩ := f_taken h1 hp
@@ -573,7 +578,7 @@ theorem fOut_write {E : Env0} (h0 : E.mi.MEMS[0]? = some 0) (hbq : ValType.beqOp
     (hh : hd i = some g) (hb : GbOk E.mi t { c.cx with direction := .lift } ptr s)
     (hM : ∀ got, M got s → M' got s) (hL : ∀ got, Xf K (.guest t c { c.cx with direction := .lift } ptr 0 1) (.host [] 0 1) v (M' got) (M' got)) :
     (fOut mk t F p mi .idle none g h nd).Go K cn (fOut mk t F p mi (.busy (.guest t c { c.cx with direction := .lift } ptr 0 1) false) (some v) g h nd) M M' hd s (· = g) hd id (copyP false false t c [(a, i), (b, ptr)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨hg, l0, z, gone, hl, h1, h2, h3⟩ hm
   dsimp only [fOut] at *
   obtain ⟨i1, i2, i3, i5, i6, rfl⟩ := h1.idle_e
@@ -628,7 +633,7 @@ theorem fOut_write {E : Env0} (h0 : E.mi.MEMS[0]? = some 0) (hbq : ValType.beqOp
 /-- **`future.cancel-write`** -/
 theorem fOut_cancel (hbq : ValType.beqOpt t t = true) (hsw : F.sw = false) {as : Bool} (hws : F.ws = none ∨ as = true) {i : Nat} {a : CoreValType} (hh : hd i = some g) {b : Buffer} {snt : Option Val} :
     (fOut mk t F p mi (.busy b false) snt g h nd).Go K cn (fOut mk t F p mi (.busy b true) snt g h nd) M M hd s (· = g) hd id (cancelP false false t as [(a, i)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨hg, l0, z, gone, hl, h1, h2, h3⟩ hm
   dsimp only [fOut] at *
   obtain ⟨i1, i2, i3, i5, i6, i7⟩ := h1.busy_e
@@ -644,7 +649,7 @@ theorem fOut_cancel (hbq : ValType.beqOpt t t = true) (hsw : F.sw = false) {as :
 /-- **`future.drop-writable`**: 값이 건너갔거나 바깥이 버린 뒤에만 할 수 있다 -/
 theorem fOut_drop (hbq : ValType.beqOpt t t = true) (ho : F.own = true) (hws : F.ws = none) {i : Nat} {a : CoreValType} (hh : hd i = some g) {snt : Option Val} (hal : ∀ v, snt = some v → al p v) :
     (fOut mk t F p mi .fin snt g h nd).Go K cn (fOutD mk al t g h nd) M M hd s (fun _ => True) (upd hd i none) (· - 1) (dropEndP false false t [(a, i)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨hg, l0, z, gone, hl, h1, h2, h3⟩ hm
   dsimp only [fOut] at *
   obtain ⟨i1, i2, i3, i5, i6, i7⟩ := h1.rest_e (.inr rfl)
@@ -710,7 +715,8 @@ def fInArg (mk : FLed → Λ) (t : Option ValType) (o e : Nat) : InCh Λ := ⟨f
 def sInArg (mk : Led → Λ) (t : ValType) (o e : Nat) : InCh Λ := ⟨sIn mk t { own := false, pm := true } none [] o e, fun i => sIn mk t { ix := some i } none [] o e⟩
 
 theorem fInArg_ok {mk : FLed → Λ} {t : Option ValType} : (fInArg mk t o e).Ok := by
-  refine fun i => ⟨rfl, fIn_cb (by simp) (by simp), ?_⟩
+  refine ⟨rfl, fun i => ?_⟩
+  refine ⟨rfl, fIn_cb (by simp) (by simp), ?_⟩
   rintro l got x y ⟨l0, z, h1, -, h2, h3, h4, h5⟩
   refine ⟨l0, z, h1, (fun h => by simp [phI] at h), h2, h3, ?_, h5⟩
   have h4 : FS t true { own := false, pm := true } e .idle l0.closed z x := h4
@@ -721,7 +727,8 @@ theorem fInArg_ok {mk : FLed → Λ} {t : Option ValType} : (fInArg mk t o e).Ok
   | shut => exact .shut
 
 theorem sInArg_ok {mk : Led → Λ} {t : ValType} : (sInArg mk t o e).Ok := by
-  refine fun i => ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨l1, h1, h2⟩ => ⟨l1, h1, h2.1, fun hc => by cases hc.1⟩⟩, ?_⟩
+  refine ⟨rfl, fun i => ?_⟩
+  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨l1, h1, h2⟩ => ⟨l1, h1, h2.1, fun hc => by cases hc.1⟩, rfl⟩, ?_⟩
   rintro l got x y ⟨l0, h1, h2, h3⟩
   refine ⟨l0, h1, h2, ?_⟩
   cases h3 with
@@ -756,9 +763,9 @@ section
 variable {E : Env0} {G : Type} [Sy G] {Λ : Type} {sts : (Nat → Option Λ) → E.C.W} {Os : Chan Λ → Prop} {cs : List (Chan Λ)} {c c' : Chan Λ} {W Wb : CW E.C G} {s : store} {M : (Nat → List Val) → store → Prop}
 
 /-- 성분 쪽 끝을 보고 맨 앞 채널을 더 잘 아는 채널로 바꾼다 -/
-theorem Chs.headI (h : Chs sts Os (c :: cs) Wb M W s) (ha : c'.a = c.a) (hb : Cb c c') (hS : ∀ l g x y, W.V.ob c.a = some (.send x) → c.S l g x y → c'.S l g x y) : Chs sts Os (c' :: cs) Wb M W s := by
+theorem Chs.headI (h : Chs sts Os (c :: cs) Wb M W s) (ha : c'.a = c.a) (hb : Cb c c') (hS : ∀ l g x y, W.V.ob c.a = some (.send x) → c.S l g x y → c'.S l g x y) (hj : c.J = none := by rfl) : Chs sts Os (c' :: cs) Wb M W s := by
   obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
-  obtain ⟨x, y, a1, a2, a3⟩ := h4 c (List.mem_cons_self ..)
+  obtain ⟨x, y, a1, a2, a3⟩ := (h4 c (List.mem_cons_self ..)).e hj
   have := chs_set (sts := sts) (Wb := Wb) (c' := c') (g' := got c.b) h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 hnl a1 a2 ha hb (hS _ _ _ _ a1 a3) h7.1 (by rw [upd_self rfl]; exact h7.2) { Wb.V with ob := ob } (two_eq (V := { Wb.V with ob := ob }) a1 a2).symm
   exact this
 end

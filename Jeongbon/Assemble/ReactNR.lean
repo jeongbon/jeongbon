@@ -398,7 +398,7 @@ theorem wd_moves (ho : CfOk K cf) (hR : R = [] ∨ (∃ t rs, R = [(t, rs)] ∧ 
   useI E.I, noHost
   refine moves_cover ?_
   rintro W s ⟨Wb, h1, h2⟩
-  exact ⟨_, chs_moves (ho.nw _ _) (ho.os _ _ _) h1.goods (h1.room ho hR) h1.sk.sub, h2, fun _ _ h => ⟨Wb, h1, h⟩⟩
+  exact ⟨_, chs_moves (ho.nw _ _) (ho.os _ _ _) h1.goods (h1.room ho hR), h2, fun _ _ h => ⟨Wb, h1, h⟩⟩
 
 theorem inv_moves (ho : CfOk K cf) : Moves E K (Inv K cf) := by
   useI E.I, noHost

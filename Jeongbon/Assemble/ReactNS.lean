@@ -116,6 +116,7 @@ section
 variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ P : Type} {sts : (Nat → Option Λ) → E.C.W} {pr : Nat → List Nat} {M : (Nat → List Val) → store → Prop} {t : ValType} {R : Rd} {o e g h : Nat}
 
 theorem cGone_ok {φ : Option Λ → Prop} : (cGone o e φ : Chan Λ).Ok E K G sts pr M := by
+  refine .of ?_
   rintro - _ W s f got x y - - - - - - - ⟨-, h1, h2, -⟩ - -
   exact ⟨fun h => (by rw [h1] at h; cases h), fun h => (by rw [h2] at h; cases h)⟩
 
@@ -124,6 +125,7 @@ theorem not_req {φ : CW E.C G → store → Prop} {W : CW E.C G} {s : store} {u
 /-- 받는 스트림의 바깥 차례 -/
 theorem sIn_ok {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : SiL E.C sts mk o e) (ht : ∀ n, PlainTs (List.replicate n t) = true) (hpm : R.pm = true → ∃ u, o ∈ pr u) (hD : ∀ f, bf = some f → ∀ got, Dst K t f fun xs s => M (upd got e xs) s) :
     (sIn mk t R bf rcv o e).Ok E K G sts pr M := by
+  refine .of ?_
   rintro hne φ W s f got rd wr hw hp hn hoo hnd a1 a2 ⟨l, hl, hwr, hr⟩ hM hφ
   dsimp only [sIn] at hne a1 a2 hl hwr hr hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
@@ -205,6 +207,7 @@ theorem sIn_ok {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : SiL E.
 /-- 내보내는 스트림의 바깥 차례 -/
 theorem sOut_ok {mk : Hst P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J : (Nat → Option Λ) → Prop} (hJ : ∀ f, (∀ p ∈ nd, p.2 (f p.1)) → J f) {al fi : P → List Val → Prop} {p : P} {mi : Option Nat} {cur : Option (Buf × List Val)} {sent : List Val} (hS : SoL E.C al fi sts mk J) (hp : Till al p sent cur) (hL : ∀ b xs, cur = some (b, xs) → ∀ got, Lds K t b xs (M got)) :
     (sOut mk al t R p mi cur sent g h nd).Ok E K G sts pr M := by
+  refine .of ?_
   rintro hne φ W s f got gw hr hw hpr hn hoo hnd a1 a2 ⟨hg, gone, arr, l, hl, g1, g2, g3⟩ hM hφ
   dsimp only [sOut] at hne a1 a2 hl g1 g2 hg hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
@@ -293,6 +296,7 @@ end
 /-- 성분이 버린 받는 스트림: 바깥이 쥔 쓰는 끝만 남았다 -/
 theorem sInD_ok {mk : Led → Λ} {rcv : List Val} (hS : SiL E.C sts mk o e) (hG : SiG E.C sts mk e) (N : store → Prop) :
     (sInD mk t o e rcv).Ok E K G sts pr fun _ => N := by
+  refine .of ?_
   rintro hne φ W s f got x y hw hpr hn hoo hnd a1 a2 ⟨hg, hx, l, hl, hy⟩ hM hφ
   dsimp only [sInD] at hne a1 a2 hl hφ ⊢
   refine ⟨not_req hx, fun h5 _ => ?_⟩
@@ -375,6 +379,7 @@ theorem sInD_ok {mk : Led → Λ} {rcv : List Val} (hS : SiL E.C sts mk o e) (hG
 
 /-- 성분이 닫은 내보내는 스트림: 바깥이 쥔 읽는 끝만 남았다 -/
 theorem sOutD_ok {mk : Hst P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J : (Nat → Option Λ) → Prop} (hJ : ∀ f, (∀ p ∈ nd, p.2 (f p.1)) → J f) {al fi : P → List Val → Prop} (hS : SoL E.C al fi sts mk J) (N : store → Prop) : (sOutD mk al fi g h nd).Ok E K G sts pr fun _ => N := by
+  refine .of ?_
   rintro hne φ W s f got x y hw hpr hn hoo hnd a1 a2 ⟨hg, hx, hy⟩ hM hφ
   dsimp only [sOutD] at hne a1 a2 hy hφ ⊢
   refine ⟨not_req hx, fun h5 _ => ?_⟩
@@ -518,6 +523,7 @@ def sInX (mk : Led → Λ) (t : ValType) (R : Rd) (n : Nat) (rcv : List Val) (o 
   got.length ≤ n ∧ ∃ cl : Bool, ev = (EventCode.STREAM_READ, R.ix.getD 0, (if cl then 1 else if R.cc then 2 else 0) ||| got.length <<< 4) ∧ c' = sIn mk t { R with fin := cl, cc := false } none (rcv ++ got) o e
 
 theorem sIn_tk {mk : Led → Λ} {f : Buf} (ho : R.own = true) : (sIn mk t R (some f) rcv o e).Tk (sInX mk t R f.n rcv o e) := by
+  refine ⟨rfl, ?_⟩
   rintro s0 V T tk l got x y Q hne ⟨l0, rfl, hw, hr⟩ hp hk
   dsimp only [sIn] at *
   cases hr with
@@ -528,7 +534,7 @@ theorem sIn_tk {mk : Led → Λ} {f : Buf} (ho : R.own = true) : (sIn mk t R (so
     have hg : g' = [] := by cases b2 <;> rfl
     subst hg
     rw [b3]
-    exact hk _ _ rd' wr' ⟨c, l0.closed, rfl, rfl⟩ rfl ⟨rfl, fun _ h => h, fun _ ⟨l1, h1, h2⟩ => ⟨l1, h1, (List.prefix_append ..).trans h2.1, fun hc => by simp [Rd.sn, hc.1, hc.2] at b⟩⟩ ⟨l0, rfl, b1, b2⟩
+    exact hk _ _ rd' wr' ⟨c, l0.closed, rfl, rfl⟩ rfl ⟨rfl, fun _ h => h, fun _ ⟨l1, h1, h2⟩ => ⟨l1, h1, (List.prefix_append ..).trans h2.1, fun hc => by simp [Rd.sn, hc.1, hc.2] at b⟩, rfl⟩ ⟨l0, rfl, b1, b2⟩
 
 theorem sIn_slp {mk : Led → Λ} {f : Option Buf} (hsw : R.sw = false) : (sIn mk t R f rcv o e).Slp (sIn mk t { R with sw := true } f rcv o e) := by
   have hR : ({ ({ R with sw := true } : Rd) with sw := false } : Rd) = R := by cases R; dsimp only at hsw; subst hsw; rfl
@@ -556,7 +562,7 @@ theorem sIn_read {E : Env0} {mk : Led → Λ} (h0 : E.mi.MEMS[0]? = some 0) (hbq
     (hh : hd i = some o) (hz : c.cx.mem = 0) (h1 : n ≤ TABLE_MAX_LENGTH) (h2 : ptr = alignTo ptr (alignment { c.cx with direction := .lower } t)) (h3 : ptr + n * elemSize { c.cx with direction := .lower } t ≤ mlen s E.mi)
     (hM : ∀ got, M got s → M' (upd got e []) s) (hD : ∀ got, Dst K t ⟨c, { c.cx with direction := .lower }, ptr, n⟩ fun xs s => M' (upd got e xs) s) :
     (sIn mk t R none rcv o e).Go K cn (sIn mk t R (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv o e) M M' hd s (· = o) hd id (copyP true true (some t) c [(a, i), (b, ptr), (d, n)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, rfl, hw, hr⟩ hm
   dsimp only [sIn] at *
   refine (read_prog (E := E) (V0 := V) (Mm := fun xs s => M' (upd got e xs) s) (M0 := fun _ _ => True) h0 hne hbq ho hfin hcc hws hh hz h1 h2 h3 ⟨x, y, _, hw, hr, rfl, trivial⟩ (hM _ hm) (hD got)).mono ?_
@@ -566,7 +572,7 @@ theorem sIn_read {E : Env0} {mk : Led → Λ} (h0 : E.mi.MEMS[0]? = some 0) (hbq
 /-- **`stream.cancel-read`** -/
 theorem sIn_cancel {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = true) (hcc : R.cc = false) (hsw : R.sw = false) {as : Bool} (hws : R.ws = none ∨ as = true) {i : Nat} {a : CoreValType} (hh : hd i = some o) {f : Buf} :
     (sIn mk t R (some f) rcv o e).Go K cn (sIn mk t { R with cc := true } (some f) rcv o e) M M hd s (· = o) hd id (cancelP true true (some t) as [(a, i)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, rfl, hw, hr⟩ hm
   dsimp only [sIn] at *
   have hst : R.st = .COPYING := by unfold Rd.st; rw [hcc]; rfl
@@ -587,7 +593,7 @@ theorem sIn_cancel {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = t
 /-- **`stream.drop-readable`**: 닫힘을 보았든 아니든 -/
 theorem sIn_drop {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = true) (ho : R.own = true) (hfin : R.fin = false) (hws : R.ws = none) {i : Nat} {a : CoreValType} (hh : hd i = some o) (hM : ∀ got, M got s → M (upd got e []) s) :
     (sIn mk t R none rcv o e).Go K cn (sInD mk t o e rcv) M M hd s (fun _ => True) (upd hd i none) (· - 1) (dropEndP true true (some t) [(a, i)]) := by
-  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨l1, h1, h2⟩ => ⟨l1, h1, h2, fun hc => by rw [hfin] at hc; cases hc.2⟩⟩, ?_⟩
+  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨l1, h1, h2⟩ => ⟨l1, h1, h2, fun hc => by rw [hfin] at hc; cases hc.2⟩, rfl⟩, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, rfl, hw, hr⟩ hm
   dsimp only [sIn] at *
   have hg : got e = [] := by generalize got e = g at hr; cases hr <;> rfl
@@ -609,7 +615,7 @@ theorem sIn_drop {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = tru
 /-- 닫힌 것을 본 스트림을 버린다: 받은 값이 건너온 전부다 -/
 theorem sIn_close {mk : Led → Λ} (hbq : ValType.beqOpt (some t) (some t) = true) (ho : R.own = true) (hfin : R.fin = true) (hws : R.ws = none) {i : Nat} {a : CoreValType} (hh : hd i = some o) (hM : ∀ got, M got s → M (upd got e []) s) :
     (sIn mk t R none rcv o e).Go K cn (cGone o e fun l => ∃ b, l = some (mk ⟨rcv, none, true, b⟩)) M M hd s (fun _ => True) (upd hd i none) (· - 1) (dropEndP true true (some t) [(a, i)]) := by
-  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨b, h⟩ => ⟨_, h, by simp [Rc], fun _ => ⟨rfl, rfl, rfl⟩⟩⟩, ?_⟩
+  refine ⟨rfl, ⟨rfl, fun _ h => h, fun _ ⟨b, h⟩ => ⟨_, h, by simp [Rc], fun _ => ⟨rfl, rfl, rfl⟩⟩, rfl⟩, rfl, ?_⟩
   rintro V T tk l got x y hne rfl ⟨l0, rfl, hw, hr⟩ hm
   dsimp only [sIn] at *
   have hg : got e = [] := by generalize got e = g at hr; cases hr <;> rfl
@@ -651,6 +657,7 @@ def sOutX (mk : Hst P → Λ) (al : P → List Val → Prop) (t : ValType) (R : 
   got = [] ∧ ∃ (gone : Bool) (k : Nat), k ≤ xs.length ∧ ev = (EventCode.STREAM_WRITE, R.ix.getD 0, R.cd gone ||| k <<< 4) ∧ c' = sOut mk al t (R.nx gone) p mi none (sent ++ xs.take k) g h nd
 
 theorem sOut_tk : (sOut mk al t R p mi (some (f, xs)) sent g h nd).Tk (sOutX mk al t R p mi sent xs g h nd) := by
+  refine ⟨rfl, ?_⟩
   rintro s0 V T tk l got x y Q hne ⟨rfl, gone, arr, l0, hl, h1, h2, h3⟩ hp hk
   dsimp only [sOut] at *
   refine take_g hne h1 hp h2 h3 ?_
@@ -683,7 +690,7 @@ theorem sOut_write {E : Env0} (h0 : E.mi.MEMS[0]? = some 0) (hbq : ValType.beqOp
     (hh : hd i = some g) (hz : c.cx.mem = 0) (h1 : n ≤ TABLE_MAX_LENGTH) (h2 : ptr = alignTo ptr (alignment { c.cx with direction := .lift } t)) (h3 : ptr + n * elemSize { c.cx with direction := .lift } t ≤ mlen s E.mi)
     (hM : ∀ got, M got s → M' got s) (hL : ∀ got, Lds K t ⟨c, { c.cx with direction := .lift }, ptr, n⟩ xs (M' got)) (hp : ∀ k ≤ xs.length, al p (sent ++ xs.take k)) :
     (sOut mk al t R p mi none sent g h nd).Go K cn (sOut mk al t R p mi (some (⟨c, { c.cx with direction := .lift }, ptr, n⟩, xs)) sent g h nd) M M' hd s (· = g) hd id (copyP true false (some t) c [(a, i), (b, ptr), (d, n)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got gw hr hne rfl ⟨hg, gone, arr, l0, hl, g3, g4, g5⟩ hm
   dsimp only [sOut] at *
   have hp' : Till al p sent (some ((⟨c, { c.cx with direction := .lift }, ptr, n⟩ : Buf), xs)) := by rintro _ _ ⟨⟩; exact hp
@@ -711,7 +718,7 @@ theorem sOut_write {E : Env0} (h0 : E.mi.MEMS[0]? = some 0) (hbq : ValType.beqOp
 /-- **`stream.cancel-write`** -/
 theorem sOut_cancel (hbq : ValType.beqOpt (some t) (some t) = true) (hcc : R.cc = false) (hsw : R.sw = false) {as : Bool} (hws : R.ws = none ∨ as = true) {i : Nat} {a : CoreValType} (hh : hd i = some g) :
     (sOut mk al t R p mi (some (f, xs)) sent g h nd).Go K cn (sOut mk al t { R with cc := true } p mi (some (f, xs)) sent g h nd) M M hd s (· = g) hd id (cancelP true false (some t) as [(a, i)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got gw hr hne rfl ⟨hg, gone, arr, l0, hl, g3, g4, g5⟩ hm
   dsimp only [sOut] at *
   have hst : R.st = .COPYING := by unfold Rd.st; rw [hcc]; rfl
@@ -730,7 +737,7 @@ theorem sOut_cancel (hbq : ValType.beqOpt (some t) (some t) = true) (hcc : R.cc 
 /-- **`stream.drop-writable`**: 보내려던 것을 다 보냈거나(`fi`) 바깥이 이미 버렸을 때 -/
 theorem sOut_drop (hbq : ValType.beqOpt (some t) (some t) = true) (hws : R.ws = none) {i : Nat} {a : CoreValType} (hh : hd i = some g) (hf : R.fin = false → fi p sent) :
     (sOut mk al t R p none none sent g h nd).Go K cn (sOutD mk al fi g h nd) M M hd s (fun _ => True) (upd hd i none) (· - 1) (dropEndP true false (some t) [(a, i)]) := by
-  refine ⟨rfl, .id, ?_⟩
+  refine ⟨rfl, .id, rfl, ?_⟩
   rintro V T tk l got gw hr hne rfl ⟨hg, gone, arr, l0, hl, g3, g4, g5⟩ hm
   dsimp only [sOut] at *
   have hc : gw.t = some t ∧ gw.stream = true ∧ gw.readable = false ∧ gw.state ≠ .COPYING ∧ gw.state ≠ .CANCELLING_COPY := by
