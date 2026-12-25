@@ -14,7 +14,7 @@ set_option linter.unusedSectionVars false
 section
 variable {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (M : ConcMod I m S U)
 
-def P0 (_ : ConcMod I m S U) : PR S.A U := ⟨⟨fun _ => none, fun _ => none, none, RA.unit, .idle, [], []⟩, emptyStore, none, .leaf, .leaf, ⟨RA.unit, fun _ => none, RA.unit⟩⟩
+def P0 (_ : ConcMod I m S U) : PR S.A U := ⟨⟨fun _ => none, fun _ => none, none, RA.unit, .idle, [], []⟩, emptyStore, none, .leaf, .leaf, ⟨RA.unit, fun _ => none, RA.unit⟩, (0, emptyInst)⟩
 
 theorem si_init {cfg : Nat → Cfg} (h0 : cfg 0 = Cfg.init m) : SI M (fun _ => none) cfg 0 (fun _ => P0 M) := by
   refine ⟨⟨fun _ => none, fun _ => RA.unit, fun _ _ => none, fun _ => RA.unit⟩, ?_, ?_, ⟨fun q _ _ hq => by omega, fun t a w h => by rw [h0] at h; cases h⟩⟩
@@ -26,13 +26,13 @@ theorem si_init {cfg : Nat → Cfg} (h0 : cfg 0 = Cfg.init m) : SI M (fun _ => n
   · rw [h0]
     refine ⟨rfl, rfl, ?_, fun j _ _ _ hj => by omega, fun j _ _ _ hj => by omega, fun t ht => absurd rfl ht, fun _ _ _ _ _ h => (by cases h),
       ⟨S.init, fun _ => .idle, .nil, fun _ => rfl, fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩, fun _ _ _ _ h => (by cases h), fun _ _ _ h => (by cases h), ⟨[], fun t ht => absurd rfl ht⟩,
-      .pre rfl rfl (fun _ => rfl) (fun _ h => by cases h) (fun _ => ⟨rfl, rfl, rfl, fun _ => rfl⟩) (fun j _ hj => by omega) (fun _ => ⟨rfl, rfl⟩) .nil⟩
+      .pre rfl rfl (fun _ => rfl) (fun _ h => by cases h) (fun _ => ⟨rfl, rfl, rfl, fun _ => rfl⟩) (fun j _ hj => by omega) (fun _ => ⟨rfl, rfl⟩) .nil (fun h => by cases h)⟩
     constructor <;> intro _ h <;> cases h
 
 theorem po_init (u : Option Nat) : PO M u (stk u (Cfg.init m)) (P0 M) := by
   cases u <;> exact .inl ⟨rfl, rfl, rfl⟩
 
-theorem safeSet {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) : SafeSet e (SI M) (PO M) := by
+theorem safeSet {e : Env (sem I)} (hw : HostM M e.world) (hD : S.depth < e.engine.minDepth) : SafeSet e (SI M) (PO M) := by
   intro u ws r hp acts cfg n rs ⟨W, hs, h, hH⟩ hr hws α x c' hst ho hho
   obtain ⟨t, h1, h2⟩ := step_all hw hD hs h hH hst hho
   have hO := ho
@@ -43,7 +43,7 @@ theorem safeSet {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.en
   exact ⟨p', ⟨W', h5, by simpa [upd] using h6, by simpa [upd] using hst_step hw h hH hst hho fun t' h' => by rw [h1] at h'; cases h'; exact hp⟩, h7⟩
 
 /-- **실행을 따라가는 자원 열**: 조용한 스텝마다 척도가 준다 -/
-theorem run_mea {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) {r : Run (sem I)} {w : Relaxed.HB}
+theorem run_mea {e : Env (sem I)} (hw : HostM M e.world) (hD : S.depth < e.engine.minDepth) {r : Run (sem I)} {w : Relaxed.HB}
     (hv : r.Valid m e w) (hsc : SC r.act) (hall : ∀ i, (r.act i).isSome) :
     ∃ rsq : Nat → Option Nat → PR S.A U, ∀ k, SI M (trunc r.act k) r.cfg k (rsq k) ∧ (∀ u, PO M u (stk u (r.cfg k)) (rsq k u)) ∧
       ∀ α x, r.act k = some (α, x) → (∀ u, u ≠ owner α x → rsq (k + 1) u = rsq k u) ∧
@@ -128,11 +128,14 @@ theorem enabled_of {eb : EngineBounds} (h : PS M acts n c rs W) {t : Nat} (hp : 
   refine ⟨hsu, ?_⟩
   obtain ⟨p1, hent, hG, f, hf, hsh⟩ := gs_open (L.gs hwx)
   have hV := h.virt t (by rw [ht]; simp)
+  rw [ht] at hV
+  have hwS : store.wf (rs (some t)).S0 := L.wf
   have atau : ∀ {z' l'}, IStep I noHost (.«%;%» (.«%;%» (rs (some t)).S0 a.frame) a.instrs) (.«%;%» z' l') → Fp.wild ∉ fpF a.frame a.instrs → ∃ x c', WStep I eb c (.thread t) x c' := by
     intro z' l' hst hw
     obtain ⟨g, vs, i, k, hfoc⟩ := focus_of_step hst a.frame
-    obtain ⟨s', f'⟩ := z'
-    refine ⟨_, _, .tau (ρ := bytesOf (rs (some t)).S0) hh L.w1 hwx (by rw [snap_self hV]; exact hst) (fun hg => ?_) hfoc rfl⟩
+    obtain ⟨s0', f'⟩ := z'
+    obtain ⟨s', hst⟩ := vw_prog hV h.wf hwS hst
+    refine ⟨_, _, .tau (ρ := bytesOf (rs (some t)).S0) hh L.w1 hwx hst (fun hg => ?_) hfoc rfl⟩
     exfalso
     obtain ⟨g1, vs1, x, k1, _, _, h1, -⟩ := hg
     obtain ⟨V, ws, h2, -⟩ := foc_focus _ h1 []
@@ -142,8 +145,10 @@ theorem enabled_of {eb : EngineBounds} (h : PS M acts n c rs W) {t : Nat} (hp : 
     cases hb : a.boot with
     | none => exact ⟨_, _, .ret hh hb L.w1 hwx (by rw [hus]; exact valsOf_map us)⟩
     | some i =>
-      have h6 := (po_boot hp hb hwx).2.2.2.2.2
-      obtain ⟨-, -, h7, -⟩ := gs_vals h6 (vs := us) (by rw [hus]; exact valsOf_map us)
+      have h7 : a.instrs = [] := by
+        rcases (po_boot hp hb hwx).2.2.2.2 with ⟨-, h6⟩ | ⟨-, -, -, h6⟩
+        · exact (gs_vals h6 (vs := us) (by rw [hus]; exact valsOf_map us)).2.2.1
+        · exact (gs_vals h6 (vs := us) (by rw [hus]; exact valsOf_map us)).2.2.1
       obtain ⟨b, fr, l, w, wx⟩ := a
       have e1 := L.w1; have e2 := hwx
       simp only at hb h7 e1 e2; subst hb h7 e1 e2
@@ -162,10 +167,10 @@ theorem enabled_of {eb : EngineBounds} (h : PS M acts n c rs W) {t : Nat} (hp : 
   · obtain ⟨_, _, _, _, _, -, -, -, -, -, h2, ⟨z', l', hst⟩, -⟩ := h1
     exact atau hst fun hw => (h2 _ hw).elim
   · obtain ⟨g1, vs1, vs0, x, ao, k1, aty, i1, kk, b, h2, h3, h4, h5, h6, h7, -⟩ := h1
-    exact ⟨_, _, .notify (n := (bytesOf (rs (some t)).S0 b).length) (j := 0) hh L.w1 hwx h2 h3 (sharedAddr_iff.2 ⟨h4, (shr_virt hV).1 h5⟩) h6 h7 (Nat.zero_le _)⟩
+    exact ⟨_, _, .notify (n := (bytesOf (rs (some t)).S0 b).length) (j := 0) hh L.w1 hwx h2 h3 (sharedAddr_iff.2 ⟨h4, hV.shr.1 h5⟩) h6 h7 (Nat.zero_le _)⟩
   · obtain ⟨g1, vs1, vs0, nt, x, ao, k1, aty, i1, cv, kt, y, cb, κ, h2, h3, h4, h5, h6, h6l, h6b, h7, -⟩ := h1
     rw [h6l, h6] at h6b h7
-    exact ⟨_, _, .waitSuspend (n := (bytesOf (rs (some t)).S0 y.a).length) hh L.w1 hwx h2 h3 (sharedAddr_iff.2 ⟨h4, (shr_virt hV).1 h5⟩) h6b h7⟩
+    exact ⟨_, _, .waitSuspend (n := (bytesOf (rs (some t)).S0 y.a).length) hh L.w1 hwx h2 h3 (sharedAddr_iff.2 ⟨h4, hV.shr.1 h5⟩) h6b h7⟩
 
 /-! ## 잠든 스레드 -/
 
@@ -193,7 +198,7 @@ theorem debt_awake {t ι : Nat} (hp : PO M (some t) (c.stacks t) (rs (some t))) 
       rintro kp Φ (⟨-, -, h8⟩ | ⟨w, hw, -⟩)
       · exact ((h8.spin k hk).2.1 ι hd).symm
       · exact absurd ⟨a, by rw [ht]; rfl, by rw [hw]; rfl⟩ h0
-    rcases h7 with ⟨-, -, h8⟩ | ⟨-, h8⟩ <;> exact hg h8
+    rcases h7 with ⟨-, -, h8⟩ | ⟨-, h8⟩ | ⟨-, -, -, -, h8⟩ <;> exact hg h8
 
 /-- 잠든 스레드가 기다리는 이름은 누군가 쥐고 있거나, 누군가 깨움 빚을 졌거나, 보낸 깨움이 오는 중이다 -/
 theorem sus_why {t : Nat} (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M acts n c rs W) {a : Activation} {w : Wx}
@@ -230,14 +235,14 @@ include M
 
 /-! ## 세 주장 -/
 
-theorem always_conc {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) :
+theorem always_conc {e : Env (sem I)} (hw : HostM M e.world) (hD : S.depth < e.engine.minDepth) :
     Always (S := sem I) (ConcOk S) (observe (sem I) m e) := by
   refine always_of_set (safeSet M hw hD) (fun cfg h0 => si_init M h0) (po_init M) ?_ ?_
   · rintro acts cfg n rs ⟨W, -, h, -⟩
     obtain ⟨σ, sts, h1, -⟩ := h.lin; exact ⟨σ, sts, h1⟩
   · rintro l t ⟨a, st, h⟩ ht; exact concOk_prefix h t ht
 
-theorem raceFree {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) :
+theorem raceFree {e : Env (sem I)} (hw : HostM M e.world) (hD : S.depth < e.engine.minDepth) :
     ∀ acts cfg n, ScPrefix acts I m e cfg n → RaceFree acts := by
   intro acts cfg n hp
   exact (adequacy (fun cfg h0 => si_init M h0) (fun u => safe_of_set (safeSet M hw hD) n u _ _ (po_init M u)) hp (Nat.le_refl n)).1
@@ -253,9 +258,9 @@ theorem mea_lt {u : Option Nat} {ws : List Activation} {p : PR S.A U} (hp : PO M
       rintro kp Φ (⟨-, -, h8⟩ | ⟨w, -, κ, y, cb, f, h8, -, -, -, -, ⟨h9, -⟩, -⟩)
       · exact (h8.spin k hk).1 j hj
       · rw [hk] at h8; cases h8; exact h9 j hj
-    rcases h7 with ⟨-, -, h8⟩ | ⟨-, h8⟩ <;> exact hg h8
+    rcases h7 with ⟨-, -, h8⟩ | ⟨-, h8⟩ | ⟨-, -, -, -, h8⟩ <;> exact hg h8
 
-theorem noDiverge_conc {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) (hF : e.engine.fairness ≠ .none) :
+theorem noDiverge_conc {e : Env (sem I)} (hw : HostM M e.world) (hD : S.depth < e.engine.minDepth) (hF : e.engine.fairness ≠ .none) :
     NoDiverge (S := sem I) (observe (sem I) m e) := by
   classical
   intro o ⟨r, w, hv, ho⟩ t ht
@@ -369,7 +374,7 @@ theorem noDiverge_conc {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth
       · exact mea_lt M ((hq (N + i)).2.1 (some t))
     · cases ht
 
-theorem answered_conc {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth < e.engine.minDepth) :
+theorem answered_conc {e : Env (sem I)} (hw : HostM M e.world) (hD : S.depth < e.engine.minDepth) :
     Answered I (observe (sem I) m e) := by
   classical
   intro o h ⟨r, w, hv, ho⟩ hb
@@ -434,16 +439,24 @@ theorem answered_conc {e : Env (sem I)} (hw : ConcHost S e.world) (hD : S.depth 
       rw [h5]; simp
   · split at hb <;> cases hb
 
+/-- 인스턴스 하나를 함께 쓸 때의 바깥 -/
+theorem hostM_conc (hx : M.xs0 = []) (hs : ¬ M.sep) {w : Jeongbon.World Ev} (h : ConcHost S w) : HostM M w := by
+  intro hi ev hal
+  rcases h hi ev hal with ⟨h1, h2⟩ | ⟨t, i, nm, args, h1, h2, h3, h4⟩ | h1
+  · exact .inl ⟨by rw [hx]; exact h1, h2⟩
+  · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun h => absurd h hs⟩))
+  · exact .inr (.inr (.inr h1))
+
 end
 
 /-- **여러 스레드 표준 명세의 최종 정리** -/
 theorem verified_conc {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype} {S : ConcSpec} {build : Build} {U : Type} [RA U]
     (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mt)
-    (hM : ∀ I, Nonempty (ConcMod I m S U)) : Wasm.Verified b (concSpec S build) := by
+    (hM : ∀ I, ∃ M : ConcMod I m S U, M.xs0 = [] ∧ ¬ M.sep) : Wasm.Verified b (concSpec S build) := by
   intro I
   subst he
   obtain ⟨hB, hu⟩ := decode_spec hv.1 (allB_bytes b)
-  obtain ⟨P⟩ := hM I
+  obtain ⟨P, hx0, hns⟩ := hM I
   refine ⟨⟨m, hB⟩, fun m' hm => ?_⟩
   obtain rfl := hu m' hm
   refine ⟨⟨_, hv.2⟩, ⟨⟨⟨0, S.depth + 1, .weak⟩, quietWorld⟩, ?_, observe_idle _ _⟩, ?_⟩
@@ -454,7 +467,7 @@ theorem verified_conc {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype}
     · exact Nat.lt_succ_self S.depth
     · intro h; cases h
   · intro e he c hc
-    have h1 := he _ (List.mem_cons_self ..)
+    have h1 := hostM_conc P hx0 hns (he _ (List.mem_cons_self ..))
     have h2 := he _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     have h3 := he _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
     simp only [concSpec, List.mem_cons, List.not_mem_nil, or_false] at hc
