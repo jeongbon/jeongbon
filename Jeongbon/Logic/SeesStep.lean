@@ -14,18 +14,22 @@ structure Frm (mi : moduleinst) (s s' : store) : Prop where
   tables : s'.TABLES.length = s.TABLES.length ∧ ∀ a, a ∉ mi.TABLES → s'.TABLES[a]? = s.TABLES[a]?
   elems : s'.ELEMS.length = s.ELEMS.length ∧ ∀ a, a ∉ mi.ELEMS → s'.ELEMS[a]? = s.ELEMS[a]?
   datas : s'.DATAS.length = s.DATAS.length ∧ ∀ a, a ∉ mi.DATAS → s'.DATAS[a]? = s.DATAS[a]?
+  structs : s'.STRUCTS = s.STRUCTS
+  arrays : s'.ARRAYS = s.ARRAYS
+  exns : s'.EXNS = s.EXNS
 
 theorem Frm.refl (mi : moduleinst) (s : store) : Frm mi s s :=
-  ⟨rfl, rfl, ⟨rfl, fun _ _ => rfl⟩, ⟨rfl, fun _ _ => rfl⟩, ⟨rfl, fun _ _ => rfl⟩, ⟨rfl, fun _ _ => rfl⟩⟩
+  ⟨rfl, rfl, ⟨rfl, fun _ _ => rfl⟩, ⟨rfl, fun _ _ => rfl⟩, ⟨rfl, fun _ _ => rfl⟩, ⟨rfl, fun _ _ => rfl⟩, rfl, rfl, rfl⟩
 theorem Frm.trans {mi : moduleinst} {s s2 s3 : store} (h : Frm mi s s2) (g : Frm mi s2 s3) : Frm mi s s3 :=
   ⟨g.funcs.trans h.funcs, g.tags.trans h.tags, ⟨g.globals.1.trans h.globals.1, fun a m => (g.globals.2 a m).trans (h.globals.2 a m)⟩,
    ⟨g.tables.1.trans h.tables.1, fun a m => (g.tables.2 a m).trans (h.tables.2 a m)⟩,
    ⟨g.elems.1.trans h.elems.1, fun a m => (g.elems.2 a m).trans (h.elems.2 a m)⟩,
-   ⟨g.datas.1.trans h.datas.1, fun a m => (g.datas.2 a m).trans (h.datas.2 a m)⟩⟩
+   ⟨g.datas.1.trans h.datas.1, fun a m => (g.datas.2 a m).trans (h.datas.2 a m)⟩,
+   g.structs.trans h.structs, g.arrays.trans h.arrays, g.exns.trans h.exns⟩
 
 /-- 상태 `z`가 `z'`로 갈 때 `s2`에서도 같은 자리에서 같은 일이 된다 -/
-def Fol (mi : moduleinst) (s2 : store) (z' : state) (G : state → Option state) (f : frame) : Prop :=
-  ∃ s2', G (.«%;%» s2 f) = some (.«%;%» s2' z'.2) ∧ Sees mi z'.1 s2' ∧ Frm mi s2 s2'
+def Fol (mi : moduleinst) (s s2 : store) (z' : state) (G : state → Option state) (f : frame) : Prop :=
+  ∃ s2', G (.«%;%» s2 f) = some (.«%;%» s2' z'.2) ∧ Sees mi z'.1 s2' ∧ Frm mi s2 s2' ∧ Frm mi s z'.1
 
 theorem lm_two {α : Type} {l l' l2 : List α} {i : Nat} {g : α → Option α} (h : listModify l i g = some l') (e : l2[i]? = l[i]?) :
     ∃ l2', listModify l2 i g = some l2' ∧ l2'.length = l2.length ∧ (∀ a, a ≠ i → l2'[a]? = l2[a]?) ∧
@@ -49,73 +53,79 @@ theorem lm_two {α : Type} {l l' l2 : List α} {i : Nat} {g : α → Option α} 
         rw [List.getElem?_set_self h1, List.getElem?_set_self h2]
       · rw [List.getElem?_set_ne (Ne.symm ei), List.getElem?_set_ne (Ne.symm ei)]; exact ha
 
+theorem lm_one {α : Type} {l l' : List α} {i : Nat} {g : α → Option α} (h : listModify l i g = some l') {M : List Nat} (hi : i ∈ M) :
+    l'.length = l.length ∧ ∀ a, a ∉ M → l'[a]? = l[a]? := by
+  obtain ⟨l2, h1, h2, h3, -⟩ := lm_two h (rfl : l[i]? = l[i]?)
+  rw [h] at h1; cases h1
+  exact ⟨h2, fun a ha => h3 a fun e => ha (e ▸ hi)⟩
+
 section
 variable {mi : moduleinst} {s s2 : store} {f : frame} {z' : state}
 
 theorem fo_local {x v} (hS : Sees mi s s2) (h : «$with_local» (.«%;%» s f) x v = some z') :
-    Fol mi s2 z' (fun z => «$with_local» z x v) f := by
+    Fol mi s s2 z' (fun z => «$with_local» z x v) f := by
   simp only [Fol, «$with_local», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   destr; subst_vars
   rename_i hl
-  exact ⟨s2, by simp [hl], hS, Frm.refl _ _⟩
+  exact ⟨s2, by simp [hl], hS, Frm.refl _ _, Frm.refl _ _⟩
 
 theorem fo_global {x v} (hS : Sees mi s s2) (hf : SubM f.MODULE mi) (h : «$with_global» (.«%;%» s f) x v = some z') :
-    Fol mi s2 z' (fun z => «$with_global» z x v) f := by
+    Fol mi s s2 z' (fun z => «$with_global» z x v) f := by
   simp only [Fol, «$with_global», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
   have hm := hf.globals a (List.mem_of_getElem? ha)
   obtain ⟨l2, h1, h2, h3, h4⟩ := lm_two hl (hS.globals a hm)
   refine ⟨{ s2 with GLOBALS := l2 }, by simp [ha, h1], { hS with globals := fun b hb => h4 b (hS.globals b hb) },
-    { Frm.refl mi s2 with globals := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }⟩
+    { Frm.refl mi s2 with globals := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }, { Frm.refl mi s with globals := lm_one hl hm }⟩
 
 theorem fo_table {x i r} (hS : Sees mi s s2) (hf : SubM f.MODULE mi) (h : «$with_table» (.«%;%» s f) x i r = some z') :
-    Fol mi s2 z' (fun z => «$with_table» z x i r) f := by
+    Fol mi s s2 z' (fun z => «$with_table» z x i r) f := by
   simp only [Fol, «$with_table», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
   have hm := hf.tables a (List.mem_of_getElem? ha)
   obtain ⟨l2, h1, h2, h3, h4⟩ := lm_two hl (hS.tables a hm)
   refine ⟨{ s2 with TABLES := l2 }, by simp [ha, h1], { hS with tables := fun b hb => h4 b (hS.tables b hb) },
-    { Frm.refl mi s2 with tables := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }⟩
+    { Frm.refl mi s2 with tables := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }, { Frm.refl mi s with tables := lm_one hl hm }⟩
 
 theorem fo_tableinst {x t} (hS : Sees mi s s2) (hf : SubM f.MODULE mi) (h : «$with_tableinst» (.«%;%» s f) x t = some z') :
-    Fol mi s2 z' (fun z => «$with_tableinst» z x t) f := by
+    Fol mi s s2 z' (fun z => «$with_tableinst» z x t) f := by
   simp only [Fol, «$with_tableinst», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
   have hm := hf.tables a (List.mem_of_getElem? ha)
   obtain ⟨l2, h1, h2, h3, h4⟩ := lm_two hl (hS.tables a hm)
   refine ⟨{ s2 with TABLES := l2 }, by simp [ha, h1], { hS with tables := fun b hb => h4 b (hS.tables b hb) },
-    { Frm.refl mi s2 with tables := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }⟩
+    { Frm.refl mi s2 with tables := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }, { Frm.refl mi s with tables := lm_one hl hm }⟩
 
 theorem fo_elem {x r} (hS : Sees mi s s2) (hf : SubM f.MODULE mi) (h : «$with_elem» (.«%;%» s f) x r = some z') :
-    Fol mi s2 z' (fun z => «$with_elem» z x r) f := by
+    Fol mi s s2 z' (fun z => «$with_elem» z x r) f := by
   simp only [Fol, «$with_elem», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
   have hm := hf.elems a (List.mem_of_getElem? ha)
   obtain ⟨l2, h1, h2, h3, h4⟩ := lm_two hl (hS.elems a hm)
   refine ⟨{ s2 with ELEMS := l2 }, by simp [ha, h1], { hS with elems := fun b hb => h4 b (hS.elems b hb) },
-    { Frm.refl mi s2 with elems := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }⟩
+    { Frm.refl mi s2 with elems := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }, { Frm.refl mi s with elems := lm_one hl hm }⟩
 
 theorem fo_data {x r} (hS : Sees mi s s2) (hf : SubM f.MODULE mi) (h : «$with_data» (.«%;%» s f) x r = some z') :
-    Fol mi s2 z' (fun z => «$with_data» z x r) f := by
+    Fol mi s s2 z' (fun z => «$with_data» z x r) f := by
   simp only [Fol, «$with_data», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
   have hm := hf.datas a (List.mem_of_getElem? ha)
   obtain ⟨l2, h1, h2, h3, h4⟩ := lm_two hl (hS.datas a hm)
   refine ⟨{ s2 with DATAS := l2 }, by simp [ha, h1], { hS with datas := fun b hb => h4 b (hS.datas b hb) },
-    { Frm.refl mi s2 with datas := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }⟩
+    { Frm.refl mi s2 with datas := ⟨h2, fun b hb => h3 b fun e => hb (e ▸ hm)⟩ }, { Frm.refl mi s with datas := lm_one hl hm }⟩
 
 theorem fo_mem {x i j bs} (hS : Sees mi s s2) (h : «$with_mem» (.«%;%» s f) x i j bs = some z') :
-    Fol mi s2 z' (fun z => «$with_mem» z x i j bs) f := by
+    Fol mi s s2 z' (fun z => «$with_mem» z x i j bs) f := by
   simp only [Fol, «$with_mem», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
-  refine ⟨{ s2 with MEMS := l' }, ?_, { hS with mems := rfl }, { Frm.refl mi s2 with }⟩
+  refine ⟨{ s2 with MEMS := l' }, ?_, { hS with mems := rfl }, { Frm.refl mi s2 with }, { Frm.refl mi s with }⟩
   exact ⟨_, ⟨_, ⟨_, ⟨a, ha, l', by rw [hS.mems]; exact hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩
 
 theorem fo_meminst {x m} (hS : Sees mi s s2) (h : «$with_meminst» (.«%;%» s f) x m = some z') :
-    Fol mi s2 z' (fun z => «$with_meminst» z x m) f := by
+    Fol mi s s2 z' (fun z => «$with_meminst» z x m) f := by
   simp only [Fol, «$with_meminst», «$fof», «$sof», «$store», «$frame», Option.bind_eq_some_iff, bind, Option.some.injEq] at h ⊢
   obtain ⟨_, ⟨_, ⟨_, ⟨a, ha, l', hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩ := h
-  refine ⟨{ s2 with MEMS := l' }, ?_, { hS with mems := rfl }, { Frm.refl mi s2 with }⟩
+  refine ⟨{ s2 with MEMS := l' }, ?_, { hS with mems := rfl }, { Frm.refl mi s2 with }, { Frm.refl mi s with }⟩
   exact ⟨_, ⟨_, ⟨_, ⟨a, ha, l', by rw [hS.mems]; exact hl, rfl⟩, rfl⟩, rfl⟩, rfl⟩
 
 theorem getE_wf {α : Type} {P : α → Prop} {l l1 l2 : List α} (h : ∀ a : Nat, l[a]? = l1[a]? ∨ l[a]? = l2[a]?) (h1 : ∀ x ∈ l1, P x) (h2 : ∀ x ∈ l2, P x) :
@@ -150,7 +160,7 @@ variable [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»
 def SSees (mi : moduleinst) (c c' : config) : Prop :=
   ∀ s f l s' f' l', c = .«%;%» (.«%;%» s f) l → c' = .«%;%» (.«%;%» s' f') l' →
     ∀ s2, OwnS mi s → OwnF mi f → ownB mi l → Sees mi s s2 → store.wf s → store.wf s2 → frame.wf f →
-      ∃ s2', Step (.«%;%» (.«%;%» s2 f) l) (.«%;%» (.«%;%» s2' f') l') ∧ Sees mi s' s2' ∧ Frm mi s2 s2'
+      ∃ s2', Step (.«%;%» (.«%;%» s2 f) l) (.«%;%» (.«%;%» s2' f') l') ∧ Sees mi s' s2' ∧ Frm mi s2 s2' ∧ Frm mi s s'
 
 theorem grE {X X' : Option state} {Y : Option (List instr)} {z z' : state} {l : List instr}
     (h : (((X >>= fun v => some v) >>= fun v => Y >>= fun w => some (config.«%;%» v w)) >>= fun v => some v) = some (.«%;%» z l))
@@ -185,32 +195,32 @@ theorem step_sees (hH : ∀ hf s a, «$hostcall» hf s a = []) {mi : moduleinst}
   case «ctxt-instrs» ih =>
     subst hz hl0; injection hc' with hz' hl'; subst hz' hl'
     simp only [List.append_eq, ownB_append] at hl
-    obtain ⟨s2', hst, h1, h2⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hf hl.2.1 hS hs1 hs2 hfw
+    obtain ⟨s2', hst, h1, h2, h3⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hf hl.2.1 hS hs1 hs2 hfw
     obtain ⟨hw, hf1⟩ := stw ‹state.wf (.«%;%» s1 f1)›
-    exact ⟨s2', .«ctxt-instrs» (.«%;%» hs2 hfw) ‹_› ‹_› ‹_› (.«%;%» (fol_wf h1 h2 hw hs2) hf1) ‹_› hst ‹_›, h1, h2⟩
+    exact ⟨s2', .«ctxt-instrs» (.«%;%» hs2 hfw) ‹_› ‹_› ‹_› (.«%;%» (fol_wf h1 h2 hw hs2) hf1) ‹_› hst ‹_›, h1, h2, h3⟩
   case «ctxt-label» ih =>
     subst hz hl0; injection hc' with hz' hl'; subst hz' hl'
     simp only [ownB_cons, ownB_nil, ownI, and_true] at hl
-    obtain ⟨s2', hst, h1, h2⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hf hl.2 hS hs1 hs2 hfw
+    obtain ⟨s2', hst, h1, h2, h3⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hf hl.2 hS hs1 hs2 hfw
     obtain ⟨hw, hf1⟩ := stw ‹state.wf (.«%;%» s1 f1)›
-    exact ⟨s2', .«ctxt-label» (.«%;%» hs2 hfw) ‹_› ‹_› (.«%;%» (fol_wf h1 h2 hw hs2) hf1) ‹_› hst, h1, h2⟩
+    exact ⟨s2', .«ctxt-label» (.«%;%» hs2 hfw) ‹_› ‹_› (.«%;%» (fol_wf h1 h2 hw hs2) hf1) ‹_› hst, h1, h2, h3⟩
   case «ctxt-handler» ih =>
     subst hz hl0; injection hc' with hz' hl'; subst hz' hl'
     simp only [ownB_cons, ownB_nil, ownI, and_true] at hl
-    obtain ⟨s2', hst, h1, h2⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hf hl hS hs1 hs2 hfw
+    obtain ⟨s2', hst, h1, h2, h3⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hf hl hS hs1 hs2 hfw
     obtain ⟨hw, hf1⟩ := stw ‹state.wf (.«%;%» s1 f1)›
-    exact ⟨s2', .«ctxt-handler» (.«%;%» hs2 hfw) ‹_› ‹_› (.«%;%» (fol_wf h1 h2 hw hs2) hf1) ‹_› hst, h1, h2⟩
+    exact ⟨s2', .«ctxt-handler» (.«%;%» hs2 hfw) ‹_› ‹_› (.«%;%» (fol_wf h1 h2 hw hs2) hf1) ‹_› hst, h1, h2, h3⟩
   case «ctxt-frame» ih =>
     injection hz with hz1 hz2; subst hz1 hz2 hl0; injection hc' with hz' hl'; injection hz' with hz1 hz2; subst hz1 hz2 hl'
     simp only [ownB_cons, ownB_nil, ownI, and_true] at hl
-    obtain ⟨s2', hst, h1, h2⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hl.1 hl.2 hS hs1 hs2 ‹_›
-    exact ⟨s2', .«ctxt-frame» hs2 ‹_› ‹_› ‹_› (fol_wf h1 h2 ‹_› hs2) ‹_› ‹_› hst, h1, h2⟩
+    obtain ⟨s2', hst, h1, h2, h3⟩ := ih _ _ _ _ _ _ rfl rfl s2 hos hl.1 hl.2 hS hs1 hs2 ‹_›
+    exact ⟨s2', .«ctxt-frame» hs2 ‹_› ‹_› ‹_› (fol_wf h1 h2 ‹_› hs2) ‹_› ‹_› hst, h1, h2, h3⟩
   case pure =>
     subst hz hl0; injection hc' with hz' hl'; injection hz' with hz1 hz2; subst hz1 hz2 hl'
-    exact ⟨s2, .pure (.«%;%» hs2 hfw) ‹_› ‹_› ‹_›, hS, Frm.refl _ _⟩
+    exact ⟨s2, .pure (.«%;%» hs2 hfw) ‹_› ‹_› ‹_›, hS, Frm.refl _ _, Frm.refl _ _⟩
   case read =>
     subst hz hl0; injection hc' with hz' hl'; injection hz' with hz1 hz2; subst hz1 hz2 hl'
-    exact ⟨s2, .read (.«%;%» hs2 hfw) ‹_› ‹_› (read_moveso _ mi _ _ _ _ ‹_› hos hf hl hS hs1 hs2 (.«%;%» hs1 hfw) (.«%;%» hs2 hfw)), hS, Frm.refl _ _⟩
+    exact ⟨s2, .read (.«%;%» hs2 hfw) ‹_› ‹_› (read_moveso _ mi _ _ _ _ ‹_› hos hf hl hS hs1 hs2 (.«%;%» hs1 hfw) (.«%;%» hs2 hfw)), hS, Frm.refl _ _, Frm.refl _ _⟩
   case «call_ref-hostfunc-res» => rename_i h; simp [hH, bind, Option.bind] at h; split at h <;> simp at h
   case «call_ref-hostfunc-div» => rename_i h; simp [hH, bind, Option.bind] at h; split at h <;> simp at h
   all_goals (try subst hz)
@@ -219,7 +229,7 @@ theorem step_sees (hH : ∀ hf s a, «$hostcall» hf s a = []) {mi : moduleinst}
   all_goals have hz2 := state.wf.«%;%» hs2 hfw
   all_goals first
     | (injection hc' with hz' hl'; injection hz' with e1 e2; subst e1 e2 hl'
-       keep_tag refine ⟨s2, ?_, hS, Frm.refl _ _⟩
+       keep_tag refine ⟨s2, ?_, hS, Frm.refl _ _, Frm.refl _ _⟩
        same_ctor s s2 with mark hs2 hz2
        sees_prem)
     | skip
@@ -230,7 +240,7 @@ theorem step_sees (hH : ∀ hf s a, «$hostcall» hf s a = []) {mi : moduleinst}
   all_goals (injection ‹config.«%;%» _ _ = _› with hz' hl'; subst hl')
   all_goals first
     | (injection hz' with e1 e2; subst e1 e2
-       keep_tag refine ⟨s2, ?_, hS, Frm.refl _ _⟩
+       keep_tag refine ⟨s2, ?_, hS, Frm.refl _ _, Frm.refl _ _⟩
        same_ctor s s2 with mark hs2 hz2
        sees_prem)
     | (subst hz'
@@ -243,9 +253,9 @@ theorem step_sees (hH : ∀ hf s a, «$hostcall» hf s a = []) {mi : moduleinst}
          | have hw := fo_data hS hf.1 ‹_›
          | have hw := fo_mem hS ‹_›
          | have hw := fo_meminst hS ‹_›
-       obtain ⟨s2', hw', h1, h2⟩ := hw
-       dsimp only at hw' h1
-       keep_tag refine ⟨s2', ?_, h1, h2⟩
+       obtain ⟨s2', hw', h1, h2, h3⟩ := hw
+       dsimp only at hw' h1 h3
+       keep_tag refine ⟨s2', ?_, h1, h2, h3⟩
        same_ctor s s2 with mark hs2 hz2
        all_goals first
          | (simp only [bind, Option.bind_some, hw']; done)
