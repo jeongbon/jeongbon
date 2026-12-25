@@ -66,6 +66,17 @@ elab "co_imp " h:ident : tactic => do
     evalTactic (← `(tactic| intro hSt))
     evalTactic (← `(tactic| dsimp only [ImpOk, impCanon, uval, List.reverse_nil, List.reverse_cons, List.nil_append, List.cons_append]))
 
+/-- 다른 `jb_co` 함수를 부른다. 남는 목표: 그 계약의 앞조건, 돌아온 뒤 (`r1 W1 s1 vs1`과 계약의 뒷조건 `hQ1`이 문맥에 있다) -/
+elab "co_fn " h:ident xs:(ppSpace colGt term:max)* : tactic => do
+  let (r, W, d, on) ← findOn
+  withMainContext do
+    let r ← Term.exprToSyntax r; let W ← Term.exprToSyntax W; let d ← Term.exprToSyntax d; let on ← Term.exprToSyntax on
+    let r1 := mkIdent `r1; let W1 := mkIdent `W1; let s1 := mkIdent `s1; let vs1 := mkIdent `vs1; let hQ1 := mkIdent `hQ1
+    evalTactic (← `(tactic| hw_stepkp
+      ((rintro wd1 $s1:ident $vs1:ident ⟨hF1, $r1:ident, $W1:ident, d1, hd1, hOn1, ht1, he1, hm1, $hQ1:ident⟩ hz1 - -; (try dsimp only); hw_flat))
+      (refine ⟨by first | assumption | io_mem, $on, ?_⟩)
+      ($h _ $r (by co_same) (by co_same) (by co_same) $W $d $xs*)))
+
 /-- 그림 둘이 같다: `hv_same [펼칠 정의, …]` -/
 macro "hv_same" "[" ds:ident,* "]" : tactic => `(tactic| (
   apply hv_ext <;> (try intro k) <;> (try simp only [$[$ds:ident],*]) <;> first
@@ -94,7 +105,7 @@ macro "co_back" : tactic => `(tactic| (
   refine ⟨by first | exact False.elim | assumption | (intro h; simp_all; done), ?_⟩
   rintro vs1 hc1 - wd1 d1 hF1 hd1 hOn1 - - - hz1
   (first | (have e1 := carr1 hc1; subst e1) | (have e1 := carr0 hc1; subst e1) | (cases ‹∀ vs, CarriesAll _ vs → vs = _› _ hc1) | skip)
-  (try dsimp only [one, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, i32c] at *)
+  (try dsimp only [one, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, i32c, BLOCKED] at *)
   hw_flat))
 
 /-- 함수 끝 -/
@@ -332,8 +343,8 @@ elab "jb_co_module " ns:ident : command => do
   -- 호출 여럿의 틀(`Cf`)을 쓰는 성분은 `cf`, `cfok`, `fns`에서 불변식과 의무가 나온다
   let hasCf := (← getEnv).contains (nsN ++ `cf)
   let inv ← if hasCf then `(fun N => React.Multi.Inv ($(id `Kt) $F $m) ($(id `cf) $I $F $(A `tys) N $m)) else `(fun _ => $(id `Inv) $m)
-  let rinv ← if hasCf then `(fun _ hN => React.Multi.rinv_cf $(id `cfok) ($(id `fns) (I := $I) hN) fun h => h.elim) else `(fun _ hN => $(id `rinv) $I hN)
-  let init ← if hasCf then `(fun _ h => React.Multi.inv_init $(id `cfok) $(id `d0) rfl ($(id `init_ok) $I h)) else `(fun _ h => $(id `init_ok) $I h)
+  let rinv ← if hasCf then `(fun _ hN => React.Multi.rinv_cf (by first | exact $(id `cfok) | exact $(id `cfok) $I rfl) ($(id `fns) (I := $I) hN) fun h => h.elim) else `(fun _ hN => $(id `rinv) $I hN)
+  let init ← if hasCf then `(fun _ h => React.Multi.inv_init (by first | exact $(id `cfok) | exact $(id `cfok) $I rfl) $(id `d0) rfl ($(id `init_ok) $I h)) else `(fun _ h => $(id `init_ok) $I h)
   elabCommand (← `(command|
     noncomputable def $(rid `proof) ($I : Impl) : RProof $I $M $prog where
       tys := $(A `tys)

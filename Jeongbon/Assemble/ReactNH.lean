@@ -430,7 +430,7 @@ theorem fIn_read {E : Env0} {mk : FLed → Λ} (h0 : E.mi.MEMS[0]? = some 0) (hb
     rw [hcl] at hr
     refine UWP.bind ((f_copy_shut (K := K) hne hr).mono ?_)
     rintro _ _ _ ⟨rfl, x', g1, rfl⟩
-    exact .ret ⟨rfl, x', y, [], rfl, ⟨l0, none, rfl, (fun h => by cases h), .inl ⟨rfl, rfl⟩, hf, by rw [hph, hcl]; exact g1, hw⟩, hM _ hm⟩
+    exact .ret ⟨rfl, x', y, [], rfl, ⟨l0, none, rfl, (fun h => by simp [hph] at h), .inl ⟨rfl, rfl⟩, hf, by rw [hph, hcl]; exact g1, hw⟩, hM _ hm⟩
   | false =>
     rw [hcl] at hr
     obtain ⟨h, -⟩ | ⟨-, pb, hw, hpb⟩ := hw
@@ -454,7 +454,7 @@ theorem fIn_read {E : Env0} {mk : FLed → Λ} (h0 : E.mi.MEMS[0]? = some 0) (hb
           cases hcu : l0.cur with
           | none => rw [hcu] at hpb; obtain ⟨-, h | ⟨h, -⟩⟩ := hpb <;> cases h
           | some v => exact .inr ⟨rfl, rfl⟩
-      refine .ret ⟨rfl, x', y', z.toList, rfl, ⟨l0, z, rfl, (fun h => by cases h), .inl ⟨rfl, rfl⟩, ?_, by rw [hph, hcl]; exact g1, .inr ⟨hcl, pb, g2, ?_⟩⟩, hM'⟩
+      refine .ret ⟨rfl, x', y', z.toList, rfl, ⟨l0, z, rfl, (fun h => by simp [hph] at h), .inl ⟨rfl, rfl⟩, ?_, by rw [hph, hcl]; exact g1, .inr ⟨hcl, pb, g2, ?_⟩⟩, hM'⟩
       · rintro v (h | h)
         · exact hf v (.inl h)
         · rcases hzc with rfl | ⟨rfl, -⟩
@@ -483,7 +483,7 @@ theorem fIn_cancel {mk : FLed → Λ} (hbq : ValType.beqOpt t t = true) (ho : F.
   · rcases hws with h | h <;> simp [i6, h]
   refine UWP.bind ((f_cancel hne hr).mono ?_)
   rintro _ _ _ ⟨rfl, x', g1, rfl⟩
-  exact .ret ⟨rfl, x', y, got e, rfl, ⟨l0, z, rfl, (fun h => by cases h), hg, hf, by rw [hph]; exact g1, hw⟩, by rw [upd_self rfl]; exact hm⟩
+  exact .ret ⟨rfl, x', y, got e, rfl, ⟨l0, z, rfl, (fun h => by simp [hph] at h), hg, hf, by rw [hph]; exact g1, hw⟩, by rw [upd_self rfl]; exact hm⟩
 
 /-- **`future.drop-readable`**: 읽었든 아니든 -/
 theorem fIn_drop {mk : FLed → Λ} (hbq : ValType.beqOpt t t = true) (ho : F.own = true) (hws : F.ws = none) {pa : Ph} (hpa : pa = .idle ∨ pa = .fin) {i : Nat} {a : CoreValType} (hh : hd i = some o) (hM : ∀ got, M got s → M (upd got e []) s) :
@@ -504,7 +504,7 @@ theorem fIn_drop {mk : FLed → Λ} (hbq : ValType.beqOpt t t = true) (ho : F.ow
     · exact h.symm
   have hzc : pa = .fin ∧ rcv = none → l0.closed = true ∧ z = none := by
     rintro ⟨rfl, rfl⟩
-    obtain rfl := hfz rfl
+    obtain rfl := hfz (hph _)
     refine ⟨?_, rfl⟩
     generalize l0.closed = c at hr ⊢
     cases hr; rfl
@@ -712,7 +712,7 @@ def sInArg (mk : Led → Λ) (t : ValType) (o e : Nat) : InCh Λ := ⟨sIn mk t 
 theorem fInArg_ok {mk : FLed → Λ} {t : Option ValType} : (fInArg mk t o e).Ok := by
   refine fun i => ⟨rfl, fIn_cb (by simp) (by simp), ?_⟩
   rintro l got x y ⟨l0, z, h1, -, h2, h3, h4, h5⟩
-  refine ⟨l0, z, h1, (fun h => by cases h), h2, h3, ?_, h5⟩
+  refine ⟨l0, z, h1, (fun h => by simp [phI] at h), h2, h3, ?_, h5⟩
   have h4 : FS t true { own := false, pm := true } e .idle l0.closed z x := h4
   show FS t true { ix := some i } e .idle l0.closed z _
   generalize l0.closed = cl at h4 ⊢
@@ -732,7 +732,7 @@ theorem sInArg_ok {mk : Led → Λ} {t : ValType} : (sInArg mk t o e).Ok := by
 /-- 바깥이 쥐고 있던 읽는 끝을 건네기로 한다. 쉬고 있는 끝만 건넬 수 있다. -/
 theorem fIn_pm {mk : FLed → Λ} {t : Option ValType} {l : Option Λ} {got : List Val} {x y : End} (hi : x.state = .IDLE) (h : (fIn mk t hR .idle none o e).S l got x y) : (fInArg mk t o e).c.S l got x y := by
   obtain ⟨l0, z, h1, h0, h2, h3, h4, h5⟩ := h
-  refine ⟨l0, z, h1, h0, h2, h3, ?_, h5⟩
+  refine ⟨l0, z, h1, (fun h => by simp [phI] at h), h2, h3, ?_, h5⟩
   have hs : phI hR .idle l0 = .idle := by
     have := (h4.st_idle hi).1
     exact this

@@ -759,6 +759,29 @@ macro "arr_ret" : tactic => `(tactic| (
     | arr_acc
     | fail "arr_ret"))
 
+open Lean Meta Elab Tactic Jeongbon.Elab in
+/-- 쓰기의 주소 `ea`를 `p + 4 * i`로 보고 `i`를 일차식으로 적어 `wds_set_ix`를 건다 -/
+elab "arr_ix" : tactic => withMainContext do
+  let t := (← instantiateMVars (← getMainTarget)).consumeMData
+  let some (_, l, _) := t.eq? | throwError "arr_ix"
+  let some w := l.find? (·.isAppOf ``wds) | throwError "arr_ix"
+  let some s := w.find? (·.isAppOf ``smemSet) | throwError "arr_ix"
+  let as := s.getAppArgs
+  let ea := as[as.size - 2]!
+  let ws := w.getAppArgs
+  let r := (← linOf ea).add ((← linOf ws[ws.size - 2]!).scale (-1))
+  unless r.terms.all (fun (_, c) => c > 0 && c % 4 == 0) && r.c ≥ 0 && r.c % 4 == 0 do throwError "arr_ix"
+  let mut e : Expr := mkNatLit 0
+  for (x, c) in r.terms do e ← Jeongbon.Elab.mkAdd e (← Jeongbon.Elab.mkMul (mkNatLit (c / 4).toNat) x)
+  e ← Jeongbon.Elab.mkAdd e (mkNatLit (r.c / 4).toNat)
+  let es ← Term.exprToSyntax e
+  evalTacStr (← `(tactic| with_reducible refine wds_set_ix $es ?_ ?_ ?_ ?_ ?_))
+
+/-- 찾은 자리에 쓰기: `set`의 번호가 찾은 자리임을 결과 값처럼 보인다 -/
+macro "arr_wset" : tactic => `(tactic| first
+  | (arr_ix; (focus wpe_omega); (focus wpe_omega); (focus arr_mlen); (focus wpe_mrng); arr_ret)
+  | (with_reducible refine wds_set_end ?_ ?_; (focus arr_wds); arr_ret))
+
 open Lean Meta Elab Tactic in
 /-- 목표에 배열 `wds`가 있을 때만 통과 -/
 elab "arr_has_list" : tactic => withMainContext do
@@ -799,6 +822,7 @@ macro_rules
   | (arr_is Eff; wpe_safe (wpe_eff; done))
   | (arr_is MemOk; wpe_safe (wpe_memok; done))
   | (arr_is wds; wpe_safe (arr_wds))
+  | (arr_is wds; wpe_safe (arr_wset))
   | (arr_is txt; wpe_safe (arr_wds))
   | (wpe_forall; wpe_safe (arr_all))
   | (arr_has_list; wpe_is_eq'; wpe_safe (arr_ret))

@@ -94,7 +94,7 @@ theorem PbL.kn {pb : Ph} {l : FLed} {v : Val} (h : PbL pb l (some v)) : l.done =
 
 /-- 바깥이 쓰고 성분이 읽는 퓨처. `pa`: 읽는 끝이 하는 일. `rcv`: 이미 받은 값 -/
 def fIn (mk : FLed → Λ) (t : Option ValType) (F : Rd) (pa : Ph) (rcv : Option Val) (o e : Nat) : Chan Λ :=
-  { a := o, b := e, S := fun l got x y => ∃ l0 z, l = some (mk l0) ∧ (pa = .fin → rcv = z) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
+  { a := o, b := e, S := fun l got x y => ∃ l0 z, l = some (mk l0) ∧ (phI F pa l0 = .fin → rcv = z) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
     ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb false z y ∧ PbL pb l0 z))
     kn := fInK mk rcv (F.own = true ∧ pa = .fin ∧ rcv = none)
     ks := by
@@ -102,7 +102,7 @@ def fIn (mk : FLed → Λ) (t : Option ValType) (F : Rd) (pa : Ph) (rcv : Option
       refine ⟨l0, h1, ?_, ?_⟩
       rotate_left
       · rintro ⟨ho, rfl, rfl⟩
-        obtain rfl := hz rfl
+        obtain rfl := hz (by unfold phI; rw [ho]; rfl)
         have hcl : l0.closed = true := by
           unfold phI at h4
           rw [ho, Bool.true_or, if_pos rfl] at h4
@@ -296,7 +296,7 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
         · subst_vars; exact a2
         · rfl
     rw [this]
-    exact back _ (got e) x' wr s ⟨_, none, rfl, hfz, hg, fun v h => by simp at h, by rw [hph]; exact e2, .inl ⟨rfl, k1, rfl, rfl⟩⟩ (hMg _ hM)
+    exact back _ (got e) x' wr s ⟨_, none, rfl, (fun _ => hg.elim And.left And.left), hg, fun v h => by simp at h, by rw [hph]; exact e2, .inl ⟨rfl, k1, rfl, rfl⟩⟩ (hMg _ hM)
   all_goals
     obtain ⟨k0, k1, k2, k3⟩ | ⟨hcl, pb, hwr, hpb⟩ := hwr
     · rw [k1] at h2; cases h2
@@ -345,13 +345,11 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
         · exact .inl h
         · exact .inl h
       refine back ⟨none, some v, false, sn⟩ z.toList x' y' s' ⟨_, z, rfl, ?_, .inl ⟨hr'.elim id fun h => by rcases hg with ⟨h, -⟩ | ⟨h, -⟩ <;> exact h, rfl⟩, ?_, g2, .inr ⟨rfl, _, g1, rfl, ⟨_, rfl⟩, hz.imp id And.left⟩⟩ hM'
-      · rintro rfl
+      · intro hp
+        have hp : phI F pa ⟨none, none, false, sn⟩ = .fin := hp
         rcases hz with rfl | ⟨-, bb, c, hb⟩
-        · exact hfz rfl
-        · unfold phI at hb
-          split at hb
-          · cases hb
-          · split at hb <;> cases hb
+        · exact hfz hp
+        · rw [hp] at hb; cases hb
       rintro v' (h | h)
       · cases h; exact hfv
       · rcases hz with rfl | ⟨rfl, -⟩
