@@ -5,8 +5,7 @@ import Jeongbon.Assemble.ReactU
 
 성분이 쓰는 끝(`g`)을 쥐고 바깥이 읽는 끝(`h`)을 받아 읽는다. `ReactT`의 거울이다. 바깥의 읽기는 저장소를 바꾸지 않는다.
 
-- `Hst`: 명세가 스트림 하나를 두고 아는 것 (건네받은 값, 진행 중인 읽기, 끝을 보았는가). 스트림은 여럿일 수 있으므로 명세의 상태는 `Hs`(끝 번호 ↦ `Hst`)를 넣은 것이다.
-- `Snk`: 명세가 바깥의 읽기를 적는 방식. `al p vs`: 지금까지 `vs`가 건너가도 된다. `fi p vs`: `vs`를 끝으로 닫아도 된다.
+- `Hst`: 명세가 스트림 하나를 두고 아는 것 (건네받은 값, 진행 중인 읽기, 끝을 보았는가).
 - `GwS`, `HrS`: 쓰는 끝과 읽는 끝의 모습. `OutV`: 둘을 함께.
 - `OrS`: 성분이 이미 닫은 스트림의 읽는 끝. 바깥이 언제까지든 쥐고 있을 수 있다.
 -/
@@ -28,16 +27,6 @@ structure Hst (P : Type) where
 
 /-- 바깥이 쥔 읽는 끝들. 바깥이 버리면 빠진다. -/
 abbrev Hs (P : Type) := Nat → Option (Hst P)
-
-/-- 명세가 바깥의 읽기를 적는 방식 -/
-structure Snk (C : RSpec) {P : Type} (al fi : P → List Val → Prop) (sts : Hs P → C.W) : Prop where
-  read : ∀ f h p d n, f h = some ⟨p, d, none, false⟩ → C.next (sts f) (.read h n) = sts (upd f h (some ⟨p, d, some n, false⟩))
-  copied : ∀ f h p d n c q vs, f h = some ⟨p, d, n, false⟩ → q / 16 = vs.length → vs.length ≤ n.getD 0 → al p (d ++ vs) → (q % 16 = 1 → fi p (d ++ vs)) →
-    C.ok (sts f) (.copied h c q vs) ∧ C.next (sts f) (.copied h c q vs) = sts (upd f h (some ⟨p, d ++ vs, none, decide (q % 16 = 1)⟩))
-  cancel : ∀ f h p d n, f h = some ⟨p, d, some n, false⟩ → C.next (sts f) (.cancelCopy h) = sts f
-  drop : ∀ f h p d b, f h = some ⟨p, d, none, b⟩ → C.next (sts f) (.dropEnd h) = sts (upd f h none)
-  noNew : ∀ f a b c d, ¬ C.req (sts f) (.newEnds a b c d)
-  noErr : ∀ f v u, ¬ C.req (sts f) (.newErrorContext v u)
 
 /-- 읽는 끝 -/
 def hdE (t : ValType) (own : Bool) (ix oth : Option Nat) (st : EndState) (b : Option Buffer) (pd : Option Pending) (got : List Val) (dr : Bool) : End :=
@@ -285,7 +274,6 @@ def one (V : HV) (u : Nat) (x : End) : HV := { V with ob := upd V.ob u (some (.s
 section
 variable {V : HV} {u : Nat} {x y : End}
 theorem one_u : (one V u x).ob u = some (.send x) := by simp [one, upd]
-theorem one_ne {j : Nat} (h : j ≠ u) : (one V u x).ob j = V.ob j := by simp [one, upd, h]
 theorem one_set : ({ one V u x with ob := upd (one V u x).ob u (some (.send y)) } : HV) = one V u y := by
   refine hv_ext (fun _ => rfl) rfl (fun j => ?_) (fun _ => rfl) rfl rfl
   simp only [one, upd]; split <;> rfl
@@ -306,93 +294,10 @@ end
 section
 variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {P : Type} {al fi : P → List Val → Prop} {sts : Hs P → E.C.W} {φ : CW E.C G → store → Prop} {W : CW E.C G} {s : store} {u : Nat} {x : End} {l : Hst P} {f : Hs P}
 
-/-- 닫힌 스트림의 끝에서 바깥이 한 걸음 가도 되는 세상 -/
-def OrNext (al fi : P → List Val → Prop) (sts : Hs P → E.C.W) (φ : CW E.C G → store → Prop) (W : CW E.C G) (s : store) (u : Nat) (f : Hs P) : Prop :=
-  ∀ x' l', (x'.outside = false ∨ ∃ l'', l' = some l'' ∧ OrS al fi x' l'') → φ { W with w := sts (upd f u l'), V := one W.V u x' } s
-
 theorem upd_self {α : Type} {f : Nat → α} {u : Nat} {a : α} (h : f u = a) : upd f u a = f := by
   funext j; simp only [upd]; split
   · subst_vars; rfl
   · rfl
-
-theorem or_copy (hS : Snk E.C al fi sts) (h1 : W.V.ob u = some (.send x)) (ho : OrS al fi x l) (hf : f u = some l) (hn : ∀ f, W.nt < TMAX ∨ E.C.ok (sts f) .trap) (hφ : OrNext al fi sts φ W s u f) (hs : x.state = .IDLE) {b : Buffer} {ev : CEvent}
-    (hc : OutCopy W.V u x b ev) : OutRun E K φ (E.C.next (sts f) ev) (endCopy u b) W s := by
-  cases ho with
-  | seen => cases hs
-  | told h => cases hs; rcases h with h | h <;> cases h
-  | @shut t p d ha hfi =>
-    rcases hc with ⟨h, -⟩ | ⟨-, k, -, rfl, rfl⟩
-    · cases h
-    unfold OutRun
-    rw [hS.read f u p d k hf]
-    refine ⟨hn _, ?_⟩
-    rw [← one_self h1]
-    unfold endCopy
-    refine o_end' (o_mod' (.ret ?_))
-    refine hφ _ _ (.inr ⟨_, rfl, ?_⟩)
-    exact OrS.told (t := t) (n := k) (st := .COPYING) (b := none) (got := []) (.inl rfl) (Nat.zero_le _) (by rw [List.append_nil]; exact ha) (by rw [List.append_nil]; exact hfi)
-
-theorem or_cancel (hS : Snk E.C al fi sts) (h1 : W.V.ob u = some (.send x)) (ho : OrS al fi x l) (hf : f u = some l) (hn : ∀ f, W.nt < TMAX ∨ E.C.ok (sts f) .trap) (hφ : OrNext al fi sts φ W s u f) (hs : x.state = .COPYING) :
-    OutRun E K φ (E.C.next (sts f) (.cancelCopy u)) (endCancel u) W s := by
-  cases ho with
-  | shut => cases hs
-  | seen => cases hs
-  | @told t p d n st b got a1 a2 a3 a4 =>
-    unfold OutRun
-    rw [hS.cancel f u p d n hf]
-    refine ⟨hn _, ?_⟩
-    rw [← one_self h1]
-    unfold endCancel
-    refine o_mod' (u_state fun hs0 hr0 => ?_)
-    rw [hs_pend hr0 one_u]
-    refine .ret ?_
-    have := hφ (hdE t false none none .CANCELLING_COPY b (some (.stream got.length)) got false) (some ⟨p, d, some n, false⟩) (.inr ⟨_, rfl, .told (.inr rfl) a2 a3 a4⟩)
-    rw [upd_self hf] at this; exact this
-
-theorem or_drop (hS : Snk E.C al fi sts) (h1 : W.V.ob u = some (.send x)) (ho : OrS al fi x l) (hf : f u = some l) (hn : ∀ f, W.nt < TMAX ∨ E.C.ok (sts f) .trap) (hφ : OrNext al fi sts φ W s u f) (h3 : x.state ≠ .COPYING) (h4 : x.state ≠ .CANCELLING_COPY) :
-    OutRun E K φ (E.C.next (sts f) (.dropEnd u)) (do endDrop u; modEnd u fun x => { x with dropped := true }) W s := by
-  have go : ∀ (t : ValType) (st : EndState) (pd : Option Pending) (p : P) (d : List Val) (b : Bool), x = hdE t false none none st none pd [] false → l = ⟨p, d, none, b⟩ →
-      OutRun E K φ (E.C.next (sts f) (.dropEnd u)) (do endDrop u; modEnd u fun x => { x with dropped := true }) W s := by
-    rintro t st pd p d b rfl rfl
-    unfold OutRun
-    rw [hS.drop f u p d b hf]
-    refine ⟨hn _, ?_⟩
-    rw [← one_self h1]
-    show UWP K _ _ _ _ (Prog.bind (endDrop u) _) _ s
-    unfold endDrop
-    show UWP K _ _ _ _ (Prog.bind (Prog.bind (getEnd u) _) _) _ s
-    rw [prog_assoc]
-    refine o_end' ?_
-    show UWP K _ _ _ _ ((waitableJoin u none).bind _) _ s
-    exact u_unjoin one_u rfl (u_tail (o_mod' (.ret (hφ _ _ (.inl rfl)))))
-  cases ho with
-  | shut => exact go _ _ _ _ _ _ rfl rfl
-  | seen => exact go _ _ _ _ _ _ rfl rfl
-  | told h => exact h.elim (fun h => (h3 h).elim) fun h => (h4 h).elim
-
-theorem or_take (hS : Snk E.C al fi sts) (h1 : W.V.ob u = some (.send x)) (ho : OrS al fi x l) (hf : f u = some l) (hw : W.w = sts f) (hφ : OrNext al fi sts φ W s u f) (hp : x.w.pending.isSome = true) :
-    UWP K defaultCanon (E.C.ok W.w .trap) (fun _ => False) (fun r V' s' => let ev := .copied u r.1 r.2.1 r.2.2; E.C.ok W.w ev ∧ φ { W with w := E.C.next W.w ev, V := V' } s') (outTake u) W.V s := by
-  have go : ∀ (t : ValType) (st : EndState) (b : Option Buffer) (p : P) (d got : List Val) (n : Option Nat), x = hdE t false none none st b (some (.stream got.length)) got false → l = ⟨p, d, n, false⟩ → got.length ≤ n.getD 0 → al p (d ++ got) → fi p (d ++ got) →
-      UWP K defaultCanon (E.C.ok W.w .trap) (fun _ => False) (fun r V' s' => let ev := .copied u r.1 r.2.1 r.2.2; E.C.ok W.w ev ∧ φ { W with w := E.C.next W.w ev, V := V' } s') (outTake u) W.V s := by
-    rintro t st b p d got n rfl rfl a1 a2 a3
-    rw [← one_self h1]
-    unfold outTake
-    refine o_end' (o_mod' ?_)
-    refine u_takeEnd one_u (by unfold End.taken; rfl) ?_
-    rw [one_set]
-    refine .ret ?_
-    have hm : (1 ||| got.length <<< 4) % 16 = 1 := pay_m (by decide)
-    obtain ⟨b1, b2⟩ := hS.copied f u p d n EventCode.STREAM_READ (1 ||| got.length <<< 4) got hf (pay_n (by decide)) a1 a2 fun _ => a3
-    dsimp only
-    rw [hw]
-    refine ⟨b1, ?_⟩
-    show φ { W with w := E.C.next (sts f) (.copied u EventCode.STREAM_READ (1 ||| got.length <<< 4) got), V := _ } s
-    rw [b2, hm]
-    exact hφ (hdE t false none none .DONE none none [] false) _ (.inr ⟨_, rfl, .seen⟩)
-  cases ho with
-  | shut a b => exact go _ _ _ _ _ [] none rfl rfl (Nat.le_refl _) (by rw [List.append_nil]; exact a) (by rw [List.append_nil]; exact b)
-  | told a b c d => exact go _ _ _ _ _ _ (some _) rfl rfl b c d
-  | seen => cases hp
 
 end
 end Jeongbon.Assemble.React
