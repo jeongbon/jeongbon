@@ -7,15 +7,15 @@ namespace TallyEx.Fn.Index
 open Jeongbon.Tool
 
 /-- `add` (함수 0) -/
-def add : Ix := Ix.ofLists [] [] [0] [] [0] [] [] []
+def «add» : Ix := Ix.ofLists [] [] [0] [] [0] [] [] []
 
 /-- `largest` (함수 1) -/
-def largest : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
+def «largest» : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
 
 /-- `reset` (함수 2) -/
-def reset : Ix := Ix.ofLists [] [] [2] [] [0] [] [] []
+def «reset» : Ix := Ix.ofLists [] [] [2] [] [0] [] [] []
 
 /-- `sum` (함수 3) -/
-def sum : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
+def «sum» : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
 
 end TallyEx.Fn.Index

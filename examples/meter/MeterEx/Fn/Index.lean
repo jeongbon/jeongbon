@@ -7,6 +7,6 @@ namespace MeterEx.Fn.Index
 open Jeongbon.Tool
 
 /-- `tick` (함수 1) -/
-def tick : Ix := Ix.ofLists [0] [] [0] [] [0] [] [] []
+def «tick» : Ix := Ix.ofLists [0] [] [0] [] [0] [] [] []
 
 end MeterEx.Fn.Index

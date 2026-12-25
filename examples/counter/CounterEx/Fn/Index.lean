@@ -7,12 +7,12 @@ namespace CounterEx.Fn.Index
 open Jeongbon.Tool
 
 /-- `__wasm_init_memory` (함수 0) -/
-def __wasm_init_memory : Ix := Ix.ofLists [] [] [0] [] [0] [] [] []
+def «__wasm_init_memory» : Ix := Ix.ofLists [] [] [0] [] [0] [] [] []
 
 /-- `get` (함수 1) -/
-def get : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
+def «get» : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
 
 /-- `incr` (함수 2) -/
-def incr : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
+def «incr» : Ix := Ix.ofLists [] [] [1] [] [0] [] [] []
 
 end CounterEx.Fn.Index

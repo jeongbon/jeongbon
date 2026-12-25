@@ -7,6 +7,6 @@ namespace HelloEx.Fn.Index
 open Jeongbon.Tool
 
 /-- `_start` (함수 1) -/
-def _start : Ix := Ix.ofLists [0] [0] [1] [] [0] [] [] []
+def «_start» : Ix := Ix.ofLists [0] [0] [1] [] [0] [] [] []
 
 end HelloEx.Fn.Index
