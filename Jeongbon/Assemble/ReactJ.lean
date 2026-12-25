@@ -115,15 +115,15 @@ def EndFin (as : Bool) (o : Nat) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : A
   ∃ x, W.V.ob o = some (.send x) ∧
     if x.w.pending.isSome = true then EndTake E o r W s Q
     else if as = true then Q [(.i32, BLOCKED)] r W s
-    else CoreWait E I r { W with V := W.V.setO o (some (sw x true)) } s fun W2 s2 => ∃ x2, W2.V.ob o = some (.send x2) ∧
+    else CoreWait E K I r { W with V := W.V.setO o (some (sw x true)) } s (.waitable o) fun W2 s2 => ∃ x2, W2.V.ob o = some (.send x2) ∧
       (x2.w.pending.isSome = true → EndTake E o r { W2 with V := W2.V.setO o (some (sw x2 false)) } s2 Q)
 
 def EndsNewOk (cn : Canon) (st : Bool) (t : Option ValType) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   UPre E K cn (endsNewP st t) r W s fun p => Q [(.i64, p.1 ||| (p.2 <<< 32))] r
 def CopyOk (cn : Canon) (st rd : Bool) (t : Option ValType) (c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
-  UPre E K cn (copyP st rd t c xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E I c.cx.async_ o r W2 s2 Q
+  UPre E K cn (copyP st rd t c xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E K I c.cx.async_ o r W2 s2 Q
 def CancelOk (cn : Canon) (st rd : Bool) (t : Option ValType) (as : Bool) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
-  UPre E K cn (cancelP st rd t as xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E I as o r W2 s2 Q
+  UPre E K cn (cancelP st rd t as xs) r W s fun o W1 s1 => Trn E K W1 s1 fun W2 s2 => EndFin E K I as o r W2 s2 Q
 def DropEndOk (cn : Canon) (st rd : Bool) (t : Option ValType) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   UPre E K cn (dropEndP st rd t xs) r W s fun _ W1 s1 => Trn E K W1 s1 (Q [] r)
 def ForwardOk (cn : Canon) (st : Bool) (t : Option ValType) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
@@ -146,7 +146,7 @@ theorem i_endTake (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s)
     TWP E (stdS E K I) X An Go cn r.a (endAns o) Never wd s :=
   o_take h h1 (by rw [h.pend hx]; exact hp) fun ev V' wd' h2 h3 => i_ans hA h3 hs0 h2
 
-theorem i_endFin (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {as : Bool} {o : Nat} (h1 : EndFin E I as o r W s Q) :
+theorem i_endFin (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) {as : Bool} {o : Nat} (h1 : EndFin E K I as o r W s Q) :
     TWP E (stdS E K I) X An Go cn r.a (endTail as o) Never wd s := by
   obtain ⟨x, hx, h1⟩ := h1
   have h0 := h

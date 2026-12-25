@@ -108,6 +108,8 @@ structure Contracts where
   pre : String → Prop → store → List val → Prop
   post : String → store → List val → store → List val → Prop
   num : ∀ {nm s args s' vs}, post nm s args s' vs → (coreResults vs).isSome
+  /-- 동기 export도 자기 스레드를 기다린다. 이때는 아무도 돌 수 없는 때의 의무(`Stuck`)를 함께 진다. -/
+  syn : Prop := False
 
 section
 variable (C : CompSpec) (K : Contracts)

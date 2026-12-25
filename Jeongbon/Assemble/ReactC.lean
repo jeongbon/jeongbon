@@ -47,11 +47,22 @@ inductive WK where
   | enter (nm : String) (args : List Val)
   /-- 만들어 두고 아직 시작하지 않은 스레드 -/
   | thr
+  /-- 코어가 부른 import 안에서 조건 `rdy`를 기다린다 (`core`는 누가 깨워 줄 때까지 멈춘 자리) -/
+  | on (rdy : Ready)
 
 structure WT (G : Type) where
   g : G
   r : CS
   k : WK
+
+/-- 동기 export의 태스크이고, 혼자서 이미 결과를 돌려준 것은 아니다 -/
+instance {G : Type} : Sy (WT G) where
+  sy g := !g.r.ex.ft.async_ && !(g.r.solo && g.r.ret)
+  on g := match g.k with
+    | .yield => some .exclusiveFree
+    | .set ws => some (.callback (g.r.task + 2) ws)
+    | .on rdy => some rdy
+    | _ => none
 
 /-! ### 결과를 돌려주었는가, 취소를 받아 보았는가 -/
 
@@ -116,12 +127,30 @@ structure TkOk (r : CS) (sh : Nat → Option (Bool × Bool)) (tk : TaskObj) (th 
   so : r.solo = (sh r.task).isNone
   sd : side th = r.me.isSome
 
-theorem shS_rt {E : Env0} {G : Type} {W : CW E.C G} {r : CS} (h : r.solo = (W.sh r.task).isNone) : W.shS r.task (fun p => (true, p.2)) = W.rtS r := by
+/-- 기다려도 되는 태스크의 메모 -/
+theorem TkOk.sy {G : Type} {K : Contracts} {r : CS} {sh tk th} (h : TkOk r sh tk th) (h1 : r.ex.ft.async_ = true ∨ K.syn) (g : G) (k : WK) {th' : ThreadObj} (hi : th'.index = th.index)
+    (hr : ∀ rdy, Sy.on (⟨g, r, k⟩ : WT G) = some rdy → th'.ready = some rdy) : SyOk K (sh r.task).isNone (⟨g, r, k⟩ : WT G) tk th' := by
+  refine ⟨?_, fun rdy h2 => ⟨hr rdy h2, by obtain ⟨i, h3⟩ := h.idx; rw [hi, h3]; simp⟩⟩
+  rw [h.ft, ← h.so]
+  cases ha : r.ex.ft.async_ with
+  | true => exact .inl rfl
+  | false =>
+    refine .inr ⟨h1.resolve_left (by rw [ha]; simp), ?_⟩
+    show (!r.ex.ft.async_ && !(r.solo && r.ret)) = true ∨ _
+    rw [ha]
+    cases hs : r.solo with
+    | false => exact .inl (by simp)
+    | true =>
+      cases hr : r.ret with
+      | false => exact .inl (by simp)
+      | true => refine .inr ⟨rfl, ?_⟩; have := h.st; unfold StR CS.rt at this; rw [hs] at this; simpa [hr] using this
+
+theorem shS_rt {E : Env0} {G : Type} [Sy G] {W : CW E.C G} {r : CS} (h : r.solo = (W.sh r.task).isNone) : W.shS r.task (fun p => (true, p.2)) = W.rtS r := by
   unfold CW.rtS rtSh
   split
   · rename_i h1; rw [h1] at h; exact CW.shS_none (by simpa using h.symm) _
   · rfl
-theorem shS_cx {E : Env0} {G : Type} {W : CW E.C G} {r : CS} (h : r.solo = (W.sh r.task).isNone) : W.shS r.task (fun _ => (false, true)) = W.cxS r := by
+theorem shS_cx {E : Env0} {G : Type} [Sy G] {W : CW E.C G} {r : CS} (h : r.solo = (W.sh r.task).isNone) : W.shS r.task (fun _ => (false, true)) = W.cxS r := by
   unfold CW.cxS cxSh
   split
   · rename_i h1; rw [h1] at h; exact CW.shS_none (by simpa using h.symm) _
@@ -151,7 +180,7 @@ theorem CS.rt_solo {r : CS} {sh} (h : r.solo = true) : r.rt sh = r.ret := by unf
 theorem CS.cn_solo {r : CS} {sh} (h : r.solo = true) : r.cn sh = r.can := by unfold CS.cn; rw [h]
 
 section
-variable {E : Env0} {K : Contracts} {G : Type} {W W' : CW E.C G} {r : CS} {tk tk' : TaskObj} {th th' : ThreadObj} {a : Nat} {wd : Wd E.C (Memo E.C G)}
+variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {W W' : CW E.C G} {r : CS} {tk tk' : TaskObj} {th th' : ThreadObj} {a : Nat} {wd : Wd E.C (Memo E.C G)}
 
 /-- 나눠 쓰는 태스크의 상태는 세상의 `sh`가 말한다 -/
 theorem StR.of (h : Wk (K := K) a tk th W wd) (h1 : r.solo = (W.sh r.task).isNone) (h2 : th.task = r.task) (h3 : r.solo = true → StR r W.sh tk.state) : StR r W.sh tk.state := by
@@ -238,12 +267,12 @@ def RetOk (r : CS) (res : List Val) (W : CW E.C (WT G)) (s : store) (Q : CW E.C 
 /-- 스레드가 끝나도 된다: 결과를 돌려주었거나, 태스크의 다른 스레드가 남아 있다 -/
 def Dn (r : CS) (W : CW E.C (WT G)) : Prop := match r.solo with
   | true => r.ret = true
-  | false => r.rt W.sh = true ∨ (r.ex.ft.async_ = true ∧ ∃ o g r' k, W.L o = some ⟨g, r', k⟩ ∧ r'.task = r.task)
+  | false => r.rt W.sh = true ∨ ((r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ o g r' k, W.L o = some ⟨g, r', k⟩ ∧ r'.task = r.task)
 
 /-- 콜백이 돌려준 값 `p`대로 끝나거나 기다린다 -/
 def After (r : CS) (W : CW E.C (WT G)) (s : store) (p : Nat) : Prop :=
   match p % 16 with
-  | 0 => Dn E r W ∧ I (fin E r.ex W) s
+  | 0 => Dn E K r W ∧ I (fin E r.ex W) s
   | 1 => (Pend r W → ∃ g, I { W.cxS r with L := upd W.L (r.task + 2) (some ⟨g, { r with can := true }, .cxl⟩) } s) ∧
     (¬ Pend r W → ∃ g, I { W with ex := none, L := upd W.L (r.task + 2) (some ⟨g, r, .yield⟩) } s)
   | 2 => (Pend r W → ∃ g, I { W.cxS r with L := upd W.L (r.task + 2) (some ⟨g, { r with can := true }, .cxl⟩) } s) ∧
@@ -251,11 +280,11 @@ def After (r : CS) (W : CW E.C (WT G)) (s : store) (p : Nat) : Prop :=
       I { W with ex := none, L := upd W.L (r.task + 2) (some ⟨g, r, .set ws⟩), V := { W.V with ob := upd W.V.ob ws (some (.wset es (n + 1))) } } s)
   | _ => False
 
-variable {E} in
-theorem Dn.one {r : CS} {W : CW E.C (WT G)} (h : r.ret = true) (hs : r.solo = true := by rfl) : Dn E r W := by unfold Dn; rw [hs]; exact h
+variable {E K} in
+theorem Dn.one {r : CS} {W : CW E.C (WT G)} (h : r.ret = true) (hs : r.solo = true := by rfl) : Dn E K r W := by unfold Dn; rw [hs]; exact h
 
-variable {E} in
-theorem Dn.of {r : CS} {W : CW E.C (WT G)} (h : r.rt W.sh = true) : Dn E r W := by
+variable {E K} in
+theorem Dn.of {r : CS} {W : CW E.C (WT G)} (h : r.rt W.sh = true) : Dn E K r W := by
   unfold Dn; split
   · rename_i h1; unfold CS.rt at h; rw [h1] at h; exact h
   · exact .inl h
@@ -286,10 +315,10 @@ def CbOk (cb : String) (e : Export) : Prop :=
   ∀ W s g r k, I W s → W.L (r.task + 2) = some ⟨g, r, k⟩ → r.ex = e → r.me = none →
     let W1 : CW E.C (WT G) := { W with L := upd W.L (r.task + 2) none, ex := some (r.task + 2) }
     let Go1 (r : CS) (W1 : CW E.C (WT G)) (ev : Nat × Nat × Nat) (V : HV) : Prop := ∀ vs, CarriesAll (Ev3 ev) vs →
-      CoreC E K I cb vs r { W1 with V := V } s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p
+      CoreC E K I cb vs r { W1 with V := V } s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E K I r' W' s' p
     let Go := Go1 r W1
     match k with
-    | .core | .enter .. | .thr => True
+    | .core | .enter .. | .thr | .on _ => True
     | .cxl => Go1 r { W with L := upd W.L (r.task + 2) none } (EventCode.TASK_CANCELLED, 0, 0) W.V
     | .yield => W.ex = none → (Pend r W → Go1 { r with can := true } (W1.cxS r) (EventCode.TASK_CANCELLED, 0, 0) W.V) ∧ (¬ Pend r W → Go (EventCode.NONE, 0, 0) W.V)
     | .set ws => W.ex = none → ∃ es n, W.V.ob ws = some (.wset es n) ∧
@@ -314,8 +343,8 @@ def BodyOk (r : CS) (args : List Val) (W0 : CW E.C (WT G)) (s : store) : Prop :=
                     ∀ s5 vs' rs', K.post pr s4 vs s5 vs' → coreResults vs' = some rs' → I (fin E e W4) s5)
               (liftFlatValues cx MAX_FLAT_RESULTS e.ft.result (typedFlat fl.results rs)) W'.V s'
           else match e.canon.callback with
-            | some _ => ∃ p, rs = [p] ∧ After E I r' W' s' p
-            | none => Dn E r' W' ∧ I (fin E e W') s')
+            | some _ => ∃ p, rs = [p] ∧ After E K I r' W' s' p
+            | none => Dn E K r' W' ∧ I (fin E e W') s')
         (lowerFlatValues cx.reverseDirection MAX_FLAT_PARAMS args e.ft.params) W1.V s1
 
 def NeedEx (e : Export) : Bool := !e.canon.cx.async_ || e.canon.callback.isSome
@@ -623,31 +652,34 @@ theorem w_wget {tk th hs L a} (h : Wk (K := K) a tk th W ⟨.up W.w, hs, L, d, n
 
 /-- 콜백 뒤의 다음 바퀴 -/
 def Next (r : CS) (d : Bool) (Go : Body → SP E.C (Memo E.C (WT G))) : Prop :=
-  ∀ r' W' d' wd' s' p, On E K r' W' d' wd' → r'.task = r.task → r'.ex = r.ex → r'.me = none → (d' = true → d = true) → StOk E s' → After E I r' W' s' p → Go (.callbackLoop r.task p) wd' s'
+  ∀ r' W' d' wd' s' p, On E K r' W' d' wd' → r'.task = r.task → r'.ex = r.ex → r'.me = none → (d' = true → d = true) → StOk E s' → After E K I r' W' s' p → Go (.callbackLoop r.task p) wd' s'
 
-theorem o_exit (hm : r.me = none) (h : On E K r W d wd) (hs0 : StOk E s) (hr : Dn E r W) {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D r.task) (h1 : I (fin E r.ex W) s) :
+theorem o_exit (hm : r.me = none) (h : On E K r W d wd) (hs0 : StOk E s) (hr : Dn E K r W) {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D r.task) (h1 : I (fin E r.ex W) s) :
     TWP E (stdS E K I) X An Go cn (r.task + 2) (exitImplicitThread r.task) (fun _ => Exit E (stdS E K I) (r.task + 2) D) wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   rw [CS.a_main hm] at hw
   obtain ⟨i, hi⟩ := ht.idx
   have e := ht.task
   rw [← e] at hD ⊢
-  refine w_exit (by rw [e]; exact hw) hs0 (by rw [ht.thread, e]) hi (fun ha => ?_) hD ?_
+  refine w_exit (by rw [e]; exact hw) hs0 (by rw [ht.thread, e]) hi (by rw [ht.res]; simp) (fun ha => ?_) hD ?_
   · have h2 := ht.st
-    have h3 : r.rt W.sh = true := by
+    have h3 : r.rt W.sh = true ∨ (K.syn ∧ W.sh th.task ≠ none) := by
       unfold Dn at hr
       split at hr
-      · rename_i h4; unfold CS.rt; rw [h4]; exact hr
-      · rcases hr with h4 | ⟨h4, -⟩
-        · exact h4
-        · rw [ht.ft, h4] at ha; cases ha
+      · rename_i h4; unfold CS.rt; rw [h4]; exact .inl hr
+      · rename_i h5
+        rcases hr with h4 | ⟨h4, -⟩
+        · exact .inl h4
+        · refine .inr ⟨h4.resolve_left (by rw [← ht.ft, ha]; simp), fun h6 => ?_⟩
+          have := ht.so; rw [h5, ← e, h6] at this; cases this
+    refine h3.imp_left fun h3 => ?_
     unfold StR at h2; rw [h3] at h2; simpa using h2
   have : (tk.ft.async_ && HState.needsExclusive tk) = Exc r.ex := by unfold Exc HState.needsExclusive; rw [ht.ft, ht.canon]
   rw [this]; exact h1
 
 /-- 사건을 받아 콜백을 부른다 -/
 theorem cb_call (hm : r.me = none) (hX : (SX E (stdS E K I)).Le X) {cb : String} (hG : Next (I := I) (K := K) r d Go) {d' : Bool} (hd : d' = true → d = true) (h : On E K r W d' wd) (hs0 : StOk E s) {ev : Nat × Nat × Nat}
-    (hc : ∀ vs, CarriesAll (Ev3 ev) vs → CoreC E K I cb vs r W s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p) {Q : Unit → SP E.C (Memo E.C (WT G))} :
+    (hc : ∀ vs, CarriesAll (Ev3 ev) vs → CoreC E K I cb vs r W s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E K I r' W' s' p) {Q : Unit → SP E.C (Memo E.C (WT G))} :
     TWP E (stdS E K I) X An Go r.ex.canon (r.task + 2) ((callCore cb [(.i32, ev.1), (.i32, ev.2.1), (.i32, ev.2.2)]).bind fun rs => match rs with | [p] => .goto (.callbackLoop r.task p) | _ => .trap) Q wd s := by
   rw [← CS.a_main hm]
   refine o_core hX h hs0 hc ?_
@@ -656,7 +688,7 @@ theorem cb_call (hm : r.me = none) (hX : (SX E (stdS E K I)).Le X) {cb : String}
   exact hG _ _ _ _ _ _ h1 h2 h3 (h3'.trans hm) (fun h => hd (h0 h)) h4 h7
 
 theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).Le X) {cb : String} (hcb : r.ex.canon.callback = some cb) (ha : r.ex.ft.async_ = true) (hC : CbOk E K I cb r.ex) (hG : Next (I := I) (K := K) r d Go)
-    (h : On E K r W d wd) (hs0 : StOk E s) {p : Nat} (hA : After E I r W s p) {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D r.task) :
+    (h : On E K r W d wd) (hs0 : StOk E s) {p : Nat} (hA : After E K I r W s p) {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D r.task) :
     TWP E (stdS E K I) X An Go r.ex.canon (r.task + 2) (callbackBody r.task p) (fun _ => Exit E (stdS E K I) (r.task + 2) D) wd s := by
   have hp : p % 16 ≤ 2 := by
     unfold After at hA
@@ -685,7 +717,7 @@ theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).
     -- 콜백을 부르는 데서부터
     have call : ∀ {W3 : CW E.C (WT G)} {hs3 L3 s3 d3} {ev : Nat × Nat × Nat} {tk3 : TaskObj} {can' : Bool}, TkOk ⟨th.task, ex, ret, sto, can', none, solo⟩ W3.sh tk3 th → (d3 = true → d = true) → StOk E s3 →
         Wk (K := K) (th.task + 2) tk3 th W3 ⟨.up W3.w, hs3, L3, d3, none⟩ →
-        (∀ vs, CarriesAll (Ev3 ev) vs → CoreC E K I cb vs ⟨th.task, ex, ret, sto, can', none, solo⟩ W3 s3 fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p) →
+        (∀ vs, CarriesAll (Ev3 ev) vs → CoreC E K I cb vs ⟨th.task, ex, ret, sto, can', none, solo⟩ W3 s3 fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E K I r' W' s' p) →
         TWP E (stdS E K I) X An Go ex.canon (th.task + 2) (
           (need tk.canon.callback).bind fun cb => (callCore cb [(.i32, ev.1), (.i32, ev.2.1), (.i32, ev.2.2)]).bind fun rs => match rs with | [p] => .goto (.callbackLoop th.task p) | _ => .trap)
           (fun (_ : Unit) => Exit E (stdS E K I) (th.task + 2) D) ⟨.up W3.w, hs3, L3, d3, none⟩ s3 := by
@@ -694,7 +726,7 @@ theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).
       exact cb_call (r := ⟨th.task, ex, ret, sto, can', none, solo⟩) rfl hX hG hd3 ⟨tk3, th, _, _, rfl, ht3, h5⟩ hs03 hgo
     have tail : ∀ {W3 : CW E.C (WT G)} {hs3 L3 s3 d3} {ev : Nat × Nat × Nat} {tk3 : TaskObj} {can' : Bool}, TkOk ⟨th.task, ex, ret, sto, can', none, solo⟩ W3.sh tk3 th → (d3 = true → d = true) → StOk E s3 →
         Wk (K := K) (th.task + 2) tk3 { th with cancellable := true } W3 ⟨.up W3.w, hs3, L3, d3, none⟩ →
-        (∀ vs, CarriesAll (Ev3 ev) vs → CoreC E K I cb vs ⟨th.task, ex, ret, sto, can', none, solo⟩ { W3 with ex := some (th.task + 2) } s3 fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p) →
+        (∀ vs, CarriesAll (Ev3 ev) vs → CoreC E K I cb vs ⟨th.task, ex, ret, sto, can', none, solo⟩ { W3 with ex := some (th.task + 2) } s3 fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E K I r' W' s' p) →
         TWP E (stdS E K I) X An Go ex.canon (th.task + 2) ((Abi.modThread (th.task + 2) fun x => { x with cancellable := false }).bind fun _ => (Abi.modify fun s => { s with exclusive := some (th.task + 2) }).bind fun _ =>
           (need tk.canon.callback).bind fun cb => (callCore cb [(.i32, ev.1), (.i32, ev.2.1), (.i32, ev.2.2)]).bind fun rs => match rs with | [p] => .goto (.callbackLoop th.task p) | _ => .trap)
           (fun (_ : Unit) => Exit E (stdS E K I) (th.task + 2) D) ⟨.up W3.w, hs3, L3, d3, none⟩ s3 := by
@@ -704,6 +736,7 @@ theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).
       rw [ec] at h5; exact h5
     have hfa : tk.ft.async_ = true := by rw [ht.ft]; exact ha
     have htt := ht.thread
+    have ofa : ex.ft.async_ = true ∨ K.syn := .inl ha
     have cq : ∀ {W' : CW E.C (WT G)} {hs' L' d'} {tk' : TaskObj} {th' : ThreadObj}, Wk (K := K) (th.task + 2) tk' th' W' ⟨.up W'.w, hs', L', d', none⟩ → th'.task = th.task → StR ⟨th.task, ex, ret, sto, can, none, solo⟩ W'.sh tk'.state →
         (tk'.state = .PENDING_CANCEL ↔ Pend ⟨th.task, ex, ret, sto, can, none, solo⟩ W') := by
       intro W' hs' L' d' tk' th' h1 h2 h3
@@ -748,7 +781,7 @@ theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).
       refine w_ex hw none (fun _ => rfl) fun hs1 h1 => w_th h1 rfl rfl rfl rfl fun hs2 h2 => ?_
       rw [if_pos hc]
       obtain ⟨g, hA⟩ := hA.2 fun h => hpc (hq.mpr h)
-      refine w_wait h2 hs0 hrdy hrun hfa htt hidx hA fun W' L' hs' s' d' tk' hI hs0' hl hso hch hh hd h3 => ?_
+      refine w_wait h2 hs0 hrdy hrun htt hidx (g := ⟨g, ⟨th.task, ex, ret, sto, can, none, solo⟩, .yield⟩) (ht.sy ofa g .yield rfl fun _ h => h) hA fun W' L' hs' s' d' tk' hI hs0' hl hso hch hh hd h3 => ?_
       have ht' := ht.wait (W' := { W' with L := upd W'.L (th.task + 2) none }) (th' := { th with cancellable := true }) hch hso h3 rfl
       have hq' := cq h3 rfl ht'.st
       have hh := hh.resolve_right (fun h4 => ht.st.ne h4.1)
@@ -776,7 +809,7 @@ theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).
       unfold wsetWaitFromCallback
       refine twp_bind _ (t_self (t_getThread h2.slt.thr ?_))
       refine w_numw h2 hA2 (n' := n + 1) (by omega) fun hs3 h3 => ?_
-      refine w_wait h3 hs0 hrdy hrun hfa htt hidx hA fun W' L' hs' s' d' tk' hI hs0' hl hso hch hh hd h4 => ?_
+      refine w_wait h3 hs0 hrdy hrun htt hidx (g := ⟨g, ⟨th.task, ex, ret, sto, can, none, solo⟩, .set ws⟩) (ht.sy ofa g (.set ws) rfl fun _ h => h) hA fun W' L' hs' s' d' tk' hI hs0' hl hso hch hh hd h4 => ?_
       have ht' := ht.wait (W' := { W' with L := upd W'.L (th.task + 2) none }) (th' := { th with cancellable := true }) hch hso h4 rfl
       have hh := hh.resolve_right (fun h4 => ht.st.ne h4.1)
       have hex : W'.ex = none := by
@@ -797,7 +830,7 @@ theorem cb_body (hm : r.me = none) (hK : KOk.{0} E K) (hX : (SX E (stdS E K I)).
 
 
 theorem Dk.mono {D D' : SP E.C (Memo E.C (WT G))} (h : ∀ w s, D w s → D' w s) {task : Nat} (h1 : Dk E K I D task) : Dk E K I D' task :=
-  fun L q hs s a1 a2 a3 a4 a5 => h _ _ (h1 L q hs s a1 a2 a3 a4 a5)
+  fun L W P hs s a1 a2 a3 a4 a5 a6 a7 a8 => h _ _ (h1 L W P hs s a1 a2 a3 a4 a5 a6 a7 a8)
 
 /-- 콜백이 있는 export가 지키는 것 -/
 structure CbE (E : Env0) (K : Contracts) (I : CW E.C (WT G) → store → Prop) (e : Export) : Prop where
@@ -807,7 +840,7 @@ structure CbE (E : Env0) (K : Contracts) (I : CW E.C (WT G) → store → Prop) 
 variable (E K I) in
 /-- 콜백 루프들의 뜻 -/
 def loopS : Sem E.C (Memo E.C (WT G)) where
-  B b a cn D w s := ∃ (r : CS) (W : CW E.C (WT G)) (d : Bool) (p : Nat), b = .callbackLoop r.task p ∧ a = r.task + 2 ∧ cn = r.ex.canon ∧ r.me = none ∧ CbE E K I r.ex ∧ On E K r W d w ∧ StOk E s ∧ After E I r W s p ∧
+  B b a cn D w s := ∃ (r : CS) (W : CW E.C (WT G)) (d : Bool) (p : Nat), b = .callbackLoop r.task p ∧ a = r.task + 2 ∧ cn = r.ex.canon ∧ r.me = none ∧ CbE E K I r.ex ∧ On E K r W d w ∧ StOk E s ∧ After E K I r W s p ∧
     (d = true → Dk E K I D r.task)
   Ca _ _ _ _ _ _ _ := False
   Re _ _ _ _ _ _ := False
@@ -826,7 +859,7 @@ theorem loop_ok (hK : KOk.{0} E K) : (loopS E K I).Le (SX E (stdS E K I)) := by
   exact .inl ⟨r', W', d', p', by rw [a2], by rw [a2], by rw [a3], a3', by rw [a3]; exact h4, a1, a5, a6, fun a7 => by rw [a2]; exact h8 (a4 a7)⟩
 
 /-- 콜백 뒤: 루프로 간다 -/
-theorem to_loop (hm : r.me = none) (hK : KOk.{0} E K) (hC : CbE E K I r.ex) (h : On E K r W d wd) (hs0 : StOk E s) {p : Nat} (hA : After E I r W s p) {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D r.task) :
+theorem to_loop (hm : r.me = none) (hK : KOk.{0} E K) (hC : CbE E K I r.ex) (h : On E K r W d wd) (hs0 : StOk E s) {p : Nat} (hA : After E K I r W s p) {D : SP E.C (Memo E.C (WT G))} (hD : d = true → Dk E K I D r.task) :
     (SX E (stdS E K I)).B (.callbackLoop r.task p) (r.task + 2) r.ex.canon D wd s := (loop_ok hK).1 _ _ _ _ _ _ ⟨r, W, d, p, rfl, rfl, rfl, hm, hC, h, hs0, hA, hD⟩
 
 end

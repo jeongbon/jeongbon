@@ -9,7 +9,7 @@ open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Elab Jeongbon.Rules Jeongbon.Tool Jeo
 jb_co CrewEx.Fn._async_lift_stackful_run (t x : Nat)
   requires args = [i32c x] ∧ x < 2 ^ 32 ∧ r = { task := t, ex := run } ∧ Mem m S ∧ ¬ T ∧ W.w = .called (t + 1) x ∧ Bare W 1 ∧ W.L = (fun _ => none) ∧
     Worker (Env0.mk I prog fs tys names m) (Kt fs m) (Inv m)
-  ensures BackS (Env0.mk I prog fs tys names m) (Inv m) run vs r' W' S'
+  ensures BackS (Env0.mk I prog fs tys names m) (Kt fs m) (Inv m) run vs r' W' S'
   by
     unfold Mem at *
     jb_split
@@ -25,7 +25,7 @@ jb_co CrewEx.Fn._async_lift_stackful_run (t x : Nat)
     have hw := ‹W.w = _›
     have hL := ‹W.L = _›
     have hr : W.nt < TMAX := by rw [hB.2.1]; decide
-    refine thr_make (l := [none, some 6]) (fa := 6) rfl (.inl hr) (smemSet_fields _ _ _ _ _).2.2.1 (‹Tbl S 0 _›.mem _ _ _ _) rfl hW.1 ?_ ?_
+    refine thr_make (l := [none, some 6]) (fa := 6) (.inl rfl) (.inl hr) (smemSet_fields _ _ _ _ _).2.2.1 (‹Tbl S 0 _›.mem _ _ _ _) rfl hW.1 ?_ ?_
     · co_back
       hw_go
       co_imp c__task_return_run
@@ -43,7 +43,7 @@ jb_co CrewEx.Fn._async_lift_stackful_run (t x : Nat)
       co_imp c__thread_suspend_then_resume_
       have hij : i ≠ j := by rintro rfl; exact (hj3 _ (by simp [upd])).2 rfl
       have hot : o ≠ _r0.task + 2 := Nat.ne_of_gt ho2
-      refine thr_swap (o := o) 0 (by simp [CW.born, upd]) (by simp [CW.born, upd]) hot rfl (fun b => ?_) (fun W1 s1 hI h1 h2 => ?_)
+      refine thr_swap (o := o) 0 (by simp [CW.born, upd]) (by simp [CW.born, upd]) hot (.inl rfl) ?_ (fun W1 s1 hI h1 h2 => ?_)
       · refine ⟨⟨⟨?_, ?_⟩, ‹Tbl S 0 _›.mem _ _ _ _⟩, .inr (.inl ⟨_r0.task, x, i, o, 0, by assumption, hw, ⟨hB.1, by show W.nt + 1 = 2; rw [hB.2.1], hB.2.2⟩, by simp [CW.born, upd], hot, ?_, ?_, ?_, ?_⟩)⟩
         · exact (memOk_smemSet _ _ ‹MemOk S m x0›).mpr trivial
         · first | assumption | wpe_mem

@@ -76,7 +76,7 @@ def WsPollOk (cn c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.
 
 def WsWaitOk (cn c : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   ∃ t i t' ptr ws es n, xs[0]? = some (t, i) ∧ xs[1]? = some (t', ptr) ∧ W.V.hd i = some ws ∧ W.V.ob ws = some (.wset es n) ∧
-    CoreWait E I r { W with V := W.V.setO ws (some (.wset es (n + 1))) } s fun W' s' => ∃ es' n', W'.V.ob ws = some (.wset es' n') ∧
+    CoreWait E K I r { W with V := W.V.setO ws (some (.wset es (n + 1))) } s (.wset ws) fun W' s' => ∃ es' n', W'.V.ob ws = some (.wset es' n') ∧
       WsGet E K cn c ptr es' r { W' with V := W'.V.setO ws (some (.wset es' (n' - 1))) } s' Q
 
 def WsDropOk (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
@@ -94,7 +94,7 @@ def SubDropOk (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s :
   ∃ t i o x, xs[0]? = some (t, i) ∧ W.V.hd i = some o ∧ W.V.ob o = some (.subtask x) ∧ x.lenders = none ∧
     ({ W.V with hd := upd W.V.hd i none, n := W.V.n - 1 } : HV).join o none fun V => Forget V o fun V => Q [] r { W with V := V } s
 
-def YieldOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop := CoreWait E I r W s fun W' s' => Q [(.i32, 0)] r W' s'
+def YieldOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop := CoreWait E K I r W s .always fun W' s' => Q [(.i32, 0)] r W' s'
 
 def BpIncOk (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
   if W.V.bp + 1 = 2 ^ 16 then CanTrap E W else Q [] r { W with V := { W.V with bp := W.V.bp + 1 } } s
@@ -365,7 +365,7 @@ theorem i_subDrop (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s)
   · exact i_ans hA h9 hs0 h8
   · exact i_ans hA (h9.forget h10 h11) hs0 h8
 
-theorem i_yield (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : YieldOk E I r W s Q) :
+theorem i_yield (hA : Ans E K r d An Q) (h : On E K r W d wd) (hs0 : StOk E s) (h1 : YieldOk E K I r W s Q) :
     TWP E (stdS E K I) X An Go cn r.a (builtin .threadYield xs) Never wd s :=
   o_ml h (o_wait h hs0 h1 fun W' s' q hs' L' d' h2 h3 _ h4 h5 => i_ans (fun rs r' W' s' d'' wd' a1 a2 => hA rs r' W' s' d'' wd' a1 fun a3 => h4 (a2 a3)) h5 h3 h2)
 

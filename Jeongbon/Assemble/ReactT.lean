@@ -507,13 +507,13 @@ theorem fits_rep {P : StringHint → Prop} {t : ValType} : ∀ {vs : List Val}, 
     · exact fits_rep (vs := xs) h.2 v hv
 
 /-- 스트림 하나가 살아 있는 세상: 기준 세상 `Wb`에 두 끝을 얹은 것 -/
-def Pipe {C : RSpec} {G : Type} (st : Led → C.W) (t : ValType) (R : Rd) (Wb : CW C G) (o e : Nat) (bf : Option Buf) (rcv : List Val) (Mm : List Val → store → Prop) (W : CW C G) (s : store) : Prop :=
+def Pipe {C : RSpec} {G : Type} [Sy G] (st : Led → C.W) (t : ValType) (R : Rd) (Wb : CW C G) (o e : Nat) (bf : Option Buf) (rcv : List Val) (Mm : List Val → store → Prop) (W : CW C G) (s : store) : Prop :=
   ∃ l V', PipeV t R Wb.V o e bf rcv Mm l V' s ∧ W = { Wb with w := st l, V := V' }
 
 theorem rdE_out {t R a b c d} : (rdE t R a b c d).outside = !R.own := by simp [rdE, End.outside]
 
 /-- 바깥이 스트림으로 할 수 있는 모든 일이 `Pipe`를 지킨다 -/
-theorem pipe_ends {E : Env0} {K : Contracts} {G : Type} {st : Led → E.C.W} {t : ValType} {R : Rd} {Wb : CW E.C G} {o e : Nat} {bf : Option Buf} {rcv : List Val} {Mm : List Val → store → Prop}
+theorem pipe_ends {E : Env0} {K : Contracts} {G : Type} [Sy G] {st : Led → E.C.W} {t : ValType} {R : Rd} {Wb : CW E.C G} {o e : Nat} {bf : Option Buf} {rcv : List Val} {Mm : List Val → store → Prop}
     (hne : o ≠ e) (hpm : R.pm = true → ∃ u, o ∈ Wb.V.pr u) (hS : Src E.C o e st) (hD : ∀ f, bf = some f → Dst K t f Mm) (ht : ∀ n, PlainTs (List.replicate n t) = true) (hrm : ∀ l, Wb.nt < TMAX ∨ E.C.ok (st l) .trap)
     (hq : ∀ u x, u ≠ o → u ≠ e → Wb.V.ob u = some (.send x) → x.outside = false) : EMoves E K (Pipe st t R Wb o e bf rcv Mm) where
   new W s a b c h h1 := by obtain ⟨l, V', -, rfl⟩ := h; exact (hS.noNew _ _ _ _ _ h1).elim
@@ -609,7 +609,7 @@ theorem pipe_ends {E : Env0} {K : Contracts} {G : Type} {st : Led → E.C.W} {t 
     · rw [two_ne hu hu'] at h1; rw [hq _ _ hu hu' h1] at h2; cases h2
 
 /-- 진행 중인 import가 없으면 바깥 차례 전체가 `Pipe`를 지킨다 -/
-theorem pipe_moves {E : Env0} {K : Contracts} {G : Type} {st : Led → E.C.W} {t : ValType} {R : Rd} {Wb : CW E.C G} {o e : Nat} {bf : Option Buf} {rcv : List Val} {Mm : List Val → store → Prop}
+theorem pipe_moves {E : Env0} {K : Contracts} {G : Type} [Sy G] {st : Led → E.C.W} {t : ValType} {R : Rd} {Wb : CW E.C G} {o e : Nat} {bf : Option Buf} {rcv : List Val} {Mm : List Val → store → Prop}
     (hne : o ≠ e) (hpm : R.pm = true → ∃ u, o ∈ Wb.V.pr u) (hS : Src E.C o e st) (hD : ∀ f, bf = some f → Dst K t f Mm) (ht : ∀ n, PlainTs (List.replicate n t) = true) (hrm : ∀ l, Wb.nt < TMAX ∨ E.C.ok (st l) .trap)
     (hq : ∀ u x, u ≠ o → u ≠ e → Wb.V.ob u = some (.send x) → x.outside = false) (hq1 : ∀ u x, Wb.V.ob u = some (.subtask x) → x.state.resolved = true) : Moves E K (Pipe st t R Wb o e bf rcv Mm) := by
   have sub : ∀ W s, Pipe st t R Wb o e bf rcv Mm W s → ∀ u x, W.V.ob u = some (.subtask x) → x.state.resolved = true := by
@@ -760,9 +760,9 @@ def Cont (Q : AnsP E.C G) (st : Led → E.C.W) (t : ValType) (R : Rd) (o e : Nat
 /-- 읽기를 시작한 뒤: 사건이 있으면 받고, 없으면 비동기는 `BLOCKED`, 동기는 기다린다 -/
 theorem pipe_fin (hne : o ≠ e) (ho : R.own = true) (hsw : R.sw = false) {as : Bool} {W : CW E.C (WT G)} (h : Pipe st t R Wb o e (some f) rcv Mm W s) (hk : Cont Q st t R o e f.n rcv Mm r Wb)
     (hw : if as = true then ∀ W s, Pipe st t R Wb o e (some f) rcv Mm W s → Q [(.i32, BLOCKED)] r W s
-      else r.ex.ft.async_ = true ∧ ∃ g, (∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .core⟩) } o e (some f) rcv Mm W s → I W s) ∧
-        ∀ W s, I W s → W.L r.a = some ⟨g, r, .core⟩ → ∃ Wb', Pipe st t { R with sw := true } Wb' o e (some f) rcv Mm W s ∧ Cont Q st t R o e f.n rcv Mm r { Wb' with L := upd Wb'.L r.a none }) :
-    EndFin E I as o r W s Q := by
+      else (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ g, (∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .on (.waitable o)⟩) } o e (some f) rcv Mm W s → I W s) ∧
+        ∀ W s, I W s → W.L r.a = some ⟨g, r, .on (.waitable o)⟩ → ∃ Wb', Pipe st t { R with sw := true } Wb' o e (some f) rcv Mm W s ∧ Cont Q st t R o e f.n rcv Mm r { Wb' with L := upd Wb'.L r.a none }) :
+    EndFin E K I as o r W s Q := by
   have h0 := h
   obtain ⟨l, V', ⟨rd, wr, got, h1, h2, rfl, h4⟩, rfl⟩ := h
   refine ⟨rd, two_o hne, ?_⟩
@@ -803,8 +803,8 @@ theorem pipe_read (h0 : E.mi.MEMS[0]? = some 0) (hne : o ≠ e) (hS : Src E.C o 
     (hk : Cont Q st t R o e n rcv Mm r Wb)
     (hw : let f : Buf := ⟨c, { c.cx with direction := .lower }, ptr, n⟩
       if c.cx.async_ = true then ∀ W s, Pipe st t R Wb o e (some f) rcv Mm W s → Q [(.i32, BLOCKED)] r W s
-      else r.ex.ft.async_ = true ∧ ∃ g, (∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .core⟩) } o e (some f) rcv Mm W s → I W s) ∧
-        ∀ W s, I W s → W.L r.a = some ⟨g, r, .core⟩ → ∃ Wb', Pipe st t { R with sw := true } Wb' o e (some f) rcv Mm W s ∧ Cont Q st t R o e n rcv Mm r { Wb' with L := upd Wb'.L r.a none }) :
+      else (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ g, (∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .on (.waitable o)⟩) } o e (some f) rcv Mm W s → I W s) ∧
+        ∀ W s, I W s → W.L r.a = some ⟨g, r, .on (.waitable o)⟩ → ∃ Wb', Pipe st t { R with sw := true } Wb' o e (some f) rcv Mm W s ∧ Cont Q st t R o e n rcv Mm r { Wb' with L := upd Wb'.L r.a none }) :
     CopyOk E K I cn true true (some t) c [(a, i), (b, ptr), (d, n)] r { Wb with w := st l, V := V } s Q := by
   refine ⟨hrm _, (read_prog h0 hne hbq ho hfin hcc hws hh hz h1 h2 h3 hP hM hD).mono ?_⟩
   rintro _ V' s' ⟨rfl, h⟩
@@ -816,16 +816,16 @@ theorem pipe_read_wait (h0 : E.mi.MEMS[0]? = some 0) (hne : o ≠ e) (hS : Src E
     (ho : R.own = true) (hfin : R.fin = false) (hcc : R.cc = false) (hsw : R.sw = false) (hpm : R.pm = false) {c : Canon} (has : c.cx.async_ = false) (hws : R.ws = none) {i ptr n : Nat} {a b d : CoreValType} (hh : Wb.V.hd i = some o)
     (hz : c.cx.mem = 0) (h1 : n ≤ TABLE_MAX_LENGTH) (h2 : ptr = alignTo ptr (alignment { c.cx with direction := .lower } t)) (h3 : ptr + n * elemSize { c.cx with direction := .lower } t ≤ mlen s E.mi)
     {M0 : List Val → store → Prop} {l : Led} {V : HV} (hP : PipeV t R Wb.V o e none rcv M0 l V s) (hM : Mm [] s) (hD : Dst K t ⟨c, { c.cx with direction := .lower }, ptr, n⟩ Mm)
-    (hea : r.ex.ft.async_ = true) (hL : Wb.L r.a = none) (g : G)
-    (hin : ∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .core⟩) } o e (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv Mm W s → I W s)
-    (hout : ∀ W s, I W s → W.L r.a = some ⟨g, r, .core⟩ → Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .core⟩) } o e (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv Mm W s)
+    (hea : r.ex.ft.async_ = true ∨ K.syn) (hL : Wb.L r.a = none) (g : G)
+    (hin : ∀ W s, Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .on (.waitable o)⟩) } o e (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv Mm W s → I W s)
+    (hout : ∀ W s, I W s → W.L r.a = some ⟨g, r, .on (.waitable o)⟩ → Pipe st t { R with sw := true } { Wb with L := upd Wb.L r.a (some ⟨g, r, .on (.waitable o)⟩) } o e (some ⟨c, { c.cx with direction := .lower }, ptr, n⟩) rcv Mm W s)
     (hk : Cont Q st t R o e n rcv Mm r Wb) :
     CopyOk E K I cn true true (some t) c [(a, i), (b, ptr), (d, n)] r { Wb with w := st l, V := V } s Q := by
   refine pipe_read h0 hne hS ht hbq hrm hq hq1 ho hfin hcc hsw hpm (.inl hws) hh hz h1 h2 h3 hP hM hD hk ?_
   dsimp only
   rw [if_neg (by rw [has]; decide)]
   refine ⟨hea, g, hin, fun W s h4 h5 => ⟨_, hout W s h4 h5, ?_⟩⟩
-  have e1 : upd (upd Wb.L r.a (some ⟨g, r, .core⟩)) r.a none = Wb.L := by
+  have e1 : upd (upd Wb.L r.a (some ⟨g, r, .on (.waitable o)⟩)) r.a none = Wb.L := by
     funext j; simp only [upd]; split
     · rename_i h; rw [h, hL]
     · rfl

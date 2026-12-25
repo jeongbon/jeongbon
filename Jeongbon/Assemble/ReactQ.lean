@@ -107,7 +107,7 @@ theorem func_flat (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {name : String
     rw [if_pos (by rw [hc.1]; rfl), if_neg (Nat.not_lt.mpr (hm o))]
 
 /-- 동기 export가 돌려줄 때 -/
-def Done (E : Env0) (I : CW E.C (WT G) → store → Prop) (e : Export) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop :=
+def Done (E : Env0) (K : Contracts) (I : CW E.C (WT G) → store → Prop) (e : Export) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop :=
   ∀ rs, coreResults vs' = some rs → Room E W' ∧
     let cx : Opts := { e.canon.cx with direction := .lift, scope := r'.task }
     ∃ res Lr b, ResAt cx MAX_FLAT_RESULTS (membytes s' E.mi) b e.ft.result ((flatN cx MAX_FLAT_RESULTS e.ft.result).zip rs) res Lr ∧ (CanTrap E W' ∨ SmallB Lr) ∧
@@ -122,7 +122,7 @@ theorem exp_now (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e
       let W1 : CW E.C (WT G) := { W0 with nt := W.nt + 1 }
       let cx : Opts := { e.canon.cx with direction := .lower, scope := task }
       Room E W0 ∧ Room E W1 ∧ ∀ flat vs, BdL (flattenTypes cx e.ft.params) flat → HFTuple cx (membytes s E.mi) true e.ft.params ((flattenTypes cx e.ft.params).zip flat) 0 (Lib.nm 0 args) [] →
-        CarriesAll ((flattenTypes cx e.ft.params).zip flat) vs → CoreC E K I e.core vs { task := task, ex := e } W1 s (Done E I e)) :
+        CarriesAll ((flattenTypes cx e.ft.params).zip flat) vs → CoreC E K I e.core vs { task := task, ex := e } W1 s (Done E K I e)) :
     ExpOk E K I nm e := by
   useI E.I, noHost
   refine ⟨fun _ => h2.1, fun W s task args hI hL hnb hreq hg => ?_⟩

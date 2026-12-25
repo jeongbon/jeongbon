@@ -7,6 +7,7 @@ import Jeongbon.Assemble.ReactR
 - `exp_stk`: 콜백이 없는 비동기 export (멈춰 서서 기다린다).
 - `Tbl`: 함수 표의 내용. `thr_make`가 본다.
 - `FnTy`, `thr_con`: 주소로 부르는 함수(스레드의 몸)의 타입과 계약.
+- `Contracts.sync`: 동기 export가 자기 스레드를 기다리는 성분의 계약 (`RInv.stuck`을 함께 진다).
 - `thr_idx`, `thr_make`, `thr_wake`, `thr_swap`: `thread.index`, `thread.new-indirect`, `thread.resume-later`, `thread.suspend-then-resume`.
 -/
 
@@ -14,6 +15,10 @@ set_option linter.unusedSectionVars false
 
 namespace Jeongbon.Assemble.React
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Wasm.ScDrf Jeongbon.Rules Jeongbon.Abi Jeongbon.Decode Jeongbon.Assemble Jeongbon.Valid Jeongbon.Lib
+
+/-- 동기 export도 자기 스레드를 기다릴 수 있게 한다 -/
+def _root_.Jeongbon.Assemble.Contracts.sync (K : Contracts) : Contracts := { K with syn := True }
+theorem KOk.sync {E : Env0} {K : Contracts} (h : KOk.{u} E K) : KOk.{u} E K.sync := h
 
 /-- 함수 `fa`의 타입 -/
 structure FnTy (E : Env0) (fa : Nat) (t1 t2 : List valtype) : Prop where
@@ -48,7 +53,7 @@ variable [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»
 theorem Tbl.mem {s : store} {tb : Nat} {l : List (Option Nat)} (h : Tbl s tb l) (m : moduleinst) (x : idx) (ea : Nat) (bs : List byte) : Tbl (smemSet s m x ea bs) tb l := h.congr (smemSet_fields s m x ea bs).2.1
 
 /-- 콜백 없는 코어 함수가 끝났다 -/
-def BackS (E : Env0) (I : CW E.C (WT G) → store → Prop) (e : Export) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := vs' = [] ∧ Dn E r' W' ∧ I (fin E e W') s'
+def BackS (E : Env0) (K : Contracts) (I : CW E.C (WT G) → store → Prop) (e : Export) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := vs' = [] ∧ Dn E K r' W' ∧ I (fin E e W') s'
 
 /-- **콜백이 없는 비동기 export** (줄을 설 일이 없을 때) -/
 theorem exp_stk (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e : Export} (h1 : e.ft.async_ = true) (h2 : e.canon.cx.async_ = true ∧ e.canon.cx.mem = 0) (h3 : e.canon.callback = none)
@@ -56,7 +61,7 @@ theorem exp_stk (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e
     (hb : ∀ W s task args, I W s → W.L (task + 2) = none → W.V.nb task = 0 → E.C.req W.w (.call (task + 1) nm args) → FitsL AnyH e.ft.params args →
       let W0 : CW E.C (WT G) := { W with w := E.C.next W.w (.call (task + 1) nm args) }
       let W1 : CW E.C (WT G) := { W0 with nt := W.nt + 1 }
-      (W.V.bp ≤ 0 ∧ W.V.nw = 0) ∧ Quiet W.V ∧ Room E W0 ∧ Room E W1 ∧ CoreC E K I e.core (List.zipWith Lib.one e.ft.params args) { task := task, ex := e } W1 s (BackS E I e)) :
+      (W.V.bp ≤ 0 ∧ W.V.nw = 0) ∧ Quiet W.V ∧ Room E W0 ∧ Room E W1 ∧ CoreC E K I e.core (List.zipWith Lib.one e.ft.params args) { task := task, ex := e } W1 s (BackS E K I e)) :
     ExpOk E K I nm e := by
   refine ⟨fun h => (by rw [h1] at h; cases h), fun W s task args hI hL hnb hreq hg => ?_⟩
   obtain ⟨hs, -, hg⟩ := hg
@@ -95,7 +100,7 @@ end
 variable {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G}
 
 /-- `thread.new-indirect`: 표의 `fi`번째 함수 `fa`를 도는 스레드를 만든다. 만들지 못하면 -1이다. -/
-theorem thr_make {tb fi c fa : Nat} {t1 t2 : CoreValType} {l : List (Option Nat)} (ha : r.ex.ft.async_ = true) (hr : Room E W) (hF : s.FUNCS = E.F) (hT : Tbl s tb l) (hl : l[fi]? = some (some fa))
+theorem thr_make {tb fi c fa : Nat} {t1 t2 : CoreValType} {l : List (Option Nat)} (ha : r.ex.ft.async_ = true ∨ K.syn) (hr : Room E W) (hF : s.FUNCS = E.F) (hT : Tbl s tb l) (hl : l[fi]? = some (some fa))
     (hy : FnTy E fa [.I32] []) (h0 : Q [(.i32, 0xffffffff)] r W s)
     (h1 : ∀ o, W.L o = none → r.task + 2 < o → r.a ≠ o → ∃ g, ThrOk E K I fa (.i32, c) g (r.kid o) ∧
       ∀ i, 0 < i → i < 2 ^ 28 → (∀ o, W.tb i = some o → W.L o = none ∧ o ≠ r.a) → Q [(.i32, i)] { r with solo := false } (W.born r o i g) s) :
@@ -122,21 +127,15 @@ theorem thr_idx (h : ∀ i, 0 < i → i < 2 ^ 28 → (∀ o, W.tb i = some o →
 theorem thr_wake {t : CoreValType} {i o : Nat} (h1 : W.tb i = some o) (h2 : W.pk o = some true) (h3 : Q [] r { W with pk := upd W.pk o (some false) } s) : ResLaterOk E [(t, i)] r W s Q :=
   ⟨t, i, o, rfl, h1, h2, h3⟩
 
-/-- `thread.suspend-then-resume`: `Wb`는 멈춰 선 세상이다. 이어서 돌 스레드 `o`는 멈춰 선 것으로도, 깨운 것으로도 불변식에 맞아야 한다. -/
-theorem thr_swap {t : CoreValType} {i o : Nat} (g : G) (h1 : W.tb i = some o) (h2 : W.pk o = some true) (h3 : o ≠ r.a) (ha : r.ex.ft.async_ = true)
-    (h4 : ∀ b, I { W with L := upd W.L r.a (some ⟨g, r, .core⟩), pk := upd (upd W.pk r.a (some true)) o (some b) } s)
-    (h5 : ∀ W' s', I W' s' → W'.L r.a = some ⟨g, r, .core⟩ → W'.pk r.a ≠ some true → Q [(.i32, 0)] r (W'.woke r.a) s') : ThenResOk E I false [(t, i)] r W s Q := by
-  have e : upd W.pk r.a (some true) = upd (upd W.pk r.a (some true)) o (some true) := by
-    funext j; by_cases h : j = o
-    · subst h; simp only [upd, if_true, if_neg h3]; exact h2
-    · simp [upd, h]
-  refine ⟨t, i, o, rfl, h1, h2, ha, g, ?_, ?_, h5⟩
-  · have := h4 true; rw [← e] at this; exact this
+/-- `thread.suspend-then-resume`: `Wb`는 멈춰 선 세상이다. 이어서 돌 스레드 `o`는 멈춰 선 것으로도, 깨운 것으로 본다. -/
+theorem thr_swap {t : CoreValType} {i o : Nat} (g : G) (h1 : W.tb i = some o) (h2 : W.pk o = some true) (h3 : o ≠ r.a) (ha : r.ex.ft.async_ = true ∨ K.syn)
+    (h4 : I { W with L := upd W.L r.a (some ⟨g, r, .core⟩), pk := upd (upd W.pk r.a (some true)) o (some false) } s)
+    (h5 : ∀ W' s', I W' s' → W'.L r.a = some ⟨g, r, .core⟩ → W'.pk r.a ≠ some true → Q [(.i32, 0)] r (W'.woke r.a) s') : ThenResOk E K I false [(t, i)] r W s Q := by
+  refine ⟨t, i, o, rfl, h1, h2, ha, g, (fun h => by cases h), ?_, h5⟩
   · rintro _ ⟨⟩
-    have := h4 false
     have e2 : upd W.pk r.a (some true) o = some true := by simp only [upd, if_neg h3]; exact h2
     show I { W with L := _, pk := upd (upd W.pk r.a (some true)) o ((upd W.pk r.a (some true) o).map fun _ => false) } s
-    rw [e2]; exact this
+    rw [e2]; exact h4
 
 end
 end Jeongbon.Assemble.React

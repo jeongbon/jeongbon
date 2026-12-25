@@ -19,9 +19,9 @@ section
 variable (E : Env0) (K : Contracts) {G : Type} (I : CW E.C (WT G) → store → Prop)
 
 /-- 코어가 부른 import 안에서 기다린다: `I`를 세우고, 깨어나면 `Q`로 이어 간다 -/
-def CoreWait (r : CS) (W : CW E.C (WT G)) (s : store) (Q : CW E.C (WT G) → store → Prop) : Prop :=
-  r.ex.ft.async_ = true ∧ ∃ g, I { W with L := upd W.L r.a (some ⟨g, r, .core⟩) } s ∧
-    ∀ W' s', I W' s' → W'.L r.a = some ⟨g, r, .core⟩ → Q { W' with L := upd W'.L r.a none } s'
+def CoreWait (r : CS) (W : CW E.C (WT G)) (s : store) (rdy : Ready) (Q : CW E.C (WT G) → store → Prop) : Prop :=
+  (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ g, I { W with L := upd W.L r.a (some ⟨g, r, .on rdy⟩) } s ∧
+    ∀ W' s', I W' s' → W'.L r.a = some ⟨g, r, .on rdy⟩ → Q { W' with L := upd W'.L r.a none } s'
 
 /-- 다 쓴 객체를 그림에서 지운다 -/
 def HV.gone (V : HV) (o : Nat) : HV := { V with ob := upd V.ob o none }
@@ -44,7 +44,7 @@ def FuncOk (name : String) (ft : FuncType) (c : Canon) (xs : List (CoreValType �
         if c.cx.async_ = false then
           let Fin (W3 : CW E.C (WT G)) (s3 : store) := Deliver W3.V o fun x' V => Q (typedFlat (flattenFunctype (lowerCx x o) ft).results x'.flat) r { W3 with V := V.gone o } s3
           if x.state.resolved = true then Fin W2 s2
-          else CoreWait E I r W2 s2 fun W3 s3 => ∃ x', W3.V.ob o = some (.subtask x') ∧ (x'.state.resolved = true → Fin W3 s3)
+          else CoreWait E K I r W2 s2 (.resolved o) fun W3 s3 => ∃ x', W3.V.ob o = some (.subtask x') ∧ (x'.state.resolved = true → Fin W3 s3)
         else if x.state.resolved = true then Deliver W2.V o fun _ V => Q [(.i32, SubtaskState.RETURNED.toNat)] r { W2 with V := V.gone o } s2
         else HAdd (CanTrap E W2) W2.V o fun i V => Q [(.i32, x.state.toNat ||| (i <<< 4))] r
           { W2 with V := { V with ob := upd V.ob o (some (.subtask { x with progress := some i })) } } s2)
@@ -243,12 +243,12 @@ theorem o_turn (h : On E K r W d wd) {R : CW E.C (WT G) → store → Prop} (h1 
   obtain ⟨P, h2, h3, h4⟩ := h1
   exact w_turn hw h3 h2 fun W' L' hs' s' a1 a2 a3 as a4 => hk W' s' _ hs' L' (h4 _ _ a1) a2 a3 ⟨tk, th, _, _, rfl, ht.turn as a4 rfl, a4⟩
 
-theorem o_wait (h : On E K r W d wd) (hs0 : StOk E s) {R : CW E.C (WT G) → store → Prop} (h1 : CoreWait E I r W s R) {rdy : Ready} {f : Unit → Prog β}
+theorem o_wait (h : On E K r W d wd) (hs0 : StOk E s) {R : CW E.C (WT G) → store → Prop} {rdy : Ready} (h1 : CoreWait E K I r W s rdy R) {f : Unit → Prog β}
     (hk : ∀ W' s' q hs' L' d', R W' s' → StOk E s' → rdy.holds hs' = true → (d' = true → d = true) → On E K r W' d' ⟨q, hs', L', d', none⟩ → TWP E (stdS E K I) X An Go cn r.a (f ()) Q0 ⟨q, hs', L', d', none⟩ s') :
     TWP E (stdS E K I) X An Go cn r.a ((waitUntil rdy).bind f) Q0 wd s := by
   obtain ⟨tk, th, hs, L, rfl, ht, hw⟩ := h
   obtain ⟨ha, g, h2, h3⟩ := h1
-  exact w_wait hw hs0 ht.ready ht.run (by rw [ht.ft]; exact ha) (by rw [ht.thread, ht.task]) (fun _ => by obtain ⟨i, hi⟩ := ht.idx; rw [hi]; simp) h2 fun W' L' hs' s' d' tk' a1 a2 a3 as b1 a4 a5 a6 =>
+  exact w_wait hw hs0 ht.ready ht.run (by rw [ht.thread, ht.task]) (fun _ => by obtain ⟨i, hi⟩ := ht.idx; rw [hi]; simp) (by rw [ht.task]; exact ht.sy ha g (.on rdy) rfl fun _ h => h) h2 fun W' L' hs' s' d' tk' a1 a2 a3 as b1 a4 a5 a6 =>
     hk _ s' _ hs' L' d' (h3 W' s' a1 a3) a2 (a4.resolve_right fun h4 => ht.st.ne h4.1) a5
       ⟨tk', th, _, _, rfl, ht.wait (W' := { W' with L := upd W'.L r.a none }) (by rw [← ht.task]; exact b1) (by rw [← ht.task]; exact as) a6 rfl, a6⟩
 

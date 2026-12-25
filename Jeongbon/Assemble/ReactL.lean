@@ -10,22 +10,24 @@ namespace Jeongbon.Assemble.React
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Wasm.ScDrf Jeongbon.Rules Jeongbon.Abi Jeongbon.Decode Jeongbon.Assemble Jeongbon.Valid
 
 section
-variable {E : Env0} {K : Contracts} {G : Type} {W : CW E.C G} {L L' : Nat → Option (Memo E.C G)} {hs hs' : HState} {act act' : Option Nat} {i a : Nat}
+variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {W : CW E.C G} {L L' : Nat → Option (Memo E.C G)} {hs hs' : HState} {act act' : Option Nat} {i a : Nat}
 
 theorem MemoOk.congr {sh} {m : Memo E.C G} (h : MemoOk E K sh hs L act i m) (h1 : ∀ task, i = task + 1 → L' (task + 2) = none → act' ≠ some (task + 2) → L (task + 2) = none ∧ act ≠ some (task + 2))
     (h2 : ∀ task, m.on = some task → L' (task + 1) = L (task + 1) ∨ L' (task + 1) = none) : MemoOk E K sh hs L' act' i m := by
   cases m with
   | dead => exact h.elim
-  | call task =>
-    obtain ⟨h3, h4, tk, h5, h6⟩ := h
-    exact ⟨h3, h4, tk, h5, fun a1 a2 a3 => h6 a1 (h1 _ h3.1 a2 a3).1 (h1 _ h3.1 a2 a3).2⟩
+  | call b task =>
+    obtain ⟨h3, h4, tk, h5, h6, h6'⟩ := h
+    exact ⟨h3, h4, tk, h5, fun a1 a2 a3 => h6 a1 (h1 _ h3.1 a2 a3).1 (h1 _ h3.1 a2 a3).2, h6'⟩
   | wait so g tk th =>
     refine ⟨h.1, ?_, h.2.2⟩
+    unfold CalOk
     rcases h2 _ rfl with e | e <;> rw [e]
     · exact h.2.1
     · exact .inl rfl
   | turn so g tk th =>
     refine ⟨h.1, ?_, h.2.2⟩
+    unfold CalOk
     rcases h2 _ rfl with e | e <;> rw [e]
     · exact h.2.1
     · exact .inl rfl
@@ -68,8 +70,8 @@ theorem Base.pk_act (h : Base E K W L hs act) (ha : L a = none) : W.pk a = none 
   | none => rfl
   | some b => obtain ⟨_, _, _, _, _, h1, -⟩ := h.ext.pks _ _ hp; rw [ha] at h1; cases h1
 
-theorem Ext.park {sh tb pk sd} (h : Ext sh tb pk sd L hs (some a)) (ha : L a = none) (m : Memo E.C G) (hm : ∀ th, m.thr = some th → side th = true → sd a = true) : Ext sh tb pk sd (updL L a (some m)) hs none := by
-  refine h.map (fun t h2 _ _ => ?_) (fun i b _ h2 => ?_) fun i m' th h2 h3 h4 => ?_
+theorem Ext.park {sh tb pk sd pm} (h : Ext sh tb pk sd pm L hs (some a)) (ha : L a = none) (m : Memo E.C G) (hm : ∀ th, m.thr = some th → side th = true → sd a = true) (hrd : ∀ so g tk th r, m = .wait so g tk th → th.ready = some r → ∃ t, hs.thread? a = some t ∧ t.ready = some r) : Ext sh tb pk sd pm (updL L a (some m)) hs none := by
+  refine h.map (fun t h2 _ _ => ?_) (fun i b _ h2 => ?_) (fun i m' th h2 h3 h4 => ?_) fun i so g tk th r h2 h3 => ?_
   · by_cases e : t + 2 = a
     · rw [e, updL_eq'] at h2; cases h2
     · rw [updL_ne' _ e] at h2; exact ⟨h2, by simpa using Ne.symm e⟩
@@ -77,10 +79,14 @@ theorem Ext.park {sh tb pk sd} (h : Ext sh tb pk sd L hs (some a)) (ha : L a = n
   · by_cases e : i = a
     · rw [e, updL_eq'] at h2; cases h2; rw [e]; exact hm _ h3 h4
     · rw [updL_ne' _ e] at h2; exact h.sds _ _ _ h2 h3 h4
+  · by_cases e : i = a
+    · rw [e, updL_eq'] at h2; cases h2; rw [e]; exact .inr (hrd _ _ _ _ _ rfl h3)
+    · exact .inl (updL_ne' _ e _).symm
 
-theorem Base.park (h : Base E K W L hs (some a)) (ha : L a = none) {tk th} (hs1 : Slt hs a tk th) {m : Memo E.C G} (hm : MemoOk E K W.sh hs (updL L a (some m)) none a m) (hsn : ∀ th, m.thr = some th → side th = true → W.sd a = true) :
+theorem Base.park (h : Base E K W L hs (some a)) (ha : L a = none) {tk th} (hs1 : Slt hs a tk th) {m : Memo E.C G} (hm : MemoOk E K W.sh hs (updL L a (some m)) none a m) (hsn : ∀ th, m.thr = some th → side th = true → W.sd a = true)
+    (hrd : ∀ so g tk th r, m = .wait so g tk th → th.ready = some r → ∃ t, hs.thread? a = some t ∧ t.ready = some r := by rintro _ _ _ _ _ ⟨⟩) :
     Base E K { W with L := upd W.L a (gOf (some m)) } (updL L a (some m)) hs none := by
-  refine ⟨h.rel, h.ex, fun i => ?_, h.tab, fun i m' hi => ?_, h.ext.park ha m hsn⟩
+  refine ⟨h.rel, h.ex, fun i => ?_, h.tab, fun i m' hi => ?_, h.ext.park ha m hsn hrd⟩
   · unfold updL; simp only [upd]; split <;> first | rfl | exact h.gs i
   · by_cases e : i = a
     · subst e; rw [updL_eq'] at hi; cases hi; exact hm
@@ -93,17 +99,30 @@ theorem Base.park (h : Base E K W L hs (some a)) (ha : L a = none) {tk th} (hs1 
       · obtain ⟨h4, h5, -⟩ := h1.cal h3
         exact updL_ne' _ (Ne.symm (hs1.not_cal h4 h5)) _
 
-theorem Ext.unpark {sh tb pk sd} (h : Ext sh tb pk sd L hs none) (hp : pk a = none) : Ext sh tb pk sd (updL L a none) hs (some a) := by
-  refine h.map (fun t h2 h3 _ => ?_) (fun i b h1 _ => ?_) fun i m' th h2 h3 h4 => ?_
-  · rw [updL_ne' _ (by rintro rfl; exact h3 rfl)] at h2; exact ⟨h2, by simp⟩
-  · exact updL_ne' _ (by rintro rfl; rw [hp] at h1; cases h1) _
+theorem upd_same {α : Type} {f : Nat → α} {i : Nat} {x : α} (h : f i = x) : upd f i x = f := by
+  funext j; unfold upd; split
+  · rename_i e; rw [e, h]
+  · rfl
+
+theorem Ext.unpark {sh tb pk sd pm} (h : Ext sh tb pk sd pm L hs none) (b : Bool) : Ext sh tb (upd pk a none) sd (upd pm a b) (updL L a none) hs (some a) := by
+  refine ⟨fun t b' c h1 => ⟨(h.shs t b' c h1).1, fun h2 h3 => (h.shs t b' c h1).2 ?_ (by simp)⟩, h.tbs, fun i b' h1 => ?_, h.shc, fun i m' th h2 h3 h4 => ?_, fun i so g tk th r h1 h2 => ?_⟩
+  · rwa [updL_ne' _ (by rintro rfl; exact h3 rfl)] at h2
+  · simp only [upd] at h1
+    split at h1
+    · cases h1
+    · rename_i e
+      obtain ⟨so, g, tk, th, t, h2, h3⟩ := h.pks _ _ h1
+      exact ⟨so, g, tk, th, t, by rw [updL_ne' _ e]; exact h2, h3⟩
   · by_cases e : i = a
     · rw [e, updL_eq'] at h2; cases h2
     · rw [updL_ne' _ e] at h2; exact h.sds _ _ _ h2 h3 h4
+  · by_cases e : i = a
+    · rw [e, updL_eq'] at h1; cases h1
+    · rw [updL_ne' _ e] at h1; simp only [upd]; rw [if_neg e]; exact h.prm _ _ _ _ _ _ h1 h2
 
-theorem Base.unpark0 (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (hp : W.pk a = none) :
-    Base E K { W with L := upd W.L a none } (updL L a none) hs (some a) := by
-  refine ⟨h.rel, h.ex, fun i => ?_, h.tab, fun i m' hi => ?_, h.ext.unpark hp⟩
+theorem Base.unpark1 (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (b : Bool) :
+    Base E K { W with L := upd W.L a none, pk := upd W.pk a none, pm := upd W.pm a b } (updL L a none) hs (some a) := by
+  refine ⟨h.rel, h.ex, fun i => ?_, h.tab, fun i m' hi => ?_, h.ext.unpark b⟩
   · unfold updL; simp only [upd]; split <;> first | rfl | exact h.gs i
   · by_cases e : i = a
     · subst e; rw [updL_eq'] at hi; cases hi
@@ -114,34 +133,30 @@ theorem Base.unpark0 (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = som
         · exact .inr (by rw [e2, updL_eq'])
         · exact .inl (updL_ne' _ e2 _)
 
-theorem Base.unpark (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (hp : ∀ so g tk th, m = .wait so g tk th → th.ready ≠ none) :
+theorem Base.unpark (h : Base E K W L hs none) {m : Memo E.C G} (ha : L a = some m) (hp : ∀ so g tk th, m ≠ .wait so g tk th) :
     Base E K { W with L := upd W.L a none } (updL L a none) hs (some a) := by
-  refine h.unpark0 ha ?_
-  cases h1 : W.pk a with
-  | none => rfl
-  | some b => obtain ⟨_, _, _, _, _, h2, h3, -⟩ := h.ext.pks _ _ h1; rw [ha] at h2; cases h2; exact (hp _ _ _ _ rfl h3).elim
-
-/-- 멈춰 선 표시를 지운다 -/
-theorem Base.dropPk (h : Base E K W L hs act) (o : Nat) : Base E K { W with pk := upd W.pk o none } L hs act :=
-  ⟨h.rel, h.ex, h.gs, h.tab, h.mem, ⟨h.ext.shs, h.ext.tbs, fun i b hi => by
-    simp only [upd] at hi; split at hi
-    · cases hi
-    · exact h.ext.pks i b hi, h.ext.shc, h.ext.sds⟩⟩
+  have h0 : W.pk a = none := by
+    cases h1 : W.pk a with
+    | none => rfl
+    | some b => obtain ⟨_, _, _, _, _, h2, -⟩ := h.ext.pks _ _ h1; rw [ha] at h2; cases h2; exact (hp _ _ _ _ rfl).elim
+  have := h.unpark1 ha (W.pm a)
+  rw [show upd W.pk a none = W.pk by funext j; unfold upd; split <;> simp_all, show upd W.pm a (W.pm a) = W.pm by funext j; unfold upd; split <;> simp_all] at this
+  exact this
 
 /-- 멈춰 선 표시를 단다 -/
-theorem Base.setPk (h : Base E K W L hs act) {o so g tk th t b} (h1 : L o = some (.wait so g tk th)) (h2 : th.ready = none) (h3 : hs.thread? o = some t) (h4 : t.ready = if b then none else some .always) :
+theorem Base.setPk (h : Base E K W L hs act) {o so g tk th t b} (h1 : L o = some (.wait so g tk th)) (h2 : th.ready = none) (h3 : hs.thread? o = some t) (h4 : t.ready = if b then none else some .always) (h5 : b = false → t.index ≠ none) :
     Base E K { W with pk := upd W.pk o (some b) } L hs act :=
   ⟨h.rel, h.ex, h.gs, h.tab, h.mem, ⟨h.ext.shs, h.ext.tbs, fun i b' hi => by
     simp only [upd] at hi; split at hi
-    · rename_i e; subst e; cases hi; exact ⟨so, g, tk, th, t, h1, h2, h3, h4⟩
-    · exact h.ext.pks i b' hi, h.ext.shc, h.ext.sds⟩⟩
+    · rename_i e; subst e; cases hi; exact ⟨so, g, tk, th, t, h1, h2, h3, h4, h5⟩
+    · exact h.ext.pks i b' hi, h.ext.shc, h.ext.sds, h.ext.prm⟩⟩
 
 /-- 번호를 안다 -/
 theorem Base.setTb (h : Base E K W L hs act) {i o t} (h1 : hs.thread? o = some t) (h2 : t.index = some i) : Base E K { W with tb := upd W.tb i (some o) } L hs act :=
   ⟨h.rel, h.ex, h.gs, h.tab, h.mem, ⟨h.ext.shs, fun j o' hj => by
     simp only [upd] at hj; split at hj
     · rename_i e; subst e; cases hj; exact ⟨t, h1, h2⟩
-    · exact h.ext.tbs j o' hj, h.ext.pks, h.ext.shc, h.ext.sds⟩⟩
+    · exact h.ext.tbs j o' hj, h.ext.pks, h.ext.shc, h.ext.sds, h.ext.prm⟩⟩
 
 theorem CW.updL_id {W : CW E.C G} (h : W.L a = none) : { W with L := upd W.L a none } = W := by
   have : upd W.L a none = W.L := by funext j; simp only [upd]; split <;> simp_all
@@ -150,12 +165,11 @@ theorem CW.updL_id {W : CW E.C G} (h : W.L a = none) : { W with L := upd W.L a n
 end
 
 section
-variable {E : Env0} {K : Contracts} {G : Type} {I : CW E.C G → store → Prop} {W : CW E.C G} {L : Nat → Option (Memo E.C G)} {hs : HState} {a : Nat} {d : Bool} {s : store}
+variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {I : CW E.C G → store → Prop} {W : CW E.C G} {L : Nat → Option (Memo E.C G)} {hs : HState} {a : Nat} {d : Bool} {s : store}
 variable {An : List (CoreValType × Nat) → SP E.C (Memo E.C G)} {Go : Body → SP E.C (Memo E.C G)} {cn : Canon} {α β : Type} {Q : β → SP E.C (Memo E.C G)} {q : RSpec.Ph E.C.W}
 variable {X : Sem E.C (Memo E.C G)}
 
 def NoTurn (L : Nat → Option (Memo E.C G)) : Prop := ∀ i so φ tk th, L i ≠ some (.turn so φ tk th)
-def CalOk (L : Nat → Option (Memo E.C G)) (task : Nat) : Prop := L (task + 1) = none ∨ L (task + 1) = some (.call task)
 
 /-- 태스크를 맡아 돌고 있는 스레드 -/
 structure Wk (a : Nat) (tk : TaskObj) (th : ThreadObj) (W : CW E.C G) (wd : Wd E.C (Memo E.C G)) : Prop where
@@ -205,7 +219,7 @@ theorem w_turn {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {P : 
     · have e : ({ W with L := upd W.L a (gOf (some (.turn (W.sh th.task).isNone P tk th))) } : CW E.C G) = W := CW.updL_id hwa
       rw [e] at this; exact this
     · have := h.slt.le
-      rw [updL_ne' _ (by omega)]; exact h.cal
+      unfold CalOk; rw [updL_ne' _ (by omega)]; exact h.cal
   · by_cases e : i = a
     · exact e
     · rw [updL_ne' _ e] at h2; exact (h.nt _ _ _ _ _ h2).elim
@@ -256,7 +270,8 @@ theorem TkSet.same {sh a} {k : Nat} : TkSet sh id a { a with numBorrows := k } :
 /-- 한 태스크를 맡은 스레드가 자기 것만 바꾸었다 -/
 theorem Base.own {b : HState} {V : HV} {task : Nat} {tk0 tk : TaskObj} {th0 th : ThreadObj} {g : Nat → Option Nat} {n : Nat} {e : Option Nat} (hb : Base E K W L b (some a)) (hla : L a = none)
     (hs1 : Slt b a tk0 th0) (hnt : NoTurn L) (hsd : side th0 = true → W.sh task ≠ none) (O : Own b V task a tk th g n true e hs) (hk : TabKeep (fun o => o = task ∨ o = a) b hs) (hth : th.task = task) (hth0 : th0.task = task)
-    (hsi : side th = side th0) (hix : ∀ i, th0.index = some i → th.index = some i) {f : Bool × Bool → Bool × Bool} (hf : TkSet (W.sh task) f tk0 tk) :
+    (hsi : side th = side th0) (hix : ∀ i, th0.index = some i → th.index = some i) {f : Bool × Bool → Bool × Bool} (hf : TkSet (W.sh task) f tk0 tk)
+    (hfr : tk.ft = tk0.ft ∧ tk.resolver = tk0.resolver := by exact ⟨rfl, rfl⟩) :
     Base E K { W.shS task f with V := V, nt := n, ex := e } L hs (some a) ∧ ((∀ j, th.index = some j → g j = some a) → Slt hs a tk th) := by
   subst hth0
   have hc := hs1.cal; have ht0 := hs1.thr; have hle := hs1.le
@@ -284,7 +299,7 @@ theorem Base.own {b : HState} {V : HV} {task : Nat} {tk0 tk : TaskObj} {th0 th :
     have h1' : MemoOk E K (W.shS th0.task f).sh b L (some a) i m := by
       cases m with
       | dead => exact h1
-      | call => exact h1
+      | call => exact ⟨h1.1, h1.2.1, h1.2.2.imp fun _ h => ⟨h.1, fun a b c => (h.2.1 a b c).imp_right fun h => ⟨h.1, fun h5 => h.2 (by rw [← Option.isNone_iff_eq_none, ← hsh, h5]; rfl)⟩, h.2.2⟩⟩
       | wait so g tk th => exact ⟨h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, by rw [hsh]; exact h1.2.2.2.2.2⟩
       | turn => exact (hnt _ _ _ _ _ hi).elim
     by_cases hon : m.on = some th0.task
@@ -320,7 +335,7 @@ theorem Base.own {b : HState} {V : HV} {task : Nat} {tk0 tk : TaskObj} {th0 th :
           cases tk0; cases tk1; cases tk; simp only [TaskObj.mk.injEq] at h7 hf ⊢; simp only [Option.some.injEq, TaskObj.mk.injEq]
           obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := h7; obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9⟩ := hf
           subst_vars; simp
-    · refine h1'.sk O.sk hk hix' (fun t' h3 => ⟨?_, ?_⟩) (fun t' e1 h3 => ?_) fun o t h3 h4 => ?_
+    · refine h1'.sk O.sk hk hix' (fun t' h3 => ⟨?_, ?_⟩) (fun _ t' e1 h3 => ?_) fun o t h3 h4 => ?_
       · obtain ⟨⟨t, h5⟩, -, -⟩ := h1.cal h3
         rintro (rfl | rfl)
         · exact hon h3
@@ -334,11 +349,12 @@ theorem Base.own {b : HState} {V : HV} {task : Nat} {tk0 tk : TaskObj} {th0 th :
         rcases h3 with rfl | rfl
         · refine fun tk1 h10 => ⟨tk, O.tsk, ?_⟩
           rw [htk] at h10; cases h10
+          refine ⟨hfr.1, hfr.2, ?_⟩
           rcases hs1.num with ⟨-, h11⟩ | ⟨h11, -⟩
           · exact .inl (by rw [h11])
           · rcases hf with hf | ⟨hf, hf2, -⟩
             · exact (hsd h11 hf).elim
-            · exact .inr ⟨by rw [hf], hf2⟩
+            · exact .inr hf2
         · exact (dis ⟨_, ht0⟩ ⟨_, h6⟩).elim
       · obtain ⟨rfl, rfl⟩ := hxt _ _ h3 h4
         exact ⟨th, O.thr, hsi⟩
@@ -406,14 +422,14 @@ theorem Wk.clr {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) :
 
 /-- 자기 태스크를 고친다 -/
 theorem Wk.setTk {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → TaskObj} (hf : ∀ t k, f { t with numBorrows := k } = { f t with numBorrows := k }) {φ : Bool × Bool → Bool × Bool} (hφ : TkSet (W.sh th.task) φ tk (f tk))
-    (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl) :
+    (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl) (hfr : (f tk).ft = tk.ft ∧ (f tk).resolver = tk.resolver := by exact ⟨rfl, rfl⟩) :
     ∃ k, hs.task? th.task = some { tk with numBorrows := k } ∧ Wk (K := K) a (f tk) th (W.shS th.task φ) ⟨q, hs.setObj th.task (.task { f tk with numBorrows := k }), L, d, none⟩ := by
   have hb := h.run.base; have hs1 := h.slt; have hla := h.run.la
   dsimp only at hb hs1 hla
   obtain ⟨g, hg⟩ := hb.tab
   obtain ⟨k, O⟩ := hs1.own hb.rel hg
   have O' := O.setTk { f tk with numBorrows := k } rfl hc ha
-  have := hb.own hla hs1 h.nt h.sd O' (fun _ _ _ h => h) rfl rfl rfl (fun _ h => h) (f := φ) (hφ.imp_right fun ⟨h1, h2, h3⟩ => ⟨by rw [h1], h2, h3⟩)
+  have := hb.own hla hs1 h.nt h.sd O' (fun _ _ _ h => h) rfl rfl rfl (fun _ h => h) (f := φ) (hφ.imp_right fun ⟨h1, h2, h3⟩ => ⟨by rw [h1], h2, h3⟩) hfr
   have h3 := this.1; rw [hb.ex] at h3
   refine ⟨k, O.tsk, ⟨h.run.q, rfl, h3, hla, ⟨th, O'.thr, h.st⟩⟩, (this.2 (fun j hj => by rw [← hg.get]; exact hs1.idx j hj)).nb, h.st, h.nt, h.cal, fun h5 => ?_, h.sn⟩
   have := h.sd h5
@@ -424,20 +440,20 @@ theorem Wk.setTk {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f 
 
 /-- 태스크를 고치고, 여럿이 나눠 쓰면 그 표시도 고친다 -/
 theorem w_tkS {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → TaskObj} (hf : ∀ t k, f { t with numBorrows := k } = { f t with numBorrows := k }) (φ : Bool × Bool → Bool × Bool) (hφ : TkSet (W.sh th.task) φ tk (f tk)) {k : Unit → Prog β}
-    (h1 : ∀ hs', Wk (K := K) a (f tk) th (W.shS th.task φ) ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl) :
+    (h1 : ∀ hs', Wk (K := K) a (f tk) th (W.shS th.task φ) ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl) (hfr : (f tk).ft = tk.ft ∧ (f tk).resolver = tk.resolver := by exact ⟨rfl, rfl⟩) :
     TWP E (stdS E K I) X An Go cn a ((Abi.modTask th.task f).bind k) Q ⟨q, hs, L, d, none⟩ s := by
-  obtain ⟨n, h2, h3⟩ := h.setTk hf hφ hc ha
+  obtain ⟨n, h2, h3⟩ := h.setTk hf hφ hc ha hfr
   have e : hs.modTask th.task f = hs.setObj th.task (.task { f tk with numBorrows := n }) := by unfold HState.modTask; rw [tsk_obj.mp h2]; dsimp only; rw [hf]
   refine ⟨rfl, ?_, ?_⟩
-  · show Keep a _ hs (hs.modTask th.task f); rw [e]; exact keep_tk h2 _
+  · show Keep a _ hs (hs.modTask th.task f); rw [e]; exact keep_tk h2 _ hfr.2
   · show TWP E _ X An Go cn a (k ()) Q ⟨q, hs.modTask th.task f, L, d, none⟩ s; rw [e]; exact h1 _ h3
 
 /-- 하나뿐인 스레드이거나, 상태는 그대로다 -/
 theorem w_tk {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → TaskObj} (hf : ∀ t k, f { t with numBorrows := k } = { f t with numBorrows := k }) {k : Unit → Prog β}
     (h1 : ∀ hs', Wk (K := K) a (f tk) th W ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) (hc : StGo tk.state (f tk).state := by exact .inl rfl) (ha : (f tk).args = tk.args ∨ W.V.pr th.task = [] := by exact .inl rfl)
-    (hφ : W.sh th.task = none ∨ (f tk).state = tk.state ∧ f tk = { tk with result := (f tk).result } := by exact .inr ⟨rfl, rfl⟩) :
+    (hφ : W.sh th.task = none ∨ (f tk).state = tk.state ∧ f tk = { tk with result := (f tk).result } := by exact .inr ⟨rfl, rfl⟩) (hfr : (f tk).ft = tk.ft ∧ (f tk).resolver = tk.resolver := by exact ⟨rfl, rfl⟩) :
     TWP E (stdS E K I) X An Go cn a ((Abi.modTask th.task f).bind k) Q ⟨q, hs, L, d, none⟩ s :=
-  w_tkS h hf id (hφ.imp_right fun ⟨h2, h3⟩ => ⟨by rw [h2]; rw [h3], fun h => h2.trans h, fun p _ h => by rw [h2]; exact h⟩) (fun hs' h2 => h1 hs' (by rw [CW.shS_id] at h2; exact h2)) hc ha
+  w_tkS h hf id (hφ.imp_right fun ⟨h2, h3⟩ => ⟨by rw [h2]; rw [h3], fun h => h2.trans h, fun p _ h => by rw [h2]; exact h⟩) (fun hs' h2 => h1 hs' (by rw [CW.shS_id] at h2; exact h2)) hc ha hfr
 
 theorem w_th {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : ThreadObj → ThreadObj} (e1 : (f th).task = th.task) (e2 : (f th).index = th.index) (e3 : (f th).tid = th.tid) (e4 : (f th).status = th.status) {k : Unit → Prog β}
     (h1 : ∀ hs', Wk (K := K) a tk (f th) W ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s)
@@ -447,7 +463,7 @@ theorem w_th {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : Th
   rw [prog_assoc]
   obtain ⟨h2, h3⟩ := h.setTh (f th) e1 e2 e5
   have h4 : (f th).status ≠ .blocked := by rw [e4]; exact h.st
-  refine t_getThread h.slt.thr ⟨rfl, keep_th h.slt.thr e3 e4, h1 _ ⟨⟨h.run.q, rfl, h2, h.run.la, ⟨_, h3.thr, h4⟩⟩, h3, h4, h.nt, by unfold CalOk; rw [e1]; exact h.cal, by rw [e1, e5]; exact h.sd, by rw [e5]; exact h.sn⟩⟩
+  refine t_getThread h.slt.thr ⟨rfl, keep_th h.slt.thr e3 e4 e1, h1 _ ⟨⟨h.run.q, rfl, h2, h.run.la, ⟨_, h3.thr, h4⟩⟩, h3, h4, h.nt, by unfold CalOk; rw [e1]; exact h.cal, by rw [e1, e5]; exact h.sd, by rw [e5]; exact h.sn⟩⟩
 
 theorem w_getTask {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : TaskObj → Prog β}
     (h1 : ∀ k, hs.task? th.task = some { tk with numBorrows := k } → k = W.V.nb th.task → TWP E (stdS E K I) X An Go cn a (f { tk with numBorrows := k }) Q ⟨q, hs, L, d, none⟩ s) :
@@ -520,12 +536,13 @@ theorem w_cnt {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) {f : H
   exact h.slt.sk s1.toSK0 (.of s1 hg) id id id
 
 /-- 돌던 호출이 끝났을 때 부른 자리가 받는 것 -/
-def Dk (E : Env0) (K : Contracts) {G : Type} (I : CW E.C G → store → Prop) (D : SP E.C (Memo E.C G)) (task : Nat) : Prop :=
-  ∀ L q hs s, (stdS E K I).J L q hs s → StOk E s → CalOk L task → (∃ t, hs.thread? (task + 1) = some t ∧ t.status ≠ .blocked) →
-    (∃ tk, hs.task? task = some tk ∧ (tk.ft.async_ = false → tk.state = .RESOLVED)) → D ⟨q, hs, L, true, none⟩ s
+def Dk (E : Env0) (K : Contracts) {G : Type} [Sy G] (I : CW E.C G → store → Prop) (D : SP E.C (Memo E.C G)) (task : Nat) : Prop :=
+  ∀ L (W : CW E.C G) P hs s, Base E K W L hs none → Pick I L P → P W s → StOk E s → CalOk L task → (∃ t, hs.thread? (task + 1) = some t ∧ t.status ≠ .blocked ∧ t.task = task) →
+    (∃ t, hs.thread? (task + 2) = some t ∧ side t = false) → (∃ tk, hs.task? task = some tk ∧ tk.resolver ≠ .internal ∧ (tk.ft.async_ = false → tk.state = .RESOLVED ∨ (K.syn ∧ W.sh task ≠ none))) →
+    D ⟨.up W.w, hs, L, true, none⟩ s
 
 /-- `exit_implicit_thread`와 스레드의 끝 -/
-theorem w_exit {tk th} {i : Nat} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (h0 : tk.thread = some a) (h2 : th.index = some i) (hr : tk.ft.async_ = false → tk.state = .RESOLVED)
+theorem w_exit {tk th} {i : Nat} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (h0 : tk.thread = some a) (h2 : th.index = some i) (hni : tk.resolver ≠ .internal) (hr : tk.ft.async_ = false → tk.state = .RESOLVED ∨ (K.syn ∧ W.sh th.task ≠ none))
     {D : SP E.C (Memo E.C G)} (hD : d = true → Dk E K I D th.task)
     (h1 : I { W with nt := W.nt - 1, ex := if tk.ft.async_ && HState.needsExclusive tk then none else W.ex } s) :
     TWP E (stdS E K I) X An Go cn a (exitImplicitThread th.task) (fun _ => Exit E (stdS E K I) a D) ⟨q, hs, L, d, none⟩ s := by
@@ -545,7 +562,7 @@ theorem w_exit {tk th} {i : Nat} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none
   rw [hb.ex, CW.shS_id] at h5
   have hmn := (h.main (.inr h0)).2
   have r1 : Run E K a { W with nt := W.nt - 1, ex := if tk.ft.async_ && HState.needsExclusive tk then none else W.ex } ⟨q, hs', L, d, none⟩ := ⟨hq, rfl, h5, hla, ⟨_, O'.thr, h.st⟩⟩
-  have h6 := r1.done fun task h7 h8 tk' h9 h10 => by
+  have h6 := r1.done fun _ task h7 h8 tk' h9 h10 => by
     have : task = th.task := by omega
     subst this
     rw [O'.tsk] at h9; cases h9; exact hr h10
@@ -557,21 +574,22 @@ theorem w_exit {tk th} {i : Nat} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none
     have e : exitHs hs' a = hs'.setObj a (.thread { th with status := .exited }) := by unfold exitHs modT; rw [O'.thr]
     have s1 := sk0_thr (x := (· = a)) (t' := { th with status := .exited }) O'.thr rfl
     have hn := hs1.le
-    refine hD rfl _ _ _ _ hJ hs0 h.cal ?_ ?_
+    subst hq
+    refine hD rfl _ { W with nt := W.nt - 1, ex := if tk.ft.async_ && HState.needsExclusive tk then none else W.ex } _ _ _ h6 (.inr ⟨h.nt, rfl⟩) h1 hs0 h.cal ?_ ⟨{ th with status := .exited }, by show (exitHs hs' a).thread? _ = _; rw [e, thr_set O'.thr, if_pos hmn.symm], (h.main (.inr h0)).1⟩ ?_
     · obtain ⟨t, h7, h8⟩ := hs1.cal
       show ∃ t, (exitHs hs' a).thread? _ = _ ∧ _
       rw [e]
-      exact ⟨t, s1.thr _ _ (by omega) (O'.sk.thr _ _ (by omega) h7), h8.1⟩
+      exact ⟨t, s1.thr _ _ (by omega) (O'.sk.thr _ _ (by omega) h7), h8.1, h8.2.1⟩
     · obtain ⟨k, h7⟩ := s1.tsk _ _ (by omega) O'.tsk
-      refine ⟨{ tk with numBorrows := k }, by show (exitHs hs' a).task? _ = _; rw [e]; exact h7, hr⟩
+      refine ⟨{ tk with numBorrows := k }, by show (exitHs hs' a).task? _ = _; rw [e]; exact h7, hni, hr⟩
 
 /-- 스레드 자리를 얻지 못하고 끝난다 (줄을 서 있다가 취소되었다) -/
-theorem w_exit0 {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (hr : tk.state = .RESOLVED) {D : SP E.C (Memo E.C G)} (hD : d = true → Dk E K I D th.task) (h1 : I W s) :
+theorem w_exit0 {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (hso : W.sh th.task = none) (hni : tk.resolver ≠ .internal) (hr : tk.state = .RESOLVED) {D : SP E.C (Memo E.C G)} (hD : d = true → Dk E K I D th.task) (h1 : I W s) :
     Exit E (stdS E K I) a D ⟨q, hs, L, d, none⟩ s := by
   have hs1 := h.slt; have hn := hs1.le
   obtain ⟨k, h2⟩ := hs1.tsk
   dsimp only at h2 hn hs1
-  have h6 := h.run.done fun task h7 h8 tk' h9 h10 => by
+  have h6 := h.run.done fun _ task h7 h8 tk' h9 h10 => by
     have : task = th.task := by
       obtain ⟨⟨-, u, h11, h12⟩, -⟩ := h.run.base.mem _ _ h7
       have h13 := hs1.thr; dsimp only at h8 h11; rw [← h8, h13] at h11; cases h11
@@ -579,7 +597,7 @@ theorem w_exit0 {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0
       · omega
       · rw [h12] at h14; cases h14
     subst this
-    rw [h2] at h9; cases h9; exact hr
+    rw [h2] at h9; cases h9; exact .inl hr
   have hJ : (stdS E K I).J L q (exitHs hs a) s := ⟨W, I, h.run.q, h6, .inr ⟨h.nt, rfl⟩, h1⟩
   refine ⟨rfl, ?_⟩
   cases d with
@@ -587,13 +605,16 @@ theorem w_exit0 {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0
   | true =>
     have e : exitHs hs a = hs.setObj a (.thread { th with status := .exited }) := by unfold exitHs modT; rw [hs1.thr]
     have s1 := sk0_thr (x := (· = a)) (t' := { th with status := .exited }) hs1.thr rfl
-    refine hD rfl _ _ _ _ hJ hs0 h.cal ?_ ?_
+    have hq : q = _ := h.run.q
+    subst hq
+    obtain ⟨hm1, hm2⟩ := h.main (.inl hso)
+    refine hD rfl _ W _ _ _ h6 (.inr ⟨h.nt, rfl⟩) h1 hs0 h.cal ?_ ⟨{ th with status := .exited }, by show (exitHs hs a).thread? _ = _; rw [e, thr_set hs1.thr, if_pos hm2.symm], hm1⟩ ?_
     · obtain ⟨t, h7, h8⟩ := hs1.cal
       show ∃ t, (exitHs hs a).thread? _ = _ ∧ _
       rw [e]
-      exact ⟨t, s1.thr _ _ (by omega) h7, h8.1⟩
+      exact ⟨t, s1.thr _ _ (by omega) h7, h8.1, h8.2.1⟩
     · obtain ⟨k, h7⟩ := s1.tsk _ _ (by omega) h2
-      exact ⟨{ tk with numBorrows := k }, by show (exitHs hs a).task? _ = _; rw [e]; exact h7, fun _ => hr⟩
+      exact ⟨{ tk with numBorrows := k }, by show (exitHs hs a).task? _ = _; rw [e]; exact h7, hni, fun _ => .inl hr⟩
 
 /-- 부른 자리의 스레드가 끝난다 -/
 theorem call_exit {task : Nat} (hJ : (stdS E K I).J L q hs s) (hc : CalOk L task) (h1 : ∃ t, hs.thread? (task + 1) = some t ∧ t.status ≠ .blocked)
@@ -602,25 +623,25 @@ theorem call_exit {task : Nat} (hJ : (stdS E K I).J L q hs s) (hc : CalOk L task
   obtain ⟨tk, h2⟩ := h2
   have r1 : ∃ W', W'.w = W.w ∧ P W' s ∧ Run E K (task + 1) W' ⟨.up W'.w, hs, updL L (task + 1) none, false, none⟩ := by
     refine ⟨W, rfl, h3, ?_⟩
-    have hw : W.L (task + 1) = none := by rw [hb.gs]; rcases hc with h | h <;> rw [h] <;> rfl
+    have hw : W.L (task + 1) = none := by rw [hb.gs]; rcases hc with h | ⟨_, h⟩ <;> rw [h] <;> rfl
     refine ⟨rfl, rfl, ?_, updL_eq' _ _ _, h1⟩
-    rcases hc with h | h
+    rcases hc with h | ⟨_, h⟩
     · dsimp only
       rw [show updL L (task + 1) none = L by funext j; unfold updL; split <;> simp_all]
       exact ⟨hb.rel, hb.ex, hb.gs, hb.tab, fun i m hi => (hb.mem i m hi).congr (fun _ _ h5 _ => ⟨h5, by simp⟩) fun _ _ => .inl rfl,
-        hb.ext.map (fun _ h _ _ => ⟨h, by simp⟩) (fun _ _ _ _ => rfl) hb.ext.sds⟩
+        hb.ext.map (fun _ h _ _ => ⟨h, by simp⟩) (fun _ _ _ _ => rfl) hb.ext.sds fun _ _ _ _ _ _ _ _ => .inl rfl⟩
     · have := hb.unpark h (by simp)
       rw [CW.updL_id hw] at this; exact this
   obtain ⟨W', e, h3, r1⟩ := r1
   refine ⟨rfl, ?_⟩
   rw [if_neg (by simp)]
-  refine ⟨W', P, by rw [e], r1.done fun t h5 h6 => ?_, ?_, h3⟩
+  refine ⟨W', P, by rw [e], r1.done fun _ t h5 h6 => ?_, ?_, h3⟩
   · exfalso
     have e2 : t + 1 = task := by omega
     rw [e2, updL_ne' _ (by omega)] at h5
     obtain ⟨t', h7⟩ := (hb.mem _ _ h5).lt
     rw [thr_obj] at h7; rw [tsk_obj, h7] at h2; cases h2
-  · have nc : ∀ so φ tk th, L (task + 1) ≠ some (.turn so φ tk th) := by rcases hc with h | h <;> simp [h]
+  · have nc : ∀ so φ tk th, L (task + 1) ≠ some (.turn so φ tk th) := by rcases hc with h | ⟨_, h⟩ <;> simp [h]
     rcases hp with ⟨b, so, tk, th, h5, h6⟩ | ⟨h5, h6⟩
     · refine .inl ⟨b, so, tk, th, ?_, fun i so φ tk th h7 => ?_⟩
       · dsimp only; rw [updL_ne' _ (by rintro rfl; exact nc _ _ _ _ h5)]; exact h5
@@ -633,20 +654,6 @@ theorem call_exit {task : Nat} (hJ : (stdS E K I).J L q hs s) (hc : CalOk L task
       by_cases e : i = task + 1
       · rw [e, updL_eq'] at h7; cases h7
       · rw [updL_ne' _ e] at h7; exact h5 _ _ _ _ _ h7
-
-/-- 부른 자리가 끝난다 -/
-theorem call_end {task : Nat} (hJ : (stdS E K I).J L q hs s) (hc : CalOk L task) (h1 : ∃ t, hs.thread? (task + 1) = some t ∧ t.status ≠ .blocked)
-    (h2 : ∃ tk, hs.task? task = some tk ∧ (tk.ft.async_ = false → tk.state = .RESOLVED)) :
-    TWP E (stdS E K I) X An Go cn (task + 1) ((getTask task).bind fun t => if (!t.ft.async_) = true then Prog.waitResolved task (.ret ()) else .ret ())
-      (fun _ => Exit E (stdS E K I) (task + 1) NoP) ⟨q, hs, updL L (task + 1) none, false, none⟩ s := by
-  have hx := call_exit hJ hc h1 (h2.imp fun _ h => h.1)
-  obtain ⟨tk, h2, h4⟩ := h2
-  refine t_getTask h2 ?_
-  split
-  · rename_i h5
-    exact .inl ⟨by unfold Resolved; rw [h2]; simp [h4 (by simpa using h5)], hx⟩
-  · exact hx
-
 
 /-! ## 기다림 -/
 
@@ -714,8 +721,89 @@ theorem TkCh.refl (so : Bool) (a : TaskObj) : TkCh so a a := by
   · exact ⟨a.state, .inl rfl, rfl⟩
   · exact ⟨a.state, a.result, rfl⟩
 
+/-- 멈춰 선 스레드가 깨어난다 -/
+theorem wake {L' : Nat → Option (Memo E.C G)} {q' s'} {so : Bool} {g : G} {tk th} (hl : L' a = some (.wait so g tk th))
+    (hr : (((stdS E K I).J L' q' hs' s' ∧ hs'.threadReady a = true) ∨ (stdS E K I).Rs L' a (.wait so g tk th) q' hs' s') ∧ (stdS E K I).Rq L') :
+    ∃ W' tk' th', q' = .up W'.w ∧ I W' s' ∧ W'.L a = some g ∧ TkCh so tk tk' ∧ (W'.sh th.task).isNone = so ∧ th'.task = th.task ∧
+      (∀ i, th.index = some i → th'.index = some i) ∧ (side th = false → th'.index = th.index) ∧ (side th = true → th'.index ≠ none) ∧
+      th' = { th with index := th'.index, ready := none, status := .running } ∧
+      ((∀ r, th.ready = some r → r.holds (wakeHs hs' a) = true) ∨ (tk.state = .INITIAL ∧ tk'.state = .PENDING_CANCEL)) ∧ (W'.pk a ≠ some true ∨ tk.state = .INITIAL) ∧ (th.ready ≠ none → W'.pk a = none) ∧
+      Wk (K := K) a tk' th' { W' with L := upd W'.L a none, pk := upd W'.pk a none } ⟨q', wakeHs hs' a, updL L' a none, false, none⟩ := by
+  obtain ⟨W0, p, b0, eq, hb', hI', hpk, hpn⟩ : ∃ W0 p b, q' = .up W0.w ∧ Base E K W0 L' hs' none ∧ I { W0 with pk := upd W0.pk a p, pm := upd W0.pm a b } s' ∧ (p ≠ some true ∨ tk.state = .INITIAL) ∧ (th.ready ≠ none → p = none) := by
+    have fromJ : stdJ E K I L' q' hs' s' → ∃ W' : CW E.C G, q' = .up W'.w ∧ Base E K W' L' hs' none ∧ I W' s' ∧ (th.ready ≠ none → W'.pk a = none) := by
+      rintro ⟨W', P', rfl, hb', hp', h4⟩
+      have hn : th.ready ≠ none → W'.pk a = none := fun h => by
+        cases h7 : W'.pk a with
+        | none => rfl
+        | some b => obtain ⟨_, _, _, _, _, h8, h9, -⟩ := hb'.ext.pks _ _ h7; rw [hl] at h8; cases h8; exact (h h9).elim
+      rcases hp' with ⟨_, _, _, _, h6, -⟩ | ⟨-, rfl⟩
+      · exact (hr.2 _ _ _ _ _ h6).elim
+      · exact ⟨W', rfl, hb', h4, hn⟩
+    have e : ∀ W' : CW E.C G, { W' with pk := upd W'.pk a (W'.pk a), pm := upd W'.pm a (W'.pm a) } = W' := by
+      intro W'
+      have h1 : upd W'.pk a (W'.pk a) = W'.pk := by funext j; unfold upd; split <;> simp_all
+      have h2 : upd W'.pm a (W'.pm a) = W'.pm := by funext j; unfold upd; split <;> simp_all
+      rw [h1, h2]
+    have nr : ∀ {W' : CW E.C G}, Base E K W' L' hs' none → hs'.threadReady a = true → W'.pk a ≠ some true := by
+      intro W' hb' h6 h7
+      obtain ⟨_, _, _, _, t, -, -, h8, h9, -⟩ := hb'.ext.pks _ _ h7
+      unfold HState.threadReady at h6; rw [h8] at h6; simp [h9] at h6
+    rcases hr.1 with ⟨hJ, h6⟩ | ⟨hJ, h6 | ⟨h6, -⟩⟩ | ⟨_, -, -, -, -, W1, p, b, h7, h8, h9, h10, h11⟩
+    · obtain ⟨W', rfl, hb', hI', hn⟩ := fromJ hJ; exact ⟨W', _, _, rfl, hb', by rw [e]; exact hI', .inl (nr hb' h6), hn⟩
+    · obtain ⟨W', rfl, hb', hI', hn⟩ := fromJ hJ; exact ⟨W', _, _, rfl, hb', by rw [e]; exact hI', .inl (nr hb' h6), hn⟩
+    · obtain ⟨W', rfl, hb', hI', hn⟩ := fromJ hJ; exact ⟨W', _, _, rfl, hb', by rw [e]; exact hI', .inr h6, hn⟩
+    · exact ⟨W1, p, b, h7, h8, h11, .inl h9, h10⟩
+  subst eq
+  obtain ⟨⟨tk', th1, hch, htc, hsl⟩, hm1, hbl, -, -, hso, hsi⟩ := hb'.mem _ _ hl
+  have et : th1.task = th.task := htc.task
+  have hidx : side th = true → th1.index ≠ none := by
+    intro hs2 hi
+    have hs1 : side th1 = true := htc.side.trans hs2
+    rcases hr.1 with ⟨-, h6⟩ | ⟨-, h6 | ⟨-, h6, -⟩⟩ | ⟨t, h6, -, h7, -, -⟩
+    · unfold HState.threadReady at h6; rw [hsl.thr] at h6; simp [htc.unb hs1 hi] at h6
+    · unfold HState.threadReady at h6; rw [hsl.thr] at h6; simp [htc.unb hs1 hi] at h6
+    · rw [h6] at hs2; cases hs2
+    · rw [hsl.thr] at h6; cases h6; exact h7 hs1 hi
+  let th' : ThreadObj := { th with index := th1.index, ready := none, status := .running }
+  have e2 : wakeHs hs' a = hs'.setObj a (.thread th') := by
+    unfold wakeHs modT; rw [hsl.thr]; dsimp only [th']
+    congr 2; rw [htc.eq]
+  have hh : (∀ r, th.ready = some r → r.holds hs' = true) ∨ (tk.state = .INITIAL ∧ tk'.state = .PENDING_CANCEL) := by
+    have hr' : hs'.threadReady a = true → ∀ r, th.ready = some r → r.holds hs' = true := by
+      intro this r hrr
+      unfold HState.threadReady at this; rw [hsl.thr] at this
+      rcases htc.rdy with h6 | h6 | ⟨h6, -⟩
+      · rw [hrr] at h6; exact (by simpa [h6] using this : th1.status = .blocked ∧ _).2
+      · simp [h6] at this
+      · rw [h6] at hrr; cases hrr
+    rcases hr.1 with ⟨-, h6⟩ | ⟨-, h6 | ⟨h6, h7, h8⟩⟩ | ⟨t, h6, -, -, h7, -⟩
+    · exact .inl (hr' h6)
+    · exact .inl (hr' h6)
+    · refine .inr ⟨h6, ?_⟩
+      obtain ⟨k, h9⟩ := hsl.tsk
+      rw [et] at h9
+      unfold HState.hasPendingCancel at h8; rw [h9] at h8; simpa using h8
+    · exact .inl h7
+  have hb2 := hb'.unpark1 hl b0
+  have hn := hsl.le
+  have hc' : CalOk (updL L' a none) th.task := by unfold CalOk; rw [updL_ne' _ (by omega)]; exact hm1
+  have nt' : NoTurn (updL L' a none) := by
+    intro i so φ tk th h6
+    by_cases e : i = a
+    · rw [e, updL_eq'] at h6; cases h6
+    · rw [updL_ne' _ e] at h6; exact hr.2 _ _ _ _ _ h6
+  have hsd : side th = true → W0.sh th.task ≠ none := by
+    intro h6 h7
+    have h8 := hsi h6
+    rw [← hso, h7] at h8; cases h8
+  obtain ⟨k4, k5⟩ := hb2.setTh (updL_eq' _ _ _) hsl nt' (by rw [et, htc.side]; exact hsd) th' et.symm rfl (by rw [htc.side]; rfl)
+  refine ⟨{ W0 with pk := upd W0.pk a p, pm := upd W0.pm a b0 }, tk', th', rfl, hI', by dsimp only; rw [hb'.gs, hl]; rfl, hch, hso, rfl, htc.idx, htc.idm, hidx, rfl, hh.imp_left fun h r hr => holds_wake _ _ _ (h r hr), hpk.imp_left fun h => by simpa [upd] using h, fun h => by simpa [upd] using hpn h, ?_⟩
+  dsimp only
+  rw [e2, upd_upd]
+  exact ⟨⟨rfl, rfl, k4, updL_eq' _ _ _, ⟨_, k5.thr, by simp [th']⟩⟩, k5, by simp [th'], nt', hc', hsd, fun h6 => hb'.ext.sds _ _ _ hl rfl h6⟩
+
 /-- **기다림**: 불변식 `I`를 세우고 기다린다. 깨어나면 `I`와 메모 `g`를 돌려받는다. -/
-theorem w_wait {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (h1 : th.ready = none) (h2 : th.status = .running) (h3 : tk.ft.async_ = true) (h4 : tk.thread = some (th.task + 2)) (h5 : side th = true → th.index ≠ none) {g : G} {rdy : Ready}
+theorem w_wait {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (h1 : th.ready = none) (h2 : th.status = .running) (h4 : tk.thread = some (th.task + 2)) (h5 : side th = true → th.index ≠ none) {g : G} {rdy : Ready} (h3 : SyOk K (W.sh th.task).isNone g tk { ({ th with ready := some rdy } : ThreadObj) with status := .blocked })
     (hI : I { W with L := upd W.L a (some g) } s) {f : Unit → Prog β}
     (hk : ∀ W' L' hs' s' d' tk', I W' s' → StOk E s' → W'.L a = some g → (W'.sh th.task).isNone = (W.sh th.task).isNone → TkCh (W.sh th.task).isNone tk tk' → (rdy.holds hs' = true ∨ (tk.state = .INITIAL ∧ tk'.state = .PENDING_CANCEL)) → (d' = true → d = true) →
       Wk (K := K) a tk' th { W' with L := upd W'.L a none } ⟨.up W'.w, hs', L', d', none⟩ → TWP E (stdS E K I) X An Go cn a (f ()) Q ⟨.up W'.w, hs', L', d', none⟩ s') :
@@ -736,67 +824,30 @@ theorem w_wait {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 
     have e1 : blockHs hs1 a = hs1.setObj a (.thread { ({ th with ready := some rdy } : ThreadObj) with status := .blocked }) := by
       have := k1.slt.thr; dsimp only at this; unfold blockHs modT; rw [this]
     rw [← e1] at k2 k3
-    refine ⟨rfl, .wait (W.sh th.task).isNone g tk { ({ th with ready := some rdy } : ThreadObj) with status := .blocked }, ?_, ?_, fun o e => (by cases e)⟩
+    refine ⟨rfl, .wait (W.sh th.task).isNone g tk { ({ th with ready := some rdy } : ThreadObj) with status := .blocked }, fun _ => ?_, ?_, fun o e => (by cases e)⟩
     · refine ⟨{ W with L := upd W.L a (some g) }, I, hq, ?_, .inr ⟨fun i so φ tk th h4 => ?_, rfl⟩, hI⟩
       · refine k2.park h.run.la k3 (m := .wait (W.sh th.task).isNone g tk _) ⟨⟨_, _, .refl _ _, .refl fun a1 a2 => (h5 a1 a2).elim, k3⟩, ?_, rfl, h3, h4, rfl,
-        fun h2 => by cases h3 : W.sh th.task with | none => exact (h.sd h2 h3).elim | some => rfl⟩ (by rintro _ ⟨⟩; exact h.sn)
+        fun h2 => by cases h3 : W.sh th.task with | none => exact (h.sd h2 h3).elim | some => rfl⟩ (by rintro _ ⟨⟩; exact h.sn) (by rintro _ _ _ _ _ ⟨⟩ ⟨⟩; exact ⟨_, k3.thr, rfl⟩)
         have := h.slt.le
         dsimp only
-        rw [updL_ne' _ (by omega)]; exact h.cal
+        unfold CalOk; rw [updL_ne' _ (by omega)]; exact h.cal
       · dsimp only at h4
         by_cases e : i = a
         · rw [e, updL_eq'] at h4; cases h4
         · rw [updL_ne' _ e] at h4; exact h.nt _ _ _ _ _ h4
-    · rintro L' q' hs' s' ⟨W', P', rfl, hb', hp', h4⟩ hs0' hu hl hr
-      have hI' : I W' s' := by
-        rcases hp' with ⟨_, _, _, _, h6, -⟩ | ⟨-, rfl⟩
-        · exact (hr.2 _ _ _ _ _ h6).elim
-        · exact h4
-      have hm := hb'.mem _ _ hl
-      obtain ⟨⟨tk', th', hch, htc, hsl⟩, hm1, -, -, -, hso, hsi⟩ := hm
-      have et : th'.task = th.task := htc.task
+    · rintro L' q' hs' s' hs0' hu hl hr
+      obtain ⟨W', tk', th', rfl, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, -, b12, b11⟩ := wake hl hr
       have ei : th'.index = th.index := by
         cases hx : side th with
-        | false => exact htc.idm hx
+        | false => exact b7 hx
         | true =>
           obtain ⟨i, hi⟩ := Option.ne_none_iff_exists'.mp (h5 hx)
-          rw [hi]; exact htc.idx i hi
-      have e2 : wakeHs hs' a = hs'.setObj a (.thread th) := by
-        unfold wakeHs modT; rw [hsl.thr]; dsimp only
-        congr 2; rw [htc.eq, ei]; cases th; simp only at h1 h2; subst h1 h2; rfl
-      have hh : rdy.holds hs' = true ∨ (tk.state = .INITIAL ∧ tk'.state = .PENDING_CANCEL) := by
-        have hr' : hs'.threadReady a = true → rdy.holds hs' = true := by
-          intro this
-          unfold HState.threadReady at this; rw [hsl.thr] at this
-          rcases htc.rdy with h6 | h6 | ⟨h6, -⟩
-          · exact (by simpa [h6] using this : th'.status = .blocked ∧ _).2
-          · simp [h6] at this
-          · cases h6
-        rcases hr.1 with h6 | h6 | ⟨h6, h7, h8⟩ | ⟨t, h6, -, -, h7⟩
-        · exact .inl (hr' h6)
-        · exact .inl (hr' h6)
-        · refine .inr ⟨h6, ?_⟩
-          obtain ⟨k, h9⟩ := hsl.tsk
-          dsimp only at h8 h9
-          rw [et] at h9
-          unfold HState.hasPendingCancel at h8; rw [h9] at h8; simpa using h8
-        · exact .inl (h7.1 _ rfl)
-      have hb2 := hb'.unpark hl (by rintro _ _ _ _ ⟨⟩; simp)
-      refine hk W' _ _ s' false tk' hI' hs0' (by rw [hb'.gs, hl]; rfl) hso hch (hh.imp_left (holds_wake _ _ _)) (by simp) ?_
-      have hn := hsl.le
-      have hc' : CalOk (updL L' a none) th.task := by unfold CalOk; rw [updL_ne' _ (by omega)]; exact hm1
-      have nt' : NoTurn (updL L' a none) := by
-        intro i so φ tk th h6
-        by_cases e : i = a
-        · rw [e, updL_eq'] at h6; cases h6
-        · rw [updL_ne' _ e] at h6; exact hr.2 _ _ _ _ _ h6
-      have hsd : side th = true → W'.sh th.task ≠ none := by
-        intro h6 h7
-        have h8 := hsi h6
-        rw [← hso, h7] at h8; cases h8
-      obtain ⟨k4, k5⟩ := hb2.setTh (updL_eq' _ _ _) hsl nt' (by rw [et, htc.side]; exact hsd) th et.symm ei.symm (by rw [htc.side]; rfl)
-      rw [e2]
-      exact ⟨⟨rfl, rfl, k4, updL_eq' _ _ _, ⟨_, k5.thr, h.st⟩⟩, k5, h.st, nt', hc', hsd, fun h6 => hb'.ext.sds _ _ _ hl rfl h6⟩
+          rw [hi]; exact b6 i hi
+      have et : th' = th := by rw [b9, ei]; cases th; simp only at h1 h2; subst h1 h2; rfl
+      subst et
+      have e0 : upd W'.pk a none = W'.pk := upd_same (b12 fun h => by cases h)
+      rw [e0] at b11
+      exact hk W' _ _ s' false tk' b1 hs0' b2 b4 b3 (b10.imp_left fun h => h _ rfl) (by simp) b11
   unfold waitUntil
   show TWP E _ X An Go cn a ((if (rdy.holds hs && !hs.deterministic) = true then (Prog.pick (· < 2) .ret).bind (fun skip => if skip = 1 then pure () else currentThread.bind fun me => (startWaiting me rdy).bind fun _ => .block none (.ret ()))
     else (Prog.ret 0).bind (fun skip => if skip = 1 then pure () else currentThread.bind fun me => (startWaiting me rdy).bind fun _ => .block none (.ret ()))).bind f) Q _ s
@@ -833,7 +884,7 @@ theorem w_deliver1 {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (
   exact w_tkS (f := fun t => { t with state := .CANCEL_DELIVERED }) h (fun _ _ => rfl) _ (.inr ⟨rfl, by simp [h2], fun _ _ _ => by simp [ShOk]⟩) h1 (.inr (.inr (.inl rfl)))
 
 /-- `Task.cancel`의 의무: 빌린 것이 없고, 명세가 취소를 허락하고, 그 뒤가 선다 -/
-def CxlOk (E : Env0) (K : Contracts) {G : Type} (task : Nat) (W : CW E.C G) (s : store) (Q : CW E.C G → store → Prop) : Prop :=
+def CxlOk (E : Env0) (K : Contracts) {G : Type} [Sy G] (task : Nat) (W : CW E.C G) (s : store) (Q : CW E.C G → store → Prop) : Prop :=
   W.V.nb task = 0 ∧ E.C.ok W.w (.cancelled (task + 1)) ∧ ∃ P, Moves E K P ∧ P { W with w := E.C.next W.w (.cancelled (task + 1)) } s ∧ ∀ W' s', P W' s' → Q W' s'
 
 /-- `Task.cancel` -/
@@ -859,8 +910,8 @@ theorem w_cancel {tk th} (h : Wk (K := K) a tk th W ⟨.up W.w, hs, L, d, none�
   exact w_tkS (f := fun t => { t with state := .RESOLVED }) g3 (fun _ _ => rfl) _ (.inr ⟨rfl, fun _ => rfl, fun _ _ _ => by simp [ShOk]⟩) (fun hs2 h10 => hk W' _ _ s' (h8 _ _ g1) g2 gs h10) (.inr (.inl rfl))
 
 /-- `enter_implicit_thread`: 줄을 서서 기다린다 -/
-theorem w_enterW {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (hix : th.index = none) (h1 : th.ready = none) (h2 : th.status = .running) (h3 : tk.ft.async_ = true) (hst : tk.state = .INITIAL) (hre : tk.resolver = .exported (th.task + 1))
-    (hb : 0 < W.V.bp ∨ (HState.needsExclusive tk = true ∧ W.ex ≠ none) ∨ 0 < W.V.nw) {g : G} (hI : I { W with V := { W.V with nw := W.V.nw + 1 }, L := upd W.L a (some g) } s) {R R' : CW E.C G → store → Prop}
+theorem w_enterW {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (hix : th.index = none) (h1 : th.ready = none) (h2 : th.status = .running) (h3 : tk.ft.async_ = true) {g : G} (hon : Sy.on g = none) (hst : tk.state = .INITIAL) (hre : tk.resolver = .exported (th.task + 1))
+    (hb : 0 < W.V.bp ∨ (HState.needsExclusive tk = true ∧ W.ex ≠ none) ∨ 0 < W.V.nw) (hI : I { W with V := { W.V with nw := W.V.nw + 1 }, L := upd W.L a (some g) } s) {R R' : CW E.C G → store → Prop}
     (hX : ∀ W' s', I W' s' → W'.L a = some g → W'.V.cq th.task = true → CxlOk E K th.task { W' with L := upd W'.L a none, V := { W'.V with nw := W'.V.nw - 1 } } s' R')
     (hG : ∀ W' s', I W' s' → W'.L a = some g → W'.V.cq th.task = false → W'.V.bp ≤ 0 → (HState.needsExclusive tk = true → W'.ex = none) → (W'.nt < TMAX ∨ E.C.ok W'.w .trap) ∧
       R { W' with L := upd W'.L a none, V := { W'.V with nw := W'.V.nw - 1 }, nt := W'.nt + 1, ex := if tk.ft.async_ && HState.needsExclusive tk then some a else W'.ex } s') {k : Bool → Prog β}
@@ -881,7 +932,7 @@ theorem w_enterW {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs
   dsimp only at hr hx
   rw [if_pos]
   · refine w_cnt a1 (b := W.V.bp) (n := W.V.nw + 1) (by rw [← hr.bp, ← hr.nw]) fun hs2 a3 => ?_
-    refine w_wait (tk := { tk with thread := some a }) a3 hs0 h1 h2 h3 (by rw [← hmn.2]) (by rw [hmn.1]; simp) hI fun W' L' hs' s' d' tk' b1 b2 b3 bs bc b4 b5 b6 => ?_
+    refine w_wait (tk := { tk with thread := some a }) a3 hs0 h1 h2 (by rw [← hmn.2]) (by rw [hmn.1]; simp) ⟨.inl h3, fun r h => by rw [hon] at h; cases h⟩ hI fun W' L' hs' s' d' tk' b1 b2 b3 bs bc b4 b5 b6 => ?_
     dsimp only at bs bc
     rw [hsl] at bs bc
     have bs : W'.sh th.task = none := by cases h : W'.sh th.task with | none => rfl | some => rw [h] at bs; cases bs
@@ -931,7 +982,7 @@ theorem w_enterW {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs
 theorem w_enterA {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 : StOk E s) (hix : th.index = none) (h1 : th.ready = none) (h2 : th.status = .running) (hst : tk.state = .INITIAL) (hre : tk.resolver = .exported (th.task + 1)) {R R' : CW E.C G → store → Prop}
     (hf : (tk.ft.async_ = true → ¬ (0 < W.V.bp ∨ (HState.needsExclusive tk = true ∧ W.ex ≠ none) ∨ 0 < W.V.nw)) → (W.nt < TMAX ∨ E.C.ok W.w .trap) ∧
       R { W with nt := W.nt + 1, ex := if tk.ft.async_ && HState.needsExclusive tk then some a else W.ex } s)
-    (hb : tk.ft.async_ = true → (0 < W.V.bp ∨ (HState.needsExclusive tk = true ∧ W.ex ≠ none) ∨ 0 < W.V.nw) → ∃ g : G, I { W with V := { W.V with nw := W.V.nw + 1 }, L := upd W.L a (some g) } s ∧
+    (hb : tk.ft.async_ = true → (0 < W.V.bp ∨ (HState.needsExclusive tk = true ∧ W.ex ≠ none) ∨ 0 < W.V.nw) → ∃ g : G, Sy.on g = none ∧ I { W with V := { W.V with nw := W.V.nw + 1 }, L := upd W.L a (some g) } s ∧
       (∀ W' s', I W' s' → W'.L a = some g → W'.V.cq th.task = true → CxlOk E K th.task { W' with L := upd W'.L a none, V := { W'.V with nw := W'.V.nw - 1 } } s' R') ∧
       ∀ W' s', I W' s' → W'.L a = some g → W'.V.cq th.task = false → W'.V.bp ≤ 0 → (HState.needsExclusive tk = true → W'.ex = none) → (W'.nt < TMAX ∨ E.C.ok W'.w .trap) ∧
         R { W' with L := upd W'.L a none, V := { W'.V with nw := W'.V.nw - 1 }, nt := W'.nt + 1, ex := if tk.ft.async_ && HState.needsExclusive tk then some a else W'.ex } s') {k : Bool → Prog β}
@@ -941,8 +992,8 @@ theorem w_enterA {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs
       TWP E (stdS E K I) X An Go cn a (k false) Q ⟨.up W'.w, hs', L', d', none⟩ s') :
     TWP E (stdS E K I) X An Go cn a ((enterImplicitThread th.task).bind k) Q ⟨q, hs, L, d, none⟩ s := by
   by_cases hc : tk.ft.async_ = true ∧ (0 < W.V.bp ∨ (HState.needsExclusive tk = true ∧ W.ex ≠ none) ∨ 0 < W.V.nw)
-  · obtain ⟨g, a1, a0, a2⟩ := hb hc.1 hc.2
-    exact w_enterW h hs0 hix h1 h2 hc.1 hst hre hc.2 a1 a0 a2 hk hk'
+  · obtain ⟨g, hon, a1, a0, a2⟩ := hb hc.1 hc.2
+    exact w_enterW h hs0 hix h1 h2 hc.1 hon hst hre hc.2 a1 a0 a2 hk hk'
   · obtain ⟨a1, a2⟩ := hf fun h3 h4 => hc ⟨h3, h4⟩
     refine w_enter h hst hix ?_ a1 fun i hs' a3 => ?_
     · cases ha : tk.ft.async_ with

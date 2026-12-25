@@ -45,7 +45,7 @@ theorem moves (I : Impl) : Moves (envOf I M prog tys names) (Kt F m) (Inv m) := 
   · exact ⟨_, moves_flight closed mem0 (flight_ok h2 h3), h5, fun W s h => .inr ⟨t, x, o, i, ws, j, st, s0, h1, h2, h3, h4, h⟩⟩
 
 theorem back_wait {vs : List val} {t x o i ws j : Nat} {st : Bool} {s : store} (hn : Num o i ws j) (hx : x < 2 ^ 32) (hm : Mem m s) (hs : Saved m i j s) (hv : vs = [i32c (j * 16 + 2)]) :
-    Back1 (envOf I M prog tys names) (Inv m) vs (cs t x) (busy t (ph t x o st) (pic o i ws j 0 (sub x i ws st))) s := by
+    Back1 (envOf I M prog tys names) (Kt F m) (Inv m) vs (cs t x) (busy t (ph t x o st) (pic o i ws j 0 (sub x i ws st))) s := by
   have hj := hn.2.2.2.2.2
   refine ⟨_, by omega, hv, ?_⟩
   unfold React.After
@@ -60,7 +60,7 @@ theorem back_wait {vs : List val} {t x o i ws j : Nat} {st : Bool} {s : store} (
   exact h
 
 theorem back_done {vs : List val} {t : Nat} {r : CS} {s : store} (h1 : r.ret = true ∧ r.solo = true) (h2 : r.ex = run) (hm : Mem m s) (hv : vs = [i32c 0]) :
-    Back1 (envOf I M prog tys names) (Inv m) vs r (busy t .idle {}) s :=
+    Back1 (envOf I M prog tys names) (Kt F m) (Inv m) vs r (busy t .idle {}) s :=
   ⟨0, by decide, hv, .one h1.1 h1.2, .inl ⟨by unfold fin; rw [h2]; rfl, hm⟩⟩
 
 theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) (Kt F m) (Inv m) "run" run := by
@@ -119,7 +119,7 @@ theorem back_ok (hN : NamesOk Asm.imps names) : CbOk (envOf I M prog tys names) 
   obtain rfl : ws = ws' := by injection e with e; exact e.symm
   clear e
   have go : ∀ {c w V W'}, W' = busy t w V → (c = 1 ∧ w = .asked (t + 1) x o ∧ V = pic o i ws j 0 (sub x i ws true) ∨ c = 2 ∧ ∃ y, y < 2 ^ 32 ∧ sld32 s m x0 1048576 = y ∧ w = .got (t + 1) x y ∧ V = pic o i ws j 0 (subDone i ws)) → Mem m s → Saved m i j s →
-      CoreC (envOf I M prog tys names) (Kt F m) (Inv m) "[callback][async-lift]run" [i32c 1, i32c i, i32c c] (cs t x) W' s (Back1 (envOf I M prog tys names) (Inv m)) := by
+      CoreC (envOf I M prog tys names) (Kt F m) (Inv m) "[callback][async-lift]run" [i32c 1, i32c i, i32c c] (cs t x) W' s (Back1 (envOf I M prog tys names) (Kt F m) (Inv m)) := by
     rintro c w V _ rfl hc hm hs
     co_call at__callback__async_lift_run c__callback__async_lift_run t x o i ws j
     · refine ⟨hn, hx, rfl, hm, hs, id, ?_⟩

@@ -27,7 +27,7 @@ jb_co TotalEx.Fn._async_lift_total (t o e i : Nat) (f : Nat → Option Obj) (l :
     have hM1 : Mem m s1 := by obtain ⟨_, _, _, _, _, _, h⟩ := hP1; exact h
     show CopyOk (Env0.mk I prog S.FUNCS tys names m) _ _ _ true true (some .u32) reads [(.i32, i), (.i32, 1048576), (.i32, 64)] (cs _r0.task) { busy _r0.task f i o with w := st o e (some (_r0.task + 1)) l1, V := V1 } s1 _
     refine pipe_read_wait (E := Env0.mk I prog S.FUNCS tys names m) (Wb := busy _r0.task f i o) (st := st o e (some (_r0.task + 1))) (R := { ix := some i }) (rcv := rcv) (Mm := Got m) (o := o) (e := e)
-      (M0 := fun _ s => Mem m s) (l := l1) (V := V1) ?h0 hne (src hne) plain ?hb ?hrm (quiet_ne hq) hq.1 rfl rfl rfl rfl rfl rfl rfl ?hh rfl ?h1 ?h2 ?h3 ?hP ⟨hM1, rfl⟩ ?hD rfl rfl ⟨o, e, i, f, rcv⟩ ?hin ?hout ?hk
+      (M0 := fun _ s => Mem m s) (l := l1) (V := V1) ?h0 hne (src hne) plain ?hb ?hrm (quiet_ne hq) hq.1 rfl rfl rfl rfl rfl rfl rfl ?hh rfl ?h1 ?h2 ?h3 ?hP ⟨hM1, rfl⟩ ?hD (.inl rfl) rfl ⟨o, e, i, f, rcv⟩ ?hin ?hout ?hk
     case h0 => assumption
     case hb => simp [ValType.beqOpt, ValType.beq]
     case hrm => exact fun _ => .inl (show 1 < TMAX by decide)

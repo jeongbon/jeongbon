@@ -347,9 +347,9 @@ theorem ret_one (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType
   exact ret_any h0 res hrt h1 h2 hr hx hf h3 h4
 
 /-- 콜백이나 코어 함수가 값 하나를 돌려준다 -/
-def Back1 (E : Env0) (I : CW E.C (WT G) → store → Prop) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := ∃ p, p < 2 ^ 32 ∧ vs' = [i32c p] ∧ After E I r' W' s' p
+def Back1 (E : Env0) (K : Contracts) (I : CW E.C (WT G) → store → Prop) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := ∃ p, p < 2 ^ 32 ∧ vs' = [i32c p] ∧ After E K I r' W' s' p
 
-theorem Back1.rs {vs' : List val} {r' : CS} {W' : CW E.C (WT G)} {s' : store} (h : Back1 E I vs' r' W' s') : ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p := by
+theorem Back1.rs {vs' : List val} {r' : CS} {W' : CW E.C (WT G)} {s' : store} (h : Back1 E K I vs' r' W' s') : ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E K I r' W' s' p := by
   obtain ⟨p, -, rfl, h⟩ := h
   rintro rs hrs
   cases hrs
@@ -361,7 +361,7 @@ theorem exp_cb (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e 
     (hb : ∀ W s task args, I W s → W.L (task + 2) = none → W.V.nb task = 0 → E.C.req W.w (.call (task + 1) nm args) → FitsL AnyH e.ft.params args →
       let W0 : CW E.C (WT G) := { W with w := E.C.next W.w (.call (task + 1) nm args) }
       let W1 : CW E.C (WT G) := { W0 with nt := W.nt + 1, ex := some (task + 2) }
-      (W.V.bp ≤ 0 ∧ W.ex = none ∧ W.V.nw = 0) ∧ Quiet W.V ∧ Room E W0 ∧ Room E W1 ∧ CoreC E K I e.core (List.zipWith Lib.one e.ft.params args) { task := task, ex := e } W1 s (Back1 E I)) :
+      (W.V.bp ≤ 0 ∧ W.ex = none ∧ W.V.nw = 0) ∧ Quiet W.V ∧ Room E W0 ∧ Room E W1 ∧ CoreC E K I e.core (List.zipWith Lib.one e.ft.params args) { task := task, ex := e } W1 s (Back1 E K I)) :
     ExpOk E K I nm e := by
   refine ⟨fun h => (by rw [h1] at h; cases h), fun W s task args hI hL hnb hreq hg => ?_⟩
   obtain ⟨hs, -, hg⟩ := hg
@@ -457,10 +457,10 @@ theorem take_ret {V : HV} {T : Prop} {tk : Nat → Prop} {o i : Nat} {x : Subtas
 
 variable (E K I) in
 /-- 콜백 한 번: 사건 `ev`를 받아 돌고, 끝나거나 다시 기다린다 -/
-def CbGo (cb : String) (s : store) (r : CS) (W : CW E.C (WT G)) (ev : Nat × Nat × Nat) : Prop := CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r W s (Back1 E I)
+def CbGo (cb : String) (s : store) (r : CS) (W : CW E.C (WT G)) (ev : Nat × Nat × Nat) : Prop := CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r W s (Back1 E K I)
 
 theorem CbGo.all {cb : String} {ev : Nat × Nat × Nat} {r : CS} {W2 : CW E.C (WT G)} {s : store} (h7 : CbGo E K I cb s r W2 ev) : ∀ vs, CarriesAll (Ev3 ev) vs →
-      CoreC E K I cb vs r W2 s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E I r' W' s' p := by
+      CoreC E K I cb vs r W2 s fun vs' r' W' s' => ∀ rs, coreResults vs' = some rs → ∃ p, rs = [p] ∧ After E K I r' W' s' p := by
   obtain ⟨a, b, c⟩ := ev
   rintro vs ⟨h8, h9⟩
   match vs, h8 with
@@ -486,7 +486,7 @@ theorem cb_all {cb : String} {e : Export}
   intro W s g r k h1 h2 h3 h3'
   obtain ⟨h4, h5, h6⟩ := h W s g r h1 h3 h3'
   cases k with
-  | core | enter | thr => trivial
+  | core | enter | thr | on => trivial
   | cxl => exact (h4 h2).all
   | yield => exact fun hx => ⟨fun hp => ((h5 h2 hx).1 hp).all, fun hp => ((h5 h2 hx).2 hp).all⟩
   | set ws =>
@@ -498,7 +498,7 @@ theorem cb_all {cb : String} {e : Export}
 theorem cb_ok {cb : String} {e : Export} (h0 : ∀ W s, I W s → (∀ t, W.V.cq t = false) ∧ ∀ i g r, W.L i ≠ some ⟨g, r, .cxl⟩)
     (h : ∀ W s g r, I W s → r.ex = e → r.me = none → W.ex = none →
       let W1 : CW E.C (WT G) := { W with L := upd W.L (r.task + 2) none, ex := some (r.task + 2) }
-      let Go (ev : Nat × Nat × Nat) (V : HV) : Prop := CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r { W1 with V := V } s (Back1 E I)
+      let Go (ev : Nat × Nat × Nat) (V : HV) : Prop := CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r { W1 with V := V } s (Back1 E K I)
       (W.L (r.task + 2) = some ⟨g, r, .yield⟩ → Go (EventCode.NONE, 0, 0) W.V) ∧
       ∀ ws, W.L (r.task + 2) = some ⟨g, r, .set ws⟩ → ∃ es n, W.V.ob ws = some (.wset es n) ∧ ∀ o ∈ es, TakeEv { W.V with ob := upd W.V.ob ws (some (.wset es (n - 1))) } (CanTrap E W) (· = r.task) o Go) :
     CbOk E K I cb e := by

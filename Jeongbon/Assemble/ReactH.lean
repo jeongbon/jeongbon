@@ -24,7 +24,7 @@ def SubCancelOk (as : Bool) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.
         ∃ x1, W1.V.ob o = some (.subtask x1) ∧
           if x1.state.resolved then fin { W1 with V := W1.V.setO o (some (.subtask (sub x1 false))) } s1
           else if as then Q [(.i32, BLOCKED)] r { W1 with V := W1.V.setO o (some (.subtask (sub x1 false))) } s1
-          else CoreWait E I r W1 s1 fun W2 s2 => ∃ x2, W2.V.ob o = some (.subtask x2) ∧ (x2.state.resolved = true → fin { W2 with V := W2.V.setO o (some (.subtask (sub x2 false))) } s2)
+          else CoreWait E K I r W1 s1 (.resolved o) fun W2 s2 => ∃ x2, W2.V.ob o = some (.subtask x2) ∧ (x2.state.resolved = true → fin { W2 with V := W2.V.setO o (some (.subtask (sub x2 false))) } s2)
 
 /-- import마다의 의무 -/
 def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (W : CW E.C (WT G)) (s : store) (Q : AnsP E.C G) : Prop :=
@@ -44,7 +44,7 @@ def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (
   | .waitableJoin => JoinOk E xs r W s Q
   | .subtaskCancel a => SubCancelOk E K I a xs r W s Q
   | .subtaskDrop => SubDropOk E xs r W s Q
-  | .threadYield => YieldOk E I r W s Q
+  | .threadYield => YieldOk E K I r W s Q
   | .backpressureInc => BpIncOk E r W s Q
   | .backpressureDec => BpDecOk E r W s Q
   | .errorContextNew c => ErrNewOk E K cn c xs r W s Q
@@ -58,11 +58,11 @@ def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (
   | .threadIndex => ThrIdxOk E r W s Q
   | .threadNewIndirect tb b => ThrNewOk E K I tb b xs r W s Q
   | .threadResumeLater => ResLaterOk E xs r W s Q
-  | .threadSuspend => Slp E I r W s true none Q
-  | .threadSuspendThenResume => ThenResOk E I false xs r W s Q
-  | .threadYieldThenResume => ThenResOk E I true xs r W s Q
-  | .threadSuspendThenPromote => ThenProOk E I false xs r W s Q
-  | .threadYieldThenPromote => ThenProOk E I true xs r W s Q
+  | .threadSuspend => Slp E K I r W s true none Q
+  | .threadSuspendThenResume => ThenResOk E K I false xs r W s Q
+  | .threadYieldThenResume => ThenResOk E K I true xs r W s Q
+  | .threadSuspendThenPromote => ThenProOk E K I false xs r W s Q
+  | .threadYieldThenPromote => ThenProOk E K I true xs r W s Q
 
 end
 

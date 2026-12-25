@@ -33,6 +33,20 @@ def blockHs (hs : HState) (a : Nat) : HState := modT hs a fun t => { t with stat
 def exitHs (hs : HState) (a : Nat) : HState := modT hs a fun t => { t with status := .exited }
 def wakeHs (hs : HState) (a : Nat) : HState := modT hs a fun t => { t with ready := none, status := .running }
 
+/-- export 호출이 들어온 자리의 스레드 (바깥이 부른 태스크의 바로 다음 번호). 이 스레드가 돌고 있으면 그 밑에는 아무도 없다. -/
+def Btm (hs : HState) (a : Nat) : Prop := ∃ t, hs.thread? a = some t ∧ a = t.task + 1 ∧ ∀ tk, hs.task? t.task = some tk → tk.resolver ≠ .internal
+
+theorem Btm.back {hs hs' : HState} {a : Nat} {t t' : ThreadObj} (h : Btm hs' a) (h1 : hs.thread? a = some t) (h2 : hs'.thread? a = some t') (h3 : t'.task = t.task)
+    (h4 : ∀ tk, hs.task? t.task = some tk → ∃ tk', hs'.task? t.task = some tk' ∧ tk'.resolver = tk.resolver) : Btm hs a := by
+  obtain ⟨u, h5, h6, h7⟩ := h
+  rw [h2] at h5; cases h5
+  refine ⟨t, h1, h3 ▸ h6, fun tk h8 h9 => ?_⟩
+  obtain ⟨tk', k1, k2⟩ := h4 tk h8
+  exact h7 tk' (h3 ▸ k1) (k2.trans h9)
+
+/-- 태스크들이 그대로다 -/
+def TS (hs hs' : HState) : Prop := ∀ o tk, hs.task? o = some tk → hs'.task? o = some tk
+
 /-- 스레드 `a`의 프로그램이 호스트 상태를 이렇게 바꾸어도 된다: 다른 스레드의 자리(번호, 상태)는 그대로이고,
 기다리지 않는 스레드를 깨어날 수 있게 만들지 않는다. -/
 structure Keep (a : Nat) (live : Nat → Prop) (hs hs' : HState) : Prop where
@@ -40,6 +54,7 @@ structure Keep (a : Nat) (live : Nat → Prop) (hs hs' : HState) : Prop where
   old : ∀ o t, hs.thread? o = some t → ∃ t', hs'.thread? o = some t' ∧ t'.tid = t.tid ∧ t'.status = t.status ∧
     (t'.ready.isSome → t.ready.isSome ∨ live o ∨ o = a)
   new : ∀ o t', hs'.thread? o = some t' → (∃ t, hs.thread? o = some t) ∨ (hs.objs.length ≤ o ∧ t'.ready = none)
+  btm : ∀ o t, hs.thread? o = some t → Btm hs' o → Btm hs o
 
 /-! ## 세상 -/
 
@@ -59,7 +74,7 @@ abbrev SP (C : RSpec) (Λ : Type u) := Wd C Λ → store → Prop
 structure Sys (C : RSpec) (Λ : Type u) where
   /-- 누구도 돌고 있지 않을 때의 불변식 -/
   J : (Nat → Option Λ) → RSpec.Ph C.W → HState → store → Prop
-  /-- 조건(`ready`)이 서지 않아도 다른 스레드가 바로 깨울 수 있는 때 -/
+  /-- 조건(`ready`)이 서지 않아도 다른 스레드가 바로 깨울 수 있는 때. 깨어날 스레드가 알아야 할 것을 모두 담는다. -/
   Rs : (Nat → Option Λ) → Nat → Λ → RSpec.Ph C.W → HState → store → Prop := fun _ _ _ _ _ _ => False
   /-- 조건이 선 스레드가 깨어날 때 메모들에 대해 아는 것. 모두 막혀 있을 때(`SysOk.blk`)와 `waitResolved`에서 선다. -/
   Rq : (Nat → Option Λ) → Prop := fun _ => True
@@ -129,12 +144,14 @@ def Back (a : Nat) (l : Λ) (dir : Bool) (P : RSpec.Ph E.C.W → HState → stor
 
 /-- 막혔던 스레드 `a`가 깨어난다 -/
 def BackW (a : Nat) (l : Λ) (Q : SP E.C Λ) : Prop :=
-  ∀ L q hs s, S.J L q hs s → StOk E s → Up E.C q → L a = some l → ((hs.threadReady a = true ∨ S.Rs L a l q hs s) ∧ S.Rq L) → Q ⟨q, wakeHs hs a, updL L a none, false, none⟩ s
+  ∀ L q hs s, StOk E s → Up E.C q → L a = some l → (((S.J L q hs s ∧ hs.threadReady a = true) ∨ S.Rs L a l q hs s) ∧ S.Rq L) → Q ⟨q, wakeHs hs a, updL L a none, false, none⟩ s
 
 /-- `waitResolved`에서 더 할 일이 없으면 trap이고, 그동안 남이 깨어나도 된다 -/
-def BackT (a : Nat) (l : Λ) (dir : Bool) (task : Nat) : Prop :=
-  Back E S a l dir (fun _ hs _ => ¬ Resolved hs task ∧ ∀ th ∈ hs.threads.elems, hs.threadReady th = false) id (fun w _ => TrapOk E.C w.q) ∧
-  ∀ L q hs s, S.J L q hs s → StOk E s → Up E.C q → L a = some l → S.Rq L
+def BackT (a : Nat) (l : Λ) (task : Nat) : Prop :=
+  ∀ L q hs s, S.J L q hs s → StOk E s → Up E.C q → L a = some l → ¬ Resolved hs task → Btm hs a ∧
+    -- 밑에 아무도 없으므로 남은 스레드는 모두 막혀 있다
+    ((∀ i t, i ≠ a → L i ≠ none → hs.thread? i = some t → t.status = .blocked) →
+      S.Rq L ∧ ((∀ th ∈ hs.threads.elems, hs.threadReady th = false) → TrapOk E.C q))
 
 /-- `resume`한 스레드 `a`가 돌아온다: 돌렸던 `c`는 막혔거나 끝났다 (바깥 차례로 멈춰 있지 않다) -/
 def BackR (a c : Nat) (l : Λ) (dir : Bool) (Q : SP E.C Λ) : Prop :=
@@ -163,7 +180,7 @@ def TWP (X : Sem E.C Λ) (An : List (CoreValType × Nat) → SP E.C Λ) (Go : Bo
   | .get k, Q, w, s => TWP X An Go cn a (k w.hs) Q w s
   | .put hs' k, Q, w, s => w.fr = none ∧ Keep a (fun o => w.L o ≠ none) w.hs hs' ∧ TWP X An Go cn a k Q { w with hs := hs' } s
   | .self k, Q, w, s => TWP X An Go cn a (k a) Q w s
-  | .spawn th k, Q, w, s => ∃ t task, w.hs.thread? th = some t ∧ w.hs.task? t.task = some task ∧ w.L th = none ∧ th ≠ a ∧ t.ready = none ∧ w.fr = none ∧
+  | .spawn th k, Q, w, s => ∃ t task, w.hs.thread? th = some t ∧ w.hs.task? t.task = some task ∧ w.L th = none ∧ (th ≠ a ∧ ¬ Btm w.hs th) ∧ t.ready = none ∧ w.fr = none ∧
       ∀ n, (∀ o x, w.hs.thread? o = some x → x.tid ≠ n) →
         let hs1 := w.hs.setObj th (.thread { t with tid := n, status := .blocked })
         (TWP X An Go cn a k Q { w with hs := hs1, fr := some th } s) ∨
@@ -173,13 +190,13 @@ def TWP (X : Sem E.C Λ) (An : List (CoreValType × Nat) → SP E.C Λ) (Go : Bo
       ((w.fr = some th ∧ ∃ task, w.hs.task? t.task = some task ∧
           X.B t.body th task.canon (fun w' s' => TWP X An Go cn a k Q ⟨w'.q, w'.hs, updL w'.L a none, w.dir, none⟩ s') ⟨w.q, wakeHs w.hs th, updL w.L a (some l), true, none⟩ s) ∨
        (w.fr = none ∧ t.status = .blocked ∧ ∃ lt, w.L th = some lt ∧ S.J (updL w.L a (some l)) w.q w.hs s ∧ S.Rs (updL w.L a (some l)) th lt w.q w.hs s ∧ S.Rq (updL w.L a (some l))))
-  | .block sw k, Q, w, s => w.fr = none ∧ ∃ l, S.J (updL w.L a (some l)) w.q (blockHs w.hs a) s ∧
+  | .block sw k, Q, w, s => w.fr = none ∧ ∃ l, (sw = none → S.J (updL w.L a (some l)) w.q (blockHs w.hs a) s) ∧
       BackW E S a l (TWP X An Go cn a k Q) ∧
       ∀ o, sw = some o → o ≠ a ∧ ∃ lo t, w.L o = some lo ∧ w.hs.thread? o = some t ∧ t.status = .blocked ∧ S.Rs (updL w.L a (some l)) o lo w.q (blockHs w.hs a) s ∧ S.Rq (updL w.L a (some l))
   | .goto b, _, w, s => Go b w s
   | .waitResolved task k, Q, w, s => (Resolved w.hs task ∧ TWP X An Go cn a k Q w s) ∨
       (w.fr = none ∧ ∃ l, S.J (updL w.L a (some l)) w.q w.hs s ∧ Back E S a l w.dir (fun _ hs _ => Resolved hs task) id (TWP X An Go cn a k Q) ∧
-        BackT E S a l w.dir task)
+        BackT E S a l task)
   | .call nm args _ k, Q, w, s => w.fr = none ∧ k none = .trap ∧ ∀ vs, CarriesAll args vs →
       X.Ca (.inl nm) a cn vs (fun vs' w' s' => ∀ rs, coreResults vs' = some rs → TWP X An Go cn a (k (some rs)) Q w' s') w s
   | .callRef fa args k, Q, w, s => w.fr = none ∧ k none = .trap ∧ ∀ vs, CarriesAll args vs →
@@ -209,7 +226,7 @@ theorem Back.mono {a : Nat} {l : Λ} {d : Bool} {P : RSpec.Ph E.C.W → HState �
     Back E S a l d P f Q' := fun L q hs s a1 a2 a3 a4 a5 => h1 _ _ (h L q hs s a1 a2 a3 a4 a5)
 
 theorem BackW.mono {a : Nat} {l : Λ} {Q Q' : SP E.C Λ} (h : BackW E S a l Q) (h1 : ∀ w s, Q w s → Q' w s) :
-    BackW E S a l Q' := fun L q hs s a1 a2 a3 a4 a5 => h1 _ _ (h L q hs s a1 a2 a3 a4 a5)
+    BackW E S a l Q' := fun L q hs s a1 a2 a3 a4 => h1 _ _ (h L q hs s a1 a2 a3 a4)
 
 theorem BackR.mono {a c : Nat} {l : Λ} {d : Bool} {Q Q' : SP E.C Λ} (h : BackR E S a c l d Q) (h1 : ∀ w s, Q w s → Q' w s) :
     BackR E S a c l d Q' := fun L q hs s a1 a2 a3 a4 a5 => h1 _ _ (h L q hs s a1 a2 a3 a4 a5)

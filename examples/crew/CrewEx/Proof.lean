@@ -45,7 +45,7 @@ theorem worker_ok (hN : NamesOk Asm.imps names) : Worker (envOf I M prog tys nam
       · exact ⟨rfl, hx, rfl, rfl, hm, id, hw, hB, hs, hot, hi, htb, hpk, hl⟩
       · rintro _ _ s' _ ⟨h1, rfl, rfl, h4, h5⟩ - - -
         have hoL : upd W.L o none (t' + 2) = some ⟨g, boss t', .core⟩ := by rw [hl]; simp [upd, Ne.symm hot]
-        refine ⟨by rw [h1]; rfl, h1, .inr ⟨rfl, _, _, _, _, hoL, rfl⟩, h4, .inr (.inr ⟨t', x', g, hx, hw, ⟨hB.1, by show W.nt - 1 = 1; rw [hB.2.1], hB.2.2⟩, hs, h5, ?_⟩)⟩
+        refine ⟨by rw [h1]; rfl, h1, .inr ⟨.inl rfl, _, _, _, _, hoL, rfl⟩, h4, .inr (.inr ⟨t', x', g, hx, hw, ⟨hB.1, by show W.nt - 1 = 1; rw [hB.2.1], hB.2.2⟩, hs, h5, ?_⟩)⟩
         show upd W.L o none = _
         rw [hl]
         funext k

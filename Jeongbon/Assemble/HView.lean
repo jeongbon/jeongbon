@@ -262,7 +262,7 @@ theorem SK.keep {hs hs' : HState} (h : SK hs hs') (a : Nat) (live : Nat → Prop
   ⟨h.len, fun o t h1 => ⟨t, h.thr o t id h1, rfl, rfl, .inl⟩, fun o t h1 => by
     rcases h.thn o t id h1 with h2 | h2
     · exact .inl ⟨t, h2⟩
-    · exact .inr ⟨h2.1, h2.2.1⟩⟩
+    · exact .inr ⟨h2.1, h2.2.1⟩, fun o t h1 h2 => h2.back h1 (h.thr o t id h1) rfl fun tk h3 => (h.tsk _ _ id h3).elim fun k h4 => ⟨_, h4, rfl⟩⟩
 theorem SK.res {hs hs' : HState} (h : SK hs hs') {task : Nat} (h1 : Resolved hs task) : Resolved hs' task := by
   unfold Resolved at *
   cases h2 : hs.task? task with

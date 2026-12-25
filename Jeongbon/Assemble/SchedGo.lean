@@ -88,7 +88,7 @@ theorem out_ok {ch : List Nat} {oc : Option CEvent} {x y : E.C.Rd} {s : store} (
       case newErrorContext => rw [thr_new, if_neg (by omega)]
     have tid : ∀ o, Live L none o → tidOf hs' o = tidOf x.m.hs o := fun o hl => by unfold tidOf; rw [hT' o hl]
     refine ⟨fun i l hi => ?_, fun o t h1 => hc.rdy o t (hT o t h1), hc.idle, (by intro a h; cases h), hc.oks, fun i h1 h2 => by rw [tid i h1]; exact hc.own i h1 h2, fun t ht => ?_,
-      fun i j h1 h2 h3 h4 e => hc.inj i j h1 h2 h3 h4 (by rw [tid i h1, tid j h3] at e; exact e), hc.nodup, fun i hi => ?_⟩
+      fun i j h1 h2 h3 h4 e => hc.inj i j h1 h2 h3 h4 (by rw [tid i h1, tid j h3] at e; exact e), hc.low.same (fun i hi => hT' i (.inl (hc.chain i hi).1)) (by cases h <;> ts_same), hc.nodup, fun i hi => ?_⟩
     · obtain ⟨t, p, cn, h1, h2⟩ := hc.sus i l hi
       exact ⟨t, p, cn, by rw [hT' i (.inl (by rw [hi]; simp))]; exact h1, h2⟩
     · obtain ⟨i, h1, h2, h3⟩ := hc.sts t ht; exact ⟨i, h1, h2, by rw [tid i h1]; exact h3⟩
@@ -129,7 +129,7 @@ theorem out_ok {ch : List Nat} {oc : Option CEvent} {x y : E.C.Rd} {s : store} (
         · cases h1; cases h2
         · split at h1
           · cases h1
-          · exact hc.rdy o t h1 h2 h3) hlc ⟨_, by rw [thr, if_pos rfl], by simp⟩ hsl
+          · exact hc.rdy o t h1 h2 h3) hlc ⟨_, by rw [thr, if_pos rfl], by simp⟩ hsl (fun _ => hc0 hact)
     have hne : ∀ i ∈ ch, i ≠ x.m.hs.objs.length + 1 := fun i hi e => (hc.chain i hi).1 (e ▸ hlc)
     have hu' : Up E.C (E.C.step (.up w) (.call (x.m.hs.objs.length + 1) nm args)) := by
       simp only [RSpec.step, CEvent.outer, true_or, if_true]; exact ⟨by simp, by simp, by simp⟩
@@ -161,7 +161,7 @@ theorem jm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
       · rw [ha] at h; cases h
       · obtain ⟨l, t, g1, g2, g3⟩ := ready_of hc h2
         rw [ey, h3, wake_eq, hd, ← hch]
-        exact wake_J hc hJ hs0 hu (D := NoP) (by rw [hch]; rfl) (by rw [hch]; exact hrn) g1 g2 g3 (⟨.inl h2, hS.blk _ _ _ _ hJ fun i t h4 h5 => by
+        exact wake_J hS hc hs0 hu (D := NoP) (by rw [hch]; rfl) (by rw [hch]; exact hrn) g1 g2 g3 (⟨.inl ⟨hJ, h2⟩, hS.blk _ _ _ _ hJ fun i t h4 h5 => by
           by_cases h6 : t.status = .blocked
           · exact h6
           · have := hrn i t h4 h5 h6; simp at this⟩)
@@ -176,10 +176,10 @@ theorem jm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
       generalize hoe : some e = oe at hm
       cases hm <;> first | (exfalso; have h1 := ‹x.m.active = some _›; rw [ha] at h1; cases h1; done) | (cases hoe; trivial) | (cases hoe)
   · have hlive : L a ≠ none := by rw [hl]; simp
-    have hpush : Com E S x.m.hs x.m.slot (a :: x.m.chain) st L ct dr none := hc.push hlive ⟨t, hth, hst⟩ hnc
+    have hpush : Com E S x.m.hs x.m.slot (a :: x.m.chain) st L ct dr none := hc.push hlive ⟨t, hth, hst⟩ hnc.1 hnc.2
     have hpm : ∀ (k : Prog Unit) (cn' : Canon), PW E S (ct a) a cn' k ⟨x.q, x.m.hs, updL L a none, (dr a).1, none⟩ s → Inv E S ⟨x.q, x.m.run a k cn'⟩ s st := by
       intro k cn' hw
-      have hP : PC E S x.m st (updL L a none) ct dr a (dr a).1 none := ⟨hd, ha, by rw [hsl], hpr, hc.wake (fun _ _ => rfl) rfl hlive ⟨t, hth, hst⟩ hnc, fun th e => (by cases e), hlk, hrn.pop⟩
+      have hP : PC E S x.m st (updL L a none) ct dr a (dr a).1 none := ⟨hd, ha, by rw [hsl], hpr, hc.wake (fun _ _ => rfl) rfl hlive ⟨t, hth, hst⟩ hnc.1 hnc.2, fun th e => (by cases e), hlk, hrn.pop⟩
       exact ⟨hs0, hu, .inl (hP.pm hw)⟩
     rcases hF with ⟨g, k, rfl, hB⟩ | ⟨task, k, rfl, hB, hB'⟩
     · cases oe with
@@ -193,12 +193,20 @@ theorem jm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
           subst this
           refine out_ok hS hd hpush hJ hs0 hu (D := NoP) ⟨fun h => (by cases h), hdc, hlk⟩ hrn (fun h => by rw [ha] at h; cases h) h2 hal hq fun {n oc hs'} hm _ _ hu' hJ' hc' hr' => ⟨hs0, hu', .inr (.inl ⟨L, ct, dr, hd, hJ', hc'.tail.1, .inr ?_⟩)⟩
           obtain ⟨-, t', h5, h6⟩ := hc'.chain a (List.mem_cons_self ..)
-          exact ⟨a, l, _, cn, t', ha, hl, hnc, hsl, hpr, h5, h6, hlk, hdc, hr', .inl ⟨g, k, rfl, hB⟩⟩
+          exact ⟨a, l, _, cn, t', ha, hl, ⟨hnc.1, hc'.low.1⟩, hsl, hpr, h5, h6, hlk, hdc, hr', .inl ⟨g, k, rfl, hB⟩⟩
       | some e =>
         generalize hmx : y.m = m' at hm
         generalize hoe : some e = oe at hm
         cases hm <;> first | (exfalso; have h1 := ‹x.m.active = some _›; rw [ha] at h1; cases h1; simp only [hsl] at *; simp at *; done) | (cases hoe; trivial) | (cases hoe)
-    · generalize hmx : y.m = m' at hm ey
+    · have hbl := fun hnr : ¬ Resolved x.m.hs task => by
+        obtain ⟨g1, g2⟩ := hB' L _ _ s hJ hs0 hu hl hnr
+        refine g2 fun i t h1 h2 h3 => ?_
+        have h4 := hrn i t
+        rw [hnc.2 g1] at h4
+        by_cases h5 : t.status = .blocked
+        · exact h5
+        · exact (h1 (by simpa using h4 h2 h3 h5)).elim
+      generalize hmx : y.m = m' at hm ey
       have ho : x.m.outside = none := by simp [Mach.outside, ha, hsl]
       cases hm
       all_goals first
@@ -213,13 +221,16 @@ theorem jm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
         rw [ey]; exact hpm _ _ (hB L _ _ s hJ hs0 hu hl ‹_›)
       case inr.inr.waitRun.refl =>
         have h6 := ‹x.m.hs.threadReady _ = true›
+        have h7 := ‹(x.m.slot a).prog = _›
+        rw [hsl] at h7; cases h7
+        have h7 : ¬ Resolved x.m.hs task := ‹_›
         obtain ⟨l', t', g1, g2, g3⟩ := ready_of hc h6
         rw [ey, wake_eq, hd]
-        exact wake_J hpush hJ hs0 hu (D := NoP) ⟨fun h => (by cases h), hdc, hlk⟩ hrn g1 g2 g3 (⟨.inl h6, hB'.2 L _ _ s hJ hs0 hu hl⟩)
+        exact wake_J hS hpush hs0 hu (D := NoP) ⟨fun h => (by cases h), hdc, hlk⟩ hrn g1 g2 g3 ⟨.inl ⟨hJ, h6⟩, (hbl h7).1⟩
       case inr.inr.waitTrap.refl =>
         have h3 := ‹(x.m.slot a).prog = _›
         rw [hsl] at h3; cases h3
-        have := hB'.1 L _ _ s hJ hs0 hu hl ⟨‹_›, ‹_›⟩
+        have := (hbl ‹_›).2 ‹_›
         rw [ey]
         obtain ⟨k1, k2⟩ := hc.rest (fun _ h => by cases h)
         exact ⟨hs0, trap_step this, .inr (.inr (.inr ⟨rfl, k1, k2⟩))⟩
@@ -294,7 +305,7 @@ theorem back_exit (h : PC E S m st L ct dr a d none) {q : RSpec.Ph E.C.W} {s : s
       obtain ⟨l, hl0⟩ := Option.ne_none_iff_exists'.mp h1
       obtain ⟨_, _, _, -, -, k3, -⟩ := hC.sus f l hl0
       exact ⟨hs0, hu, .inl ⟨updL L f none, ct, dr, f, (dr f).1, none, p, cn,
-        ⟨rfl, rfl, congrArg Slot.stack k1, k3, hC'.wake (fun _ _ => rfl) rfl h1 ⟨t', h2, h3⟩ hn, fun th e => (by cases e), hlk.2.2, hrn.pop⟩, congrArg Slot.prog k1, k2⟩⟩
+        ⟨rfl, rfl, congrArg Slot.stack k1, k3, hC'.wake (fun _ _ => rfl) rfl h1 ⟨t', h2, h3⟩ hn hC.low.1, fun th e => (by cases e), hlk.2.2, hrn.pop⟩, congrArg Slot.prog k1, k2⟩⟩
 
 /-- 도는 칸이 메모를 남기고 자리를 내준다 -/
 theorem PC.sus (h : PC E S m st L ct dr a d none) {l : Λ} {p : Prog Unit} {cn : Canon} (hp : (m.slot a).prog = some (p, cn)) {c : Option Nat} (hF : ChF E S a l (d, c) (ct a) cn p) :
@@ -310,11 +321,11 @@ theorem PC.sus (h : PC E S m st L ct dr a d none) {l : Λ} {p : Prog Unit} {cn :
 theorem jm_of (h : PC E S m st L ct dr a d none) {q : RSpec.Ph E.C.W} {s : store} {l : Λ} {p : Prog Unit} {cn : Canon} (hp : (m.slot a).prog = some (p, cn))
     (hF : ((∃ g k, p = .turn g k ∧ Back E S a l d (fun _ hs _ => g hs = true) id (PW E S (ct a) a cn k)) ∨
      (∃ task k, p = .waitResolved task k ∧ Back E S a l d (fun _ hs _ => Resolved hs task) id (PW E S (ct a) a cn k) ∧
-        BackT E S a l d task)))
+        BackT E S a l task)))
     (hJ : S.J (updL L a (some l)) q m.hs s) : JM E S ⟨q, m⟩ s st := by
   obtain ⟨h1, h2, h3, h4⟩ := h.sus (c := none) hp (hF.imp id .inl)
   obtain ⟨-, t, hth, hnb⟩ := h.com.act_ok a rfl
-  exact ⟨updL L a (some l), ct, updL dr a (d, none), h.dead, hJ, h1, .inr ⟨a, l, p, cn, t, h.act, updL_self _ _ _, h2, slot_eq hp h.stk, h.prog, hth, hnb, by rw [updL_self]; exact h3, by rw [updL_self]; simp, h4, by rw [updL_self]; exact hF⟩⟩
+  exact ⟨updL L a (some l), ct, updL dr a (d, none), h.dead, hJ, h1, .inr ⟨a, l, p, cn, t, h.act, updL_self _ _ _, ⟨h2, h.com.low.1⟩, slot_eq hp h.stk, h.prog, hth, hnb, by rw [updL_self]; exact h3, by rw [updL_self]; simp, h4, by rw [updL_self]; exact hF⟩⟩
 
 /-- 스레드 `th`를 만든다 -/
 theorem spawn_ok (h : PC E S m st L ct dr a d none) {q : RSpec.Ph E.C.W} {s : store} (hs0 : StOk E s) (hu : Up E.C q) {th n : Nat} {k : Prog Unit} {cn : Canon} {t : ThreadObj} {task : TaskObj}
@@ -322,7 +333,7 @@ theorem spawn_ok (h : PC E S m st L ct dr a d none) {q : RSpec.Ph E.C.W} {s : st
     (hw : PW E S (ct a) a cn (.spawn th k) ⟨q, m.hs, L, d, none⟩ s) :
     Inv E S ⟨q, (({ m with hs := m.hs.setObj th (.thread { t with tid := n, status := .blocked }) }.setSlot th
           { prog := some (bodyOf t.body, task.canon), stack := [] }).run a k cn)⟩ s st := by
-  obtain ⟨t', task', g1, g2, g3, g4, g5, -, g6⟩ := hw
+  obtain ⟨t', task', g1, g2, g3, ⟨g4, gb⟩, g5, -, g6⟩ := hw
   rw [h1] at g1; cases g1; rw [h2] at g2; cases g2
   have g6 := g6 n hn
   have thr : ∀ o, (m.hs.setObj th (.thread { t with tid := n, status := .blocked })).thread? o = if o = th then some { t with tid := n, status := .blocked } else m.hs.thread? o := thr_set h1 _
@@ -345,7 +356,7 @@ theorem spawn_ok (h : PC E S m st L ct dr a d none) {q : RSpec.Ph E.C.W} {s : st
     · rw [updL_ne _ _ (Ne.symm g4)]; exact (congrArg Slot.stack (hsl a (Ne.symm g4))).trans h.stk
     · intro o ho1
       obtain ⟨rfl, hx0⟩ := hfr o ho1
-      refine ⟨by rw [updL_self]; exact hx0, by simpa using Ne.symm g4, _, task, ht, ?_, hsl', ?_, hstn⟩
+      refine ⟨by rw [updL_self]; exact hx0, ⟨by simpa using Ne.symm g4, fun e1 => gb (e1.back h1 ht rfl fun tk h => ⟨tk, TS.set h1 _ _ _ h, rfl⟩)⟩, _, task, ht, ?_, hsl', ?_, hstn⟩
       · have hnt : t.task ≠ o := fun e => by
           rw [e] at h2; unfold HState.thread? at h1; unfold HState.task? at h2
           cases hob : m.hs.obj o with
@@ -383,7 +394,7 @@ theorem spawn_ok (h : PC E S m st L ct dr a d none) {q : RSpec.Ph E.C.W} {s : st
     · rw [updL_ne _ _ (Ne.symm g4)]; exact g7
 
 /-- 스레드 `th`를 돌리고 기다린다 -/
-theorem resume_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : store} (hs0 : StOk E s) (hu : Up E.C q) {th : Nat} {k : Prog Unit} {cn : Canon}
+theorem resume_ok (hS : SysOk E S) (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : store} (hs0 : StOk E s) (hu : Up E.C q) {th : Nat} {k : Prog Unit} {cn : Canon}
     (hw : PW E S (ct a) a cn (.resume th k) ⟨q, m.hs, L, d, fr⟩ s) :
     Inv E S ⟨q, { (m.run a k cn).wake th with active := some th, chain := a :: m.chain }⟩ s st := by
   obtain ⟨g0, l, t, g1, g2, g3⟩ := hw
@@ -393,7 +404,7 @@ theorem resume_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : sto
   have hp : ((m.run a k cn).slot a).prog = some (k, cn) := by rw [run_slot, if_pos rfl]
   obtain ⟨hC, hn, hL, hR⟩ := h'.sus (c := some th) hp (.inr (.inr ⟨th, rfl, g2⟩))
   have hla : updL L a (some l) a ≠ none := by simp
-  have hC2 := hC.push hla ⟨t0, hth, hnb⟩ hn
+  have hC2 := hC.push hla ⟨t0, hth, hnb⟩ hn h.com.low.1
   rw [wake_eq]
   show Inv E S ⟨q, ⟨wakeHs m.hs th, (m.run a k cn).slot, some th, a :: m.chain, m.dead⟩⟩ s st
   rw [h.dead]
@@ -410,6 +421,7 @@ theorem resume_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : sto
           · rw [updL_ne _ _ e] at hi; exact .inl hi
         · cases hi) k7
       (fun w' s' => PW E S (ct a) a cn k ⟨w'.q, w'.hs, updL w'.L a none, d, none⟩ s')
+      (fun e1 => (k2.2 (e1.back g1 ((thr th).trans (if_pos rfl)) rfl fun tk h => ⟨tk, TS.mod _ _ _ _ _ h, rfl⟩)).elim)
     refine ⟨hs0, hu, .inl ⟨_, _, _, th, true, none, bodyOf t.body, task.canon, ⟨rfl, rfl, ?_, by rw [updL_self]; trivial, hC3, fun _ e => (by cases e), ?_, ?_⟩, ?_, ?_⟩⟩
     · rw [updL_self]; show ((m.run a k cn).slot th).stack = []; rw [hfr th g0, k5]
     · rw [updL_self]
@@ -428,12 +440,12 @@ theorem resume_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : sto
         rw [thr, if_neg e] at h8; exact hR i t' h7 h8 h9
     · show ((m.run a k cn).slot th).prog = _; rw [hfr th g0, k5]
     · rw [updL_self]; exact SX_unfold.1 _ _ _ _ _ _ (semB _ g5)
-  · exact wake_J hC2 g6 hs0 hu (D := NoP) ⟨fun h => (by cases h), by
+  · exact wake_J hS hC2 hs0 hu (D := NoP) ⟨fun h => (by cases h), by
       rw [updL_self]; intro c e; cases e
       exact ⟨g0, fun hi => by obtain ⟨-, t', h1, h2⟩ := h.com.chain _ hi; rw [g1] at h1; cases h1; exact h2 g4⟩, by rw [updL_self]; exact hL⟩ hR (by rw [updL_ne _ _ g0]; exact g5) g1 g4 ⟨.inr g7.1, g7.2⟩
 
 /-- 막힌다 -/
-theorem block_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : store} (hs0 : StOk E s) (hu : Up E.C q) {sw : Option Nat} {k : Prog Unit} {cn : Canon}
+theorem block_ok (hS : SysOk E S) (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : store} (hs0 : StOk E s) (hu : Up E.C q) {sw : Option Nat} {k : Prog Unit} {cn : Canon}
     : PW E S (ct a) a cn (.block sw k) ⟨q, m.hs, L, d, fr⟩ s → Inv E S ⟨q, (let m' := (m.run a k cn).modThread a fun t => { t with status := .blocked }
          match sw with
          | some o => { m'.wake o with active := some o }
@@ -459,11 +471,11 @@ theorem block_ok (h : PC E S m st L ct dr a d fr) {q : RSpec.Ph E.C.W} {s : stor
     · subst e; rw [ht] at h8; cases h8; exact (h9 rfl).elim
     · rw [updL_ne _ _ e] at h7; rw [thr, if_neg e] at h8; exact h.rn i t' h7 h8 h9
   cases sw with
-  | none => dsimp only; rw [popChain_mk]; exact pop_J hC g1 hs0 hu hl hr
+  | none => dsimp only; rw [popChain_mk]; exact pop_J hC (g1 rfl) hs0 hu hl hr
   | some o =>
     obtain ⟨k0, lo, t, k1, k2, k3, k4⟩ := g3 o rfl
     dsimp only; rw [wake_eq]
-    exact wake_J hC g1 hs0 hu hl hr (by rw [updL_ne _ _ k0]; exact k1) ((thr o).trans ((if_neg k0).trans k2)) k3 ⟨.inr k4.1, k4.2⟩
+    exact wake_J hS hC hs0 hu hl hr (by rw [updL_ne _ _ k0]; exact k1) ((thr o).trans ((if_neg k0).trans k2)) k3 ⟨.inr k4.1, k4.2⟩
 
 /-- 프로그램이 도는 읽기의 걸음 -/
 theorem pm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs0 : StOk E s) (hu : Up E.C x.q) (h : PM E S x s st) (hs : E.C.CStep x oe y) : Res E S x s st oe y := by
@@ -600,8 +612,8 @@ theorem pm_step (hS : SysOk E S) {x y : E.C.Rd} {s : store} {oe : Option Ev} (hs
       have e : fr = none := by obtain ⟨_, _, _, _, _, _, _, e, _⟩ := hw; exact e
       subst e
       rw [ey]; exact spawn_ok hP hs0 hu h1 h2 h3 hw
-    case resume => rw [ey]; exact resume_ok hP hs0 hu hw
-    case block => rw [ey]; exact block_ok hP hs0 hu hw
+    case resume => rw [ey]; exact resume_ok hS hP hs0 hu hw
+    case block => rw [ey]; exact block_ok hS hP hs0 hu hw
     case goto =>
       rw [ey]; refine go hs0 ?_
       cases hc : ct a with
@@ -803,7 +815,7 @@ theorem sys_gw (hS : SysOk E S) {s : store} (hs0 : StOk E s) (hJ : S.J (fun _ =>
   refine GW.sil (inv_gw hS ⟨hs0, ⟨by simp, by simp, by simp⟩, .inr (.inl ⟨fun _ => none, fun _ => .out, fun _ => (false, none), rfl, hJ, ?_, .inl ⟨rfl, rfl, fun _ _ h => (h rfl).elim⟩⟩)⟩) hx
   have hl : ∀ i, ¬ Live (fun _ => (none : Option Λ)) none i := by rintro i (h | h); exact h rfl; cases h
   exact ⟨fun _ _ h => (by cases h), fun o t h => (by simp [initMach, HState.thread?, HState.obj] at h), fun _ _ _ => rfl, fun _ h => (by cases h), fun i h => (hl i h).elim,
-    fun i h => (hl i h).elim, fun t h => (h rfl).elim, fun i _ h => (hl i h).elim, .nil, fun _ h => (by cases h)⟩
+    fun i h => (hl i h).elim, fun t h => (h rfl).elim, fun i _ h => (hl i h).elim, trivial, .nil, fun _ h => (by cases h)⟩
 
 end
 

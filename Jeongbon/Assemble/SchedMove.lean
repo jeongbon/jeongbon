@@ -20,13 +20,13 @@ theorem live_ne {i a : Nat} {act act' : Option Nat} (e : i ≠ a) (x : Option Λ
 
 /-- 도는 칸 `a`가 자리를 내준다 -/
 theorem Com.park (h : Com E S hs slot chain st L ct dr (some a)) (ho : ∀ o, o ≠ a → hs'.thread? o = hs.thread? o)
-    (ht : tidOf hs' a = tidOf hs a) {l : Λ} {d : Bool × Option Nat} (hs1 : Sus E S hs' slot a l (ct a) d) :
+    (ht : tidOf hs' a = tidOf hs a) {l : Λ} {d : Bool × Option Nat} (hs1 : Sus E S hs' slot a l (ct a) d) (hk : TS hs hs' := by ts_same) :
     Com E S hs' slot chain st (updL L a (some l)) ct (updL dr a d) none := by
   have la : Live L (some a) a := .inr rfl
   have hc : ∀ i ∈ chain, i ≠ a := fun i hi e => (h.chain i hi).1 (e ▸ (h.act_ok a rfl).1)
   refine h.at a (fun i t e _ h1 => ⟨t, by rw [ho i e]; exact h1, rfl, rfl⟩) (fun _ _ => rfl) (fun _ e => updL_ne _ _ e) (fun _ _ => rfl) (fun _ e => updL_ne _ _ e)
     (fun i e => by simp [Ne.symm e]) (fun o t h1 h2 h3 => ?_) (fun l' hl => ?_) (fun h1 => by simp at h1) (fun h1 => by cases h1) (fun _ => h.oks a la)
-    (fun _ h2 => ?_) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_)
+    (fun _ h2 => ?_) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_) (h.low.2.same (fun i hi => ho i (hc i hi)) hk)
   · by_cases e : o = a
     · subst e; simp
     · rw [updL_ne _ _ e]; rw [ho o e] at h1; exact h.rdy o t h1 h2 h3
@@ -40,13 +40,13 @@ theorem Com.park (h : Com E S hs slot chain st L ct dr (some a)) (ho : ∀ o, o 
 
 /-- 자리를 내준 칸 `a`가 다시 돈다 -/
 theorem Com.wake (h : Com E S hs slot chain st L ct dr none) (ho : ∀ o, o ≠ a → hs'.thread? o = hs.thread? o)
-    (ht : tidOf hs' a = tidOf hs a) (hl : L a ≠ none) (hst : ∃ t, hs'.thread? a = some t ∧ t.status ≠ .blocked) (hc : a ∉ chain) :
+    (ht : tidOf hs' a = tidOf hs a) (hl : L a ≠ none) (hst : ∃ t, hs'.thread? a = some t ∧ t.status ≠ .blocked) (hc : a ∉ chain) (hb : Btm hs' a → chain = []) (hk : TS hs hs' := by ts_same) :
     Com E S hs' slot chain st (updL L a none) ct dr (some a) := by
   have la : Live L none a := .inl hl
   have hc : ∀ i ∈ chain, i ≠ a := fun i hi e => hc (e ▸ hi)
   refine h.at a (fun i t e _ h1 => ⟨t, by rw [ho i e]; exact h1, rfl, rfl⟩) (fun _ _ => rfl) (fun _ e => updL_ne _ _ e) (fun _ _ => rfl) (fun _ _ => rfl)
     (fun i e => by simp [Ne.symm e]) (fun o t h1 h2 h3 => ?_) (fun l' hl => by simp at hl) (fun _ h1 => (h1 rfl).elim) (fun _ => ⟨by simp, hst⟩) (fun _ => h.oks a la)
-    (fun _ h2 => ?_) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_)
+    (fun _ h2 => ?_) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_) ⟨hb, h.low.same (fun i hi => ho i (hc i hi)) hk⟩
   · by_cases e : o = a
     · subst e; obtain ⟨t', k1, k2⟩ := hst; rw [h1] at k1; cases k1; exact (k2 h2).elim
     · rw [updL_ne _ _ e]; rw [ho o e] at h1; exact h.rdy o t h1 h2 h3
@@ -57,19 +57,19 @@ theorem Com.wake (h : Com E S hs slot chain st L ct dr none) (ho : ∀ o, o ≠ 
     · exact .inr ⟨i, e, g1, g2, g3⟩
   · rw [updL_ne _ _ (hc i hi), ho i (hc i hi)]; exact h.chain i hi
 
-theorem Com.push (h : Com E S hs slot chain st L ct dr act) (hl : L a ≠ none) (hst : ∃ t, hs.thread? a = some t ∧ t.status ≠ .blocked) (hc : a ∉ chain) :
-    Com E S hs slot (a :: chain) st L ct dr act :=
-  ⟨h.sus, h.rdy, h.idle, h.act_ok, h.oks, h.own, h.sts, h.inj, List.nodup_cons.mpr ⟨hc, h.nodup⟩, fun i hi => by
+theorem Com.push (h : Com E S hs slot chain st L ct dr none) (hl : L a ≠ none) (hst : ∃ t, hs.thread? a = some t ∧ t.status ≠ .blocked) (hc : a ∉ chain) (hb : Btm hs a → chain = []) :
+    Com E S hs slot (a :: chain) st L ct dr none :=
+  ⟨h.sus, h.rdy, h.idle, h.act_ok, h.oks, h.own, h.sts, h.inj, ⟨hb, h.low⟩, List.nodup_cons.mpr ⟨hc, h.nodup⟩, fun i hi => by
     rcases List.mem_cons.mp hi with rfl | hi
     · exact ⟨hl, hst⟩
     · exact h.chain i hi⟩
 
-theorem Com.tail (h : Com E S hs slot (a :: chain) st L ct dr act) : Com E S hs slot chain st L ct dr act ∧ a ∉ chain :=
-  ⟨⟨h.sus, h.rdy, h.idle, h.act_ok, h.oks, h.own, h.sts, h.inj, (List.nodup_cons.mp h.nodup).2, fun i hi => h.chain i (.tail _ hi)⟩, (List.nodup_cons.mp h.nodup).1⟩
+theorem Com.tail (h : Com E S hs slot (a :: chain) st L ct dr none) : Com E S hs slot chain st L ct dr none ∧ a ∉ chain :=
+  ⟨⟨h.sus, h.rdy, h.idle, h.act_ok, h.oks, h.own, h.sts, h.inj, h.low.2, (List.nodup_cons.mp h.nodup).2, fun i hi => h.chain i (.tail _ hi)⟩, (List.nodup_cons.mp h.nodup).1⟩
 
 /-- 도는 칸 `a`가 끝난다 -/
 theorem Com.exit (h : Com E S hs slot chain st L ct dr (some a)) (ho : ∀ o, o ≠ a → hs'.thread? o = hs.thread? o)
-    (hst : ∀ t, hs'.thread? a = some t → t.status ≠ .blocked) (hS : ∀ i, i ≠ a → slot' i = slot i) (hs0 : (slot' a).stack = []) (hacts : (ct a).acts = []) :
+    (hst : ∀ t, hs'.thread? a = some t → t.status ≠ .blocked) (hS : ∀ i, i ≠ a → slot' i = slot i) (hs0 : (slot' a).stack = []) (hacts : (ct a).acts = []) (hk : TS hs hs' := by ts_same) :
     Com E S hs' slot' chain st L ct dr none := by
   have la : Live L (some a) a := .inr rfl
   have hn := (h.act_ok a rfl).1
@@ -77,7 +77,7 @@ theorem Com.exit (h : Com E S hs slot chain st L ct dr (some a)) (ho : ∀ o, o 
   have nl : ¬ Live L none a := by rintro (h | h); exact h hn; cases h
   refine h.at a (fun i t e _ h1 => ⟨t, by rw [ho i e]; exact h1, rfl, rfl⟩) hS (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
     (fun i e => by simp [Ne.symm e]) (fun o t h1 h2 h3 => ?_) (fun l' hl => by rw [hn] at hl; cases hl) (fun _ _ => hs0) (fun h1 => by cases h1) (fun h1 => (nl h1).elim)
-    (fun h1 => (nl h1).elim) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_)
+    (fun h1 => (nl h1).elim) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_) (h.low.2.same (fun i hi => ho i (hc i hi)) hk)
   · by_cases e : o = a
     · subst e; exact (hst t h1 h2).elim
     · rw [ho o e] at h1; exact h.rdy o t h1 h2 h3
@@ -92,26 +92,26 @@ theorem not_live {a : Nat} (h : L a = none) : ¬ Live L none a := by rintro (h1 
 /-- 바깥이 칸 `a`를 시작한다 -/
 theorem Com.enter (h : Com E S hs slot chain st L ct dr none) (hT : ∀ i, Live L none i → hs'.thread? i = hs.thread? i)
     (hR : ∀ o t, hs'.thread? o = some t → t.status = .blocked → t.ready.isSome → L o ≠ none) (hl : L a = none)
-    (hst : ∃ t, hs'.thread? a = some t ∧ t.status ≠ .blocked) (hS : ∀ i, i ≠ a → slot' i = slot i) :
+    (hst : ∃ t, hs'.thread? a = some t ∧ t.status ≠ .blocked) (hS : ∀ i, i ≠ a → slot' i = slot i) (hb : Btm hs' a → chain = []) (hk : TS hs hs' := by ts_same) :
     Com E S hs' slot' chain st L (updL ct a .out) dr (some a) := by
   have nl := not_live hl
   refine h.at a (fun i t _ h2 h1 => ⟨t, by rw [hT i h2]; exact h1, rfl, rfl⟩) hS (fun _ _ => rfl) (fun _ e => updL_ne _ _ e) (fun _ _ => rfl)
     (fun i e => by simp [Ne.symm e]) hR (fun l' h1 => by rw [hl] at h1; cases h1) (fun _ h1 => (h1 rfl).elim) (fun _ => ⟨hl, hst⟩) (fun _ => by rw [updL_self]; trivial)
-    (fun _ h2 => by rw [updL_self] at h2; exact h2.elim) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_)
+    (fun _ h2 => by rw [updL_self] at h2; exact h2.elim) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_) ⟨hb, h.low.same (fun i hi => hT i (.inl (h.chain i hi).1)) hk⟩
   · obtain ⟨i, g1, g2, g3⟩ := h.sts t ht'
     exact .inr ⟨i, fun e => nl (e ▸ g1), g1, g2, g3⟩
   · rw [hT i (.inl (h.chain i hi).1)]; exact h.chain i hi
 
 /-- 새 스레드 `a`가 바로 돈다 -/
 theorem Com.fresh (h : Com E S hs slot chain st L ct dr none) (ho : ∀ o, o ≠ a → hs'.thread? o = hs.thread? o) (hl : L a = none)
-    {t : ThreadObj} (h1 : hs'.thread? a = some t) (h2 : t.status ≠ .blocked) (h3 : ∀ i, Live L none i → (ct i).own → tidOf hs i ≠ t.tid) (h4 : st t.tid = []) (D : SP E.C Λ) :
+    {t : ThreadObj} (h1 : hs'.thread? a = some t) (h2 : t.status ≠ .blocked) (h3 : ∀ i, Live L none i → (ct i).own → tidOf hs i ≠ t.tid) (h4 : st t.tid = []) (D : SP E.C Λ) (hb : Btm hs' a → chain = []) (hk : TS hs hs' := by ts_same) :
     Com E S hs' slot chain st L (updL ct a (.base D)) dr (some a) := by
   have nl := not_live hl
   have hc : ∀ i ∈ chain, i ≠ a := fun i hi e => (h.chain i hi).1 (e ▸ hl)
   refine h.at a (fun i t e _ h1 => ⟨t, by rw [ho i e]; exact h1, rfl, rfl⟩) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ e => updL_ne _ _ e) (fun _ _ => rfl)
     (fun i e => by simp [Ne.symm e]) (fun o t' g1 g2 g3 => ?_) (fun l' h1 => by rw [hl] at h1; cases h1) (fun _ h1 => (h1 rfl).elim) (fun _ => ⟨hl, t, h1, h2⟩)
     (fun _ => by rw [updL_self]; trivial)
-    (fun _ _ => by rw [updL_self, tidOf_of h1]; exact ⟨h4, fun i _ g1 g2 => h3 i g1 g2⟩) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_)
+    (fun _ _ => by rw [updL_self, tidOf_of h1]; exact ⟨h4, fun i _ g1 g2 => h3 i g1 g2⟩) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_) ⟨hb, h.low.same (fun i hi => ho i (hc i hi)) hk⟩
   · by_cases e : o = a
     · subst e; rw [h1] at g1; cases g1; exact (h2 g2).elim
     · rw [ho o e] at g1; exact h.rdy o t' g1 g2 g3
@@ -127,7 +127,7 @@ theorem Com.mode (h : Com E S hs slot chain st L ct dr (some a)) (c : Ct E.C Λ)
   refine h.at a (fun i t _ _ h1 => ⟨t, h1, rfl, rfl⟩) hS (fun _ _ => rfl) (fun _ e => updL_ne _ _ e) (fun _ _ => rfl) (fun _ _ => Iff.rfl) h.rdy
     (fun l hl => by rw [ha.1] at hl; cases hl) (fun _ h1 => (h1 rfl).elim) (fun _ => ha) (fun _ => by rw [updL_self]; exact h3)
     (fun _ _ => ⟨by rw [updL_self]; simp [upd], fun i g1 g2 g3 g4 => g1 (h.inj i a g2 g3 la h1 g4)⟩)
-    (fun i g1 g2 g3 => ?_) (fun t ht => ?_) h.nodup h.chain
+    (fun i g1 g2 g3 => ?_) (fun t ht => ?_) h.nodup h.chain h.low
   · have : tidOf hs i ≠ tidOf hs a := fun e => g1 (h.inj i a g2 g3 la h1 e)
     simp [upd, this]
   · by_cases e : t = tidOf hs a
@@ -140,14 +140,14 @@ theorem Com.mode (h : Com E S hs slot chain st L ct dr (some a)) (c : Ct E.C Λ)
 theorem Com.spawn (h : Com E S hs slot chain st L ct dr (some a)) (ho : ∀ o, o ≠ b → hs'.thread? o = hs.thread? o) (hl : L b = none) (hab : b ≠ a)
     {t : ThreadObj} (h1 : hs'.thread? b = some t) (h2 : t.ready = none) (h3 : ∀ i, Live L (some a) i → (ct i).own → tidOf hs i ≠ t.tid) (h4 : st t.tid = [])
     (hS : ∀ i, i ≠ b → slot' i = slot i) (hs0 : (slot' b).stack = []) (x : Option Λ) (D : SP E.C Λ) (d : Bool × Option Nat)
-    (hsus : ∀ l, x = some l → Sus E S hs' slot' b l (.base D) d) :
+    (hsus : ∀ l, x = some l → Sus E S hs' slot' b l (.base D) d) (hk : TS hs hs' := by ts_same) :
     Com E S hs' slot' chain st (updL L b x) (updL ct b (.base D)) (updL dr b d) (some a) := by
   have nl : ¬ Live L (some a) b := by rintro (h1 | h1); exact h1 hl; cases h1; exact hab rfl
   have hc : ∀ i ∈ chain, i ≠ b := fun i hi e => (h.chain i hi).1 (e ▸ hl)
   refine h.at b (fun i t e _ h1 => ⟨t, by rw [ho i e]; exact h1, rfl, rfl⟩) hS (fun _ e => updL_ne _ _ e) (fun _ e => updL_ne _ _ e) (fun _ e => updL_ne _ _ e)
     (fun _ _ => Iff.rfl) (fun o t' g1 g2 g3 => ?_) (fun l' g1 => ?_) (fun _ _ => hs0) (fun h1 => by cases h1; exact (hab rfl).elim)
     (fun _ => by rw [updL_self]; trivial)
-    (fun _ _ => by rw [updL_self, tidOf_of h1]; exact ⟨h4, fun i _ g1 g2 => h3 i g1 g2⟩) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_)
+    (fun _ _ => by rw [updL_self, tidOf_of h1]; exact ⟨h4, fun i _ g1 g2 => h3 i g1 g2⟩) (fun _ _ _ _ => rfl) (fun t ht' => ?_) h.nodup (fun i hi => ?_) (h.low.same (fun i hi => ho i ((List.mem_cons.mp hi).elim (fun e => e ▸ Ne.symm hab) (hc i))) hk)
   · by_cases e : o = b
     · subst e; rw [h1] at g1; cases g1; rw [h2] at g3; cases g3
     · rw [updL_ne _ _ e]; rw [ho o e] at g1; exact h.rdy o t' g1 g2 g3
