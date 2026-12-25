@@ -1,0 +1,5 @@
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+atomics,+bulk-memory", "-C", "link-arg=--shared-memory", "-C", "link-arg=--import-memory", "-C", "link-arg=--max-memory=1048576", "-C", "link-arg=-zstack-size=65536", "-C", "link-arg=--no-check-features"]
+
+[env]
+RUSTC_BOOTSTRAP = "1"

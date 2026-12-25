@@ -486,6 +486,8 @@ structure Stops where
   calls : Array Expr := #[]
   /-- 다음에 만나는 루프 머리 하나는 지나간다 -/
   skip : Bool := false
+  /-- 루프 머리에서는 멈추지 않는다 (스레드 증명) -/
+  enter : Bool := false
   deriving Inhabited
 
 initialize stopsRef : IO.Ref Stops ← IO.mkRef {}
@@ -498,7 +500,7 @@ def hasStop (e : Expr) : BaseIO Bool := return hasStopW (← stopsRef.get) e
 /-- 멈추는 루프 머리인가 -/
 def loopStop (e : Expr) : BaseIO Bool := do
   let st ← stopsRef.get
-  return !st.calls.isEmpty && !st.skip && hasStopW { st with skip := false } e
+  return !st.enter && !st.calls.isEmpty && !st.skip && hasStopW { st with skip := false } e
 
 /-- 목록의 다음 redex가 멈추는 명령인가 -/
 partial def atStop (l : Expr) : MetaM Bool := do
@@ -746,6 +748,9 @@ theorem wf_if_inv1 {bt : blocktype} {b c : List instr} (h : instr.wf (.«IF%%ELS
 theorem wf_if_inv2 {bt : blocktype} {b c : List instr} (h : instr.wf (.«IF%%ELSE%» bt b c)) : WfL c := by
   cases h; assumption
 
+theorem wf_label_inv {n : Nat} {c b : List instr} (h : instr.wf (.«LABEL_%{%}%» n c b)) : WfL b := by cases h; assumption
+theorem wf_label_inv0 {n : Nat} {c b : List instr} (h : instr.wf (.«LABEL_%{%}%» n c b)) : WfL c := by cases h; assumption
+
 /-- 적격하다고 아는 목록과 그 증명 -/
 initialize wfCache : DeclMap (Array (Array Expr × Expr)) ← IO.mkRef {}
 
@@ -764,6 +769,10 @@ partial def collectWf (l pf : Expr) (acc : Array (Array Expr × Expr)) : MetaM (
     else if e.isAppOfArity ``instr.«IF%%ELSE%» 3 then
       acc ← collectWf (e.getArg! 1) (mkApp4 (mkConst ``wf_if_inv1) (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) hd) acc
       acc ← collectWf (e.getArg! 2) (mkApp4 (mkConst ``wf_if_inv2) (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) hd) acc
+    else if e.isAppOfArity ``instr.«LABEL_%{%}%» 3 then
+      -- 스레드 증명은 본문이 이미 `LABEL` 안에 든 채로 시작한다
+      acc ← collectWf (e.getArg! 1) (mkApp4 (mkConst ``wf_label_inv0) (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) hd) acc
+      acc ← collectWf (e.getArg! 2) (mkApp4 (mkConst ``wf_label_inv) (e.getArg! 0) (e.getArg! 1) (e.getArg! 2) hd) acc
   return acc
 
 /-- `FnFacts` 가정에서 본문 목록들의 적격성을 모은다 -/

@@ -563,6 +563,25 @@ theorem with_global_mk {S : store} {F : frame} {x : idx} {v : val} (h : (sgval S
     · rfl
   · rfl
 
+/-- 다른 전역에 쓴 것은 보이지 않는다 -/
+theorem sgval_sgSet_ne {S : store} {m : moduleinst} {x y : idx} {v : val} (h : m.GLOBALS.Nodup) (hxy : uval x ≠ uval y) :
+    sgval (sgSet S m y v) m x = sgval S m x := by
+  unfold sgval sgSet
+  split
+  · rename_i a ha
+    split
+    · cases hb : m.GLOBALS[uval x]? with
+      | none => rfl
+      | some b =>
+        have hab : a ≠ b := by
+          rintro rfl
+          obtain ⟨h1, h2⟩ := List.getElem?_eq_some_iff.1 ha
+          obtain ⟨h3, h4⟩ := List.getElem?_eq_some_iff.1 hb
+          exact hxy ((List.getElem?_inj h3 h).1 (hb.trans ha.symm))
+        simp only [bind, Option.bind_some, List.getElem?_set, if_neg hab]
+    · rfl
+  · rfl
+
 theorem sgSet_fields (S : store) (m : moduleinst) (x : idx) (v : val) :
     (sgSet S m x v).MEMS = S.MEMS ∧ (sgSet S m x v).TABLES = S.TABLES ∧ (sgSet S m x v).FUNCS = S.FUNCS ∧
     (sgSet S m x v).STRUCTS = S.STRUCTS ∧ (sgSet S m x v).ARRAYS = S.ARRAYS ∧ (sgSet S m x v).EXNS = S.EXNS := by

@@ -42,6 +42,8 @@ structure World (G : Type) where
   ri : Nat → SHeap
   ki : Nat → Know
   gi : Nat → G
+  /-- 맡겨 둔 몫의 닻: 불변식이 아닌 이름(`reg = none`)에 맡긴 몫은 이 사건에 이른다 -/
+  anc : Nat → Option Nat := fun _ => none
 
 section
 
@@ -52,9 +54,10 @@ def Compat2 (rs : Option Nat → OwnR G) (W : World G) : Prop :=
     RA.valid (RA.big (L.map fun u => (rs u).heap) ⊙ RA.big (M.map W.ri)) ∧
     RA.valid (RA.big (L.map fun u => (rs u).ghost) ⊙ RA.big (M.map W.gi))
 
-/-- 접근 `j`가 불변식 `ι`의 닻에 이른다 -/
+/-- 접근 `j`가 불변식 `ι`의 닻(또는 맡겨 둔 몫의 닻)에 이른다 -/
 def RchI (acts : Nat → Option (Actor × WAct)) (n : Nat) (W : World G) (j ι : Nat) : Prop :=
-  ∃ y c, W.reg ι = some (y, c) ∧ ∃ w, Anchor acts n y c w ∧ (j = w ∨ HbTo acts n j w)
+  (∃ y c, W.reg ι = some (y, c) ∧ ∃ w, Anchor acts n y c w ∧ (j = w ∨ HbTo acts n j w)) ∨
+  ∃ w, W.anc ι = some w ∧ (j = w ∨ HbTo acts n j w)
 
 /-- 주인 목록 `L`과 불변식 목록 `M`이 칸 `(a, k)`에 쥔 몫의 합 -/
 def frS (rs : Option Nat → OwnR G) (W : World G) (L : List (Option Nat)) (M : List Nat) (a k : Nat) : Rat :=
@@ -87,6 +90,7 @@ structure SIw (WS : (Nat → Option (Actor × WAct)) → Nat → World G → Pro
   agreeI : ∀ ι a k q v, W.ri ι (a, k) = .own q v → MemIs acts n a k v
   cov : Cov acts n rs W
   ws : WS acts n W
+  pool : ∀ ι w, W.anc ι = some w → W.reg ι = Option.none
 
 theorem compat2_hh {rs : Option Nat → OwnR G} {W : World G} (h : Compat2 rs W) {u u' : Option Nat}
     (hne : u ≠ u') : RA.valid ((rs u).heap ⊙ (rs u').heap) := by
@@ -189,6 +193,7 @@ structure StepW (WS : (Nat → Option (Actor × WAct)) → Nat → World G → P
   valI : ∀ ι, Tch (upd acts n (some yy)) n W W' ι →
     ∀ a k q v, W'.ri ι (a, k) = .own q v → MemIs (upd acts n (some yy)) (n + 1) a k v
   ws : WS (upd acts n (some yy)) (n + 1) W'
+  anc : W'.anc = W.anc ∧ ∀ ι y0, cre = some (ι, y0) → W.anc ι = none := by exact ⟨rfl, fun _ _ h => by cases h⟩
 
 end step
 
@@ -429,14 +434,15 @@ theorem own_of_cov {acts : Nat → Option (Actor × WAct)} {n : Nat} {rs : Optio
 /-- 몫 덮기에서 불변식 내용의 소유권-hb 불변식이 나온다 -/
 theorem ownInv_of_cov {acts : Nat → Option (Actor × WAct)} {n : Nat} {rs : Option Nat → OwnR G}
     {W : World G} (hcov : Cov acts n rs W) (hc : Compat2 rs W) {ι c : Nat} {y : ILoc}
-    (hreg : W.reg ι = some (y, c)) : OwnInv acts n y c (W.ri ι) := by
+    (hreg : W.reg ι = some (y, c)) (hpl : ∀ w, W.anc ι = some w → W.reg ι = none) : OwnInv acts n y c (W.ri ι) := by
   intro a k q v hq j e x hj he hx hk hi hwq
   apply Classical.byContradiction
   intro hn
   have hnr : ¬ RchI acts n W j ι := by
-    rintro ⟨y', c', hr', w, hanc, hjw⟩
-    rw [hreg] at hr'; cases hr'
-    exact hn ⟨w, hanc, hjw⟩
+    rintro (⟨y', c', hr', w, hanc, hjw⟩ | ⟨w, hw, -⟩)
+    · rw [hreg] at hr'; cases hr'
+      exact hn ⟨w, hanc, hjw⟩
+    · rw [hpl w hw] at hreg; cases hreg
   have h1 := hcov j e x a k hj he hx hk hi [] [ι] (by simp) (by simp) (by simp) (by simpa using hnr)
   have hq01 : 0 < q ∧ q ≤ 1 := cellOne (compat2_i hc ι) hq
   simp only [frS, fsum_cons, fsum_nil, hq, fr] at h1
@@ -447,10 +453,11 @@ theorem ownInv_of_cov {acts : Nat → Option (Actor × WAct)} {n : Nat} {rs : Op
 theorem rchI_keep (h : StepW WS acts n t rs W yy e cre r' W') {j ι : Nat}
     (ht : ¬ Tch (upd acts n (some yy)) n W W' ι) (hr : RchI acts n W j ι) :
     RchI (upd acts n (some yy)) (n + 1) W' j ι := by
-  obtain ⟨y, c, hreg, w, hanc, hjw⟩ := hr
+  obtain ⟨y, c, hreg, w, hanc, hjw⟩ | ⟨w, hw, hjw⟩ := hr
+  case inr => exact .inr ⟨w, by rw [h.anc.1]; exact hw, hjw.imp id hbTo_keep⟩
   have hreg' := h.reg ι _ hreg
   have hnw : ¬ WritesY (upd acts n (some yy)) y n := fun hw => ht ⟨y, c, hreg', .inl hw⟩
-  refine ⟨y, c, hreg', w, anchor_keep hanc hnw, ?_⟩
+  refine .inl ⟨y, c, hreg', w, anchor_keep hanc hnw, ?_⟩
   rcases hjw with h1 | h1
   · exact .inl h1
   · exact .inr (hbTo_keep h1)
@@ -459,12 +466,13 @@ theorem rchI_tch (hs : SIw WS acts n rs W) (h : StepW WS acts n t rs W yy e cre 
     (ht : Tch (upd acts n (some yy)) n W W' ι) (hj : j = n ∨ HbTo (upd acts n (some yy)) (n + 1) j n) :
     RchI (upd acts n (some yy)) (n + 1) W' j ι := by
   obtain ⟨y, c, hreg, ht'⟩ := ht
-  exact ⟨y, c, hreg, n, tch_anchor hs h hreg ht', hj⟩
+  exact .inl ⟨y, c, hreg, n, tch_anchor hs h hreg ht', hj⟩
 
 theorem rchI_open (hs : SIw WS acts n rs W) (h : StepW WS acts n t rs W yy e cre r' W') {j ι : Nat}
     (hop : Opens rs W t e ι) (hr : RchI acts n W j ι) : HbTo (upd acts n (some yy)) (n + 1) j n := by
-  obtain ⟨y, c, hreg, w, hanc, hjw⟩ := hr
   obtain ⟨y', c', b, hreg', hkn, -⟩ := id hop
+  obtain ⟨y, c, hreg, w, hanc, hjw⟩ | ⟨w, hw, -⟩ := hr
+  case inr => rw [hs.pool ι w hw] at hreg'; cases hreg'
   rw [hreg] at hreg'; cases hreg'
   exact hbTo_open h.ho (hs.know _ ι _ hkn).2 hanc hjw (opens_hR h hop hreg)
 
@@ -667,10 +675,18 @@ theorem siw_step (hs : SIw WS acts n rs W) (h : StepW WS acts n t rs W yy e cre 
     · exact hs.lenOk j y (by omega) (by simpa [upd, hjn] using hy)
   have hag : ∀ i, i < n → upd acts n (some yy) i = acts i := fun i hi => by
     simp [upd, show i ≠ n by omega]
+  have hpl : ∀ ι w, W'.anc ι = some w → W'.reg ι = none := fun ι w hw => by
+    rw [h.anc.1] at hw
+    cases hr : W'.reg ι with
+    | none => rfl
+    | some p =>
+      rcases h.regNew ι p hr with h1 | ⟨y0, h1, -⟩
+      · rw [hs.pool ι w hw] at h1; cases h1
+      · rw [h.anc.2 ι y0 h1] at hw; cases hw
   refine ⟨siw_race hs ⟨h.ho, h.he, h.acc, h.fresh, h.len⟩, ?_⟩
   refine ⟨fun i hi => by simp [upd, show i ≠ n by omega, hs.none i (by omega)],
     fun j y hj hy => hlen' j y (by omega) hy, h.comp, own_of_cov (cov_new hs h) h.comp,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, cov_new hs h, h.ws⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, cov_new hs h, h.ws, hpl⟩
   · -- know
     intro u ι p hk
     by_cases hu : u = some t
@@ -683,7 +699,7 @@ theorem siw_step (hs : SIw WS acts n rs W) (h : StepW WS acts n t rs W yy e cre 
       exact ⟨h.reg ι p hr, reach_other hre (by rw [h.ho]; exact Ne.symm hu)⟩
   · -- atom
     intro ι y c hreg
-    exact ⟨atomLoc_new hs h hreg, ownInv_of_cov (cov_new hs h) h.comp hreg, inv_ki hs h hreg⟩
+    exact ⟨atomLoc_new hs h hreg, ownInv_of_cov (cov_new hs h) h.comp hreg (hpl ι), inv_ki hs h hreg⟩
   · -- excl
     intro ι y c hreg k hin
     refine ⟨fun u => ?_, (h.excl ι y c hreg k hin).2⟩

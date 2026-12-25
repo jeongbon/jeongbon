@@ -20,25 +20,28 @@ structure PR (A U : Type) where
   T : Tr (TX A U)
   t : Tr (TX A U)
   o : OwnR (GG A U)
+  /-- 지금 도는 인스턴스의 번호와 주소들 -/
+  w : Nat × moduleinst
 
 def PR.mea {A U : Type} (p : PR A U) : Mea (TX A U) := ⟨p.c.map (·.ι), p.r.hold, p.T, p.t⟩
 
 section
 set_option linter.unusedSectionVars false
-variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Nat → (Nat → Nat) → Prop} {kp : Prop}
+variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz} {kp : Prop}
   {Φ : TR S.A U → state → List instr → Prop}
 
 variable (S I K busy kp Φ) in
 structure GS (p : PR S.A U) (z : state) (l : List instr) : Prop where
   good : Good S I K busy kp Φ p.t p.c p.r z l
-  spin : ∀ k, p.c = some k → (∀ i ∈ p.r.hold, i < k.ι) ∧ ∃ f, p.T = .node f ∧
-    (∀ z' l', k.J z' l' → ∃ a, Good S I K busy kp Φ (f a) (some k) p.r z' l') ∧ Tr.Lt p.t p.T
+  spin : ∀ k, p.c = some k → (∀ i ∈ p.r.hold, i < k.ι) ∧ (∀ i ∈ p.r.debt, i = k.ι) ∧ ∃ f, p.T = .node f ∧
+    (∀ d z' l', k.J d z' l' → (∀ i ∈ d, i = k.ι) ∧ ∃ a, Good S I K busy kp Φ (f a) (some k) (p.r.owe d) z' l') ∧ Tr.Lt p.t p.T
 
 /-- 스핀에 막 들어갔거나 그대로다 -/
 structure Entered (p p' : PR S.A U) : Prop where
   r : p'.r = p.r
   S0 : p'.S0 = p.S0
   o : p'.o = p.o
+  w : p'.w = p.w
   ent : (p'.c = p.c ∧ p'.T = p.T ∧ p'.t = p.t) ∨ (p.c = none ∧ p'.T = p.t ∧ ∃ k, p'.c = some k)
 
 variable (S I K busy kp Φ) in
@@ -47,8 +50,9 @@ def Shape (p : PR S.A U) (z : state) (l : List instr) : Prop :=
   ∃ f, p.t = .node f ∧ (
     (p.c = none ∧ Φ p.r z l) ∨ (Mt S p.r p.c ∧ l = [.TRAP]) ∨
     PStep S I kp (fun z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c p.r z' l') p.c p.r z l ∨
-    AStep S I K busy (fun r' z' l' => ∃ a, Good S I K busy kp Φ (f a) none r' z' l') p.c p.r z l ∨
-    NStep S (fun z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c p.r z' l') p.c p.r z l)
+    AStep S I K busy (fun c' r' z' l' => ∃ a, Good S I K busy kp Φ (f a) c' r' z' l') p.c p.r z l ∨
+    NStep S (fun r' z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c r' z' l') p.c p.r z l ∨
+    WtStep S busy (fun r' z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c r' z' l') p.c p.r z l)
 
 theorem gs_open {p : PR S.A U} {z : state} {l : List instr} (h : GS S I K busy kp Φ p z l) :
     ∃ p', Entered p p' ∧ GS S I K busy kp Φ p' z l ∧ Shape S I K busy kp Φ p' z l := by
@@ -57,27 +61,30 @@ theorem gs_open {p : PR S.A U} {z : state} {l : List instr} (h : GS S I K busy k
   | leaf => rw [ht] at hg; exact hg.elim
   | node f =>
     rw [ht] at hg
-    rcases hg with h1 | h1 | h1 | h1 | h1 | ⟨h1, k, h2, h3, h4⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inl h1⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inl h1)⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inl h1))⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inl h1)))⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr h1)))⟩
-    · obtain ⟨a, h5⟩ := h4 z l h3
-      let p' : PR S.A U := ⟨p.r, p.S0, some k, p.t, f a, p.o⟩
+    rcases hg with h1 | h1 | h1 | h1 | h1 | h1 | ⟨h1, k, h2, h3, h4⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inl h1⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inl h1)⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inl h1))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inl h1)))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr (.inl h1))))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr (.inr h1))))⟩
+    · obtain ⟨h7, a, h5⟩ := h4 _ z l h3
+      replace h5 : Good S I K busy kp Φ (f a) (some k) p.r z l := h5
+      let p' : PR S.A U := ⟨p.r, p.S0, some k, p.t, f a, p.o, p.w⟩
       have hG : GS S I K busy kp Φ p' z l :=
-        ⟨h5, fun k' hk' => by cases hk'; exact ⟨h2, f, ht, h4, .single ⟨f, a, ht, rfl⟩⟩⟩
-      refine ⟨p', ⟨rfl, rfl, rfl, .inr ⟨h1, rfl, k, rfl⟩⟩, hG, ?_⟩
+        ⟨h5, fun k' hk' => by cases hk'; exact ⟨h2, h7, f, ht, h4, .single ⟨f, a, ht, rfl⟩⟩⟩
+      refine ⟨p', ⟨rfl, rfl, rfl, rfl, .inr ⟨h1, rfl, k, rfl⟩⟩, hG, ?_⟩
       cases hf : f a with
       | leaf => rw [hf] at h5; exact h5.elim
       | node g =>
         rw [hf] at h5
-        rcases h5 with h6 | h6 | h6 | h6 | h6 | ⟨h6, -⟩
+        rcases h5 with h6 | h6 | h6 | h6 | h6 | h6 | ⟨h6, -⟩
         · exact ⟨g, hf, .inl h6⟩
         · exact ⟨g, hf, .inr (.inl h6)⟩
         · exact ⟨g, hf, .inr (.inr (.inl h6))⟩
         · exact ⟨g, hf, .inr (.inr (.inr (.inl h6)))⟩
-        · exact ⟨g, hf, .inr (.inr (.inr (.inr h6)))⟩
+        · exact ⟨g, hf, .inr (.inr (.inr (.inr (.inl h6))))⟩
+        · exact ⟨g, hf, .inr (.inr (.inr (.inr (.inr h6))))⟩
         · cases h6
 
 /-! ## 척도 -/
@@ -108,10 +115,10 @@ theorem mea_leave {H : Nat → Prop} {p p' q : PR S.A U} {z l} (he : Entered p p
       simp only [Mea.top, PR.mea, hc, hk, Option.map_none]
       rw [← h3]; exact .single ht
     | some k =>
-      obtain ⟨-, f, -, -, h4⟩ := hg.spin k (h1.trans hk)
+      obtain ⟨-, -, f, -, -, h4⟩ := hg.spin k (h1.trans hk)
       simp only [Mea.top, PR.mea, hc, hk, Option.map_none, Option.map_some]
       rw [← h2]; exact .trans (.single ht) h4
-  · obtain ⟨-, f, -, -, h4⟩ := hg.spin k h3
+  · obtain ⟨-, -, f, -, -, h4⟩ := hg.spin k h3
     simp only [Mea.top, PR.mea, hc, h1, Option.map_none]
     rw [← h2]; exact .trans (.single ht) h4
 
@@ -138,7 +145,7 @@ theorem valsOf_focus {l : List instr} {vs : List val} (h : valsOf l = some vs) (
 theorem gs_vals {p : PR S.A U} {z : state} {l : List instr} {vs : List val} (h : GS S I K busy kp Φ p z l) (hv : valsOf l = some vs) :
     p.c = none ∧ Φ p.r z l := by
   obtain ⟨p', he, -, f, -, h⟩ := gs_open h
-  rcases h with ⟨h1, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1
+  rcases h with ⟨h1, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1 | h1
   · rcases he.ent with ⟨h3, -⟩ | ⟨-, -, k, h3⟩
     · exact ⟨h3 ▸ h1, he.r ▸ h2⟩
     · rw [h1] at h3; cases h3
@@ -146,6 +153,7 @@ theorem gs_vals {p : PR S.A U} {z : state} {l : List instr} {vs : List val} (h :
   · obtain ⟨z', l', hs⟩ := h1.prog; exact (no_step_vals hv hs).elim
   · obtain ⟨_, _, _, _, _, -, -, -, -, -, -, ⟨z', l', hs⟩, -⟩ := h1; exact (no_step_vals hv hs).elim
   · obtain ⟨g, us, _, x, ao, k, _, _, _, _, h2, -⟩ := h1; rw [valsOf_focus hv] at h2; cases h2
+  · obtain ⟨g, us, _, nt, x, ao, k, _, _, _, _, _, _, _, h2, -⟩ := h1; rw [valsOf_focus hv] at h2; cases h2
 
 theorem gs_trap {p : PR S.A U} {z : state} (h : GS S I K busy kp Φ p z [.TRAP]) : Mt S p.r p.c ∨ (p.c = none ∧ Φ p.r z [.TRAP]) := by
   obtain ⟨p', he, -, f, -, h⟩ := gs_open h
@@ -154,18 +162,20 @@ theorem gs_trap {p : PR S.A U} {z : state} (h : GS S I K busy kp Φ p z [.TRAP])
     rcases he.ent with ⟨h3, -⟩ | ⟨h, -⟩
     · exact h3 ▸ h1
     · exact h
-  rcases h with ⟨h1, h2⟩ | ⟨h1, -⟩ | h1 | h1 | h1
+  rcases h with ⟨h1, h2⟩ | ⟨h1, -⟩ | h1 | h1 | h1 | h1
   · exact .inr ⟨hc h1, he.r ▸ h2⟩
   · left; have := hc h1.1; unfold Mt at h1 ⊢; rw [he.r] at h1; exact ⟨this, h1.2⟩
   · obtain ⟨z', l', hs⟩ := h1.prog; exact (no_step_trap hs).elim
   · obtain ⟨_, _, _, _, _, -, -, -, -, -, -, ⟨z', l', hs⟩, -⟩ := h1; exact (no_step_trap hs).elim
   · obtain ⟨g, us, _, x, ao, k, _, _, _, _, h2, -⟩ := h1
     obtain ⟨k', e⟩ := focus_trap («$fof» z); rw [e] at h2; cases h2
+  · obtain ⟨g, us, _, nt, x, ao, k, _, _, _, _, _, _, _, h2, -⟩ := h1
+    obtain ⟨k', e⟩ := focus_trap («$fof» z); rw [e] at h2; cases h2
 
 theorem gs_exn {p : PR S.A U} {z : state} {a : Nat} (h : GS S I K busy kp Φ p z [.«REF.EXN_ADDR» a, .THROW_REF]) :
     Φ p.r z [.«REF.EXN_ADDR» a, .THROW_REF] := by
   obtain ⟨p', he, -, f, -, h⟩ := gs_open h
-  rcases h with ⟨h1, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1
+  rcases h with ⟨h1, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1 | h1
   · exact he.r ▸ h2
   · cases h1
   · useI I, noHost
@@ -180,16 +190,19 @@ theorem gs_exn {p : PR S.A U} {z : state} {a : Nat} (h : GS S I K busy kp Φ p z
     | load h3 | store h3 | rmw h3 | cas h3 => rw [e] at h3; cases h3
   · obtain ⟨g, us, _, x, ao, k, _, _, _, _, h2, -⟩ := h1
     obtain ⟨k', e⟩ := focus_exn («$fof» z) a; rw [e] at h2; cases h2
+  · obtain ⟨g, us, _, nt, x, ao, k, _, _, _, _, _, _, _, h2, -⟩ := h1
+    obtain ⟨k', e⟩ := focus_exn («$fof» z) a; rw [e] at h2; cases h2
 
-/-- redex가 원자 접근이 아니고 발자국이 `wild`인 명령(`wait`, `notify`)이면 깨우기뿐이다 -/
+/-- redex가 원자 접근이 아니고 발자국이 `wild`인 명령(`wait`, `notify`)이면 깨우기나 기다림이다 -/
 theorem shape_wild {p : PR S.A U} {z : state} {l : List instr} {g vs i k} (hf : focus («$fof» z) l = some (g, vs, i, k))
     (hw : ∀ ws, fpP g ws i = [.wild]) (hΦ : ∀ r z l, Φ r z l → ∃ us : List val, l = us.map val.to_instr)
     (h : Shape S I K busy kp Φ p z l) :
-    ∃ f, p.t = .node f ∧ NStep S (fun z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c p.r z' l') p.c p.r z l := by
+    ∃ f, p.t = .node f ∧ (NStep S (fun r' z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c r' z' l') p.c p.r z l ∨
+      WtStep S busy (fun r' z' l' => ∃ a, Good S I K busy kp Φ (f a) p.c r' z' l') p.c p.r z l) := by
   obtain ⟨V, ws, hfoc, -⟩ := foc_focus l hf []
   have hfp : fpF («$fof» z) l = [.wild] := by unfold fpF; rw [hfoc]; exact hw ws
   obtain ⟨f, ht, h⟩ := h
-  rcases h with ⟨h1, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1
+  rcases h with ⟨h1, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1 | h1
   · obtain ⟨us, rfl⟩ := hΦ _ _ _ h2
     rw [valsOf_focus (valsOf_map us)] at hf; cases hf
   · subst h1; obtain ⟨k', e⟩ := focus_trap («$fof» z); rw [e] at hf; cases hf
@@ -197,7 +210,8 @@ theorem shape_wild {p : PR S.A U} {z : state} {l : List instr} {g vs i k} (hf : 
   · exact (h1.acc .wild (by rw [hfp]; exact .head _)).elim
   · obtain ⟨_, _, _, _, _, -, -, -, -, -, h2, -⟩ := h1
     exact (h2 .wild (by rw [hfp]; exact .head _)).elim
-  · exact ⟨f, ht, h1⟩
+  · exact ⟨f, ht, .inl h1⟩
+  · exact ⟨f, ht, .inr h1⟩
 
 end
 end Jeongbon.Logic.Conc
