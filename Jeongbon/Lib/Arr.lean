@@ -768,6 +768,20 @@ elab "arr_clean" : tactic => do
   let t' := (t.replace fun e => match e with | .mdata _ b => some b | _ => none).headBeta.consumeMData
   unless t == t' do replaceMainGoal [← g.withContext do g.change t' (checkDefEq := false)]
 
+open Lean Meta Elab Tactic in
+/-- 함수표 등식: 저장소마다의 `FUNCS` 등식을 끝까지 따라간다 -/
+elab "arr_funcs" : tactic => withMainContext do
+  let isF (e : Expr) : Bool := e.isAppOfArity ``store.FUNCS 1
+  let t ← instantiateMVars (← getMainTarget)
+  let some (_, a, _) := t.eq? | throwError "arr_funcs"
+  unless isF a do throwError "arr_funcs"
+  let mut hs : Array Term := #[]
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let some (_, x, _) := (← instantiateMVars d.type).eq? | continue
+    if isF x && x.appArg!.isFVar then hs := hs.push (← Term.exprToSyntax d.toExpr)
+  evalTactic (← `(tactic| (simp only [smemSet_FUNCS, sgSet_FUNCS, $[$hs:term],*]; done)))
+
 /-- 조각 하나 (다듬은 목표) -/
 syntax "arr_leaf1" : tactic
 macro_rules
@@ -775,6 +789,7 @@ macro_rules
   | with_reducible exact True.intro
   | with_reducible assumption
   | wpe_safe (with_reducible rfl)
+  | arr_funcs
   | (arr_is Upto; wpe_safe (arr_upto))
   | (arr_is UptoB; wpe_safe (arr_upto))
   | (arr_is Eff; wpe_safe (wpe_eff; done))
@@ -786,7 +801,7 @@ macro_rules
   | (wpe_arith; wpe_safe (wpe_mrng))
   | (wpe_is_eq'; wpe_safe (arr_ret))
   | (arr_has_list; wpe_safe (arr_lens; omega))
-  | ((try simp only [wpe_keep]); first | with_reducible assumption | (with_reducible refine Eq.trans (by with_reducible assumption) ?_; with_reducible assumption))
+  | ((try simp only [wpe_keep]); first | with_reducible assumption | (with_reducible refine Eq.trans (by with_reducible assumption) ?_; (try simp only [wpe_keep]); first | with_reducible rfl | with_reducible assumption))
   | fail "arr_leaf")
 
 macro "arr_leaf" : tactic => `(tactic| (arr_clean; arr_leaf1))

@@ -1,0 +1,9 @@
+name = "count"
+defaultTargets = ["CountEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "CountEx"

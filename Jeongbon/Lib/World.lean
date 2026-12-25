@@ -426,7 +426,7 @@ macro "wpe_addr" : tactic => `(tactic| (
 syntax "wpe_eff" : tactic
 macro_rules
   | `(tactic| wpe_eff) => `(tactic| first
-      | (with_reducible exact Eff.refl (by first | assumption | exact World.mem (by assumption)))
+      | (with_reducible exact Eff.refl (by first | assumption | exact World.mem (by assumption) | wpe_memok))
       | with_reducible assumption
       | (with_reducible apply Eff.stepSg; wpe_eff)
       | (with_reducible apply Eff.stepSet; (focus wpe_eff; done); wpe_mrng; wpe_addr)
