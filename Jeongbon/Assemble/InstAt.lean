@@ -14,6 +14,18 @@ set_option linter.unusedSectionVars false
 namespace Jeongbon.Assemble
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode
 
+open Lean Meta Elab Tactic in
+/-- `∀ x, a = b`를 커널 계산으로 닫는다: `x`는 기호로 남는다 -/
+elab "kernel_rfl_all" : tactic => do
+  let g ← getMainGoal
+  let t ← instantiateMVars (← g.getType)
+  if t.hasMVar || t.hasFVar then throwError "kernel_rfl_all: 닫힌 명제여야 한다"
+  let pf ← forallTelescope t fun xs e => do
+    let some (ty, a, _) := e.eq? | throwError "kernel_rfl_all: 등식이 아니다"
+    mkLambdaFVars xs (mkApp2 (mkConst ``Eq.refl [← getLevel ty]) ty a)
+  g.assign (mkConst (← mkAuxLemma [] t pf (cache := false)))
+  replaceMainGoal []
+
 /-- import는 주소 0의 메모리 하나 -/
 def ix1 : ImpAddrs := { mems := [0] }
 

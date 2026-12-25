@@ -237,6 +237,11 @@ def prOpts (ds : List (Option val)) : MetaM String := do
     | some v => return s!"some {← pr0 (toExpr v)}"
   return "[" ++ ", ".intercalate xs ++ "]"
 
+/-- import가 메모리 하나뿐이면 그 타입: 스레드마다 인스턴스를 만드는 모듈이다 (`Assemble/ParInst.lean`) -/
+def memImport? : module → Option memtype
+  | .MODULE _ (.«%» [.IMPORT _ _ (.MEM mt)]) _ _ _ _ _ _ _ _ _ => some mt
+  | _ => none
+
 /-- 조립 파일(`Asm.lean`): 디코드·검증 분할, 인스턴스화 계산, 함수마다 `FnFacts` -/
 def asmText (nsN : Name) (b : Array Nat) (nImp : Nat) (fs : Array (String × Nat)) (M : module) : CommandElabM String := do
   let .MODULE _ _ _ _ _ _ (.«%» funcs) _ _ _ _ := M
@@ -253,6 +258,13 @@ def asmText (nsN : Name) (b : Array Nat) (nImp : Nat) (fs : Array (String × Nat
     let vts := lcs.map fun | .LOCAL t => t
     let some ds := vts.mapM Jeongbon.Assemble.cdflt | throwError "jb_gen: 기본값 없는 지역 변수"
     let (v, d) ← liftTermElabM do return (← pr0 (toExpr vts), ← prOpts ds)
+    if (memImport? M).isSome then
+      facts := facts.push <|
+        s!"theorem fn_{nm} \{mi : moduleinst} \{V : store} (hi : IsI M mi V) (hw : store.wf V) :\n" ++
+        s!"    ∃ a fi, mi.FUNCS[{k}]? = some a ∧ V.FUNCS[a]? = some fi ∧ fi.MODULE = mi ∧ FnFacts fi (Fn.{nm}.ty Fn.Index.{nm}) {v}\n" ++
+        s!"      (Fn.{nm}.body Fn.Index.{nm}) {tys[nImp + k]!.drop 1 |>.dropEnd 1 |>.toString |> split2} {d} :=\n" ++
+        s!"  fnFacts_at (k := {k}) tysOk (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) hi hw"
+      continue
     facts := facts.push <|
       s!"theorem fn_{nm} \{S : store} (hS : S.FUNCS = (cS M).FUNCS) (hw : store.wf S) :\n" ++
       s!"    ∃ fi, S.FUNCS[{nImp + k}]? = some fi ∧ fi.MODULE = cM M ∧ FnFacts fi (Fn.{nm}.ty Fn.Index.{nm}) {v}\n" ++
@@ -276,8 +288,29 @@ def asmText (nsN : Name) (b : Array Nat) (nImp : Nat) (fs : Array (String × Nat
     then "theorem codeP : cI M = startInstrs (startOf M) := by kernel_rfl"
     else "theorem bootOk : bootB M = true := by kernel_rfl"
   let imps := "\n".intercalate (fs.map fun (nm, _) => s!"import {nsN}.Fn.{nm}.Body").toList
+  let mut checks := s!"theorem inst : (cinst (S0 M) (ixOf M) M).isSome = true := by kernel_rfl
+theorem code : cI M = (itemsOf M).flatMap Item.code ++ startInstrs (startOf M) := by kernel_rfl
+{boot}
+theorem tysOk : tysB M tys = true := by kernel_rfl
+theorem linkOk : linkTB bytes.MT M = true := by kernel_rfl"
+  if let some mt := memImport? M then
+    let .MODULE _ _ _ _ _ _ _ (.«%» ds) (.«%» es) st _ := M
+    let some ie := Jeongbon.Assemble.elemInstrs es | throwError "jb_gen: 원소 세그먼트"
+    let some id := Jeongbon.Assemble.dataInstrs ds | throwError "jb_gen: 데이터 세그먼트"
+    let is0 ← liftTermElabM do pr0 (toExpr (ie ++ (id ++ Jeongbon.Assemble.startInstrs st)))
+    checks := s!"/-- import하는 공유 메모리의 타입 -/
+def mt : memtype := {← liftTermElabM do pr0 (toExpr mt)}
+/-- 인스턴스화가 도는 코드 -/
+def is0 : List instr := {is0}
+
+/-! 저장소 `A`(다른 인스턴스가 얼마나 있는지)를 기호로 둔 계산 -/
+theorem inst : ∀ A, (cinst A ix1 M).isSome = true := by kernel_rfl_all
+theorem code : ∀ A, iI A M = is0 := by kernel_rfl_all
+theorem linkOk : ∀ A, linkI mt bytes.MT M A = true := by kernel_rfl_all
+theorem sepOk : sepB M = true := by kernel_rfl
+theorem tysOk : tysI M tys = true := by kernel_rfl"
   return s!"-- 자동 생성: Jeongbon.Tool.Gen(#jb_gen). 고치지 않는다.
-import Jeongbon.Assemble.Verify
+import Jeongbon.Assemble.{if (memImport? M).isSome then "InstAt" else "Verify"}
 import Jeongbon.Tool.Fn
 import Jeongbon.Tool.Split
 import {nsN}.Lock
@@ -308,11 +341,7 @@ theorem bytes_eq : (Bytes.toList Lock.bytes).map (·.toNat) = bytes := by kernel
 def tys : List (List valtype × List valtype) := [
   {",\n  ".intercalate tys.toList}]
 
-theorem inst : (cinst (S0 M) (ixOf M) M).isSome = true := by kernel_rfl
-theorem code : cI M = (itemsOf M).flatMap Item.code ++ startInstrs (startOf M) := by kernel_rfl
-{boot}
-theorem tysOk : tysB M tys = true := by kernel_rfl
-theorem linkOk : linkTB bytes.MT M = true := by kernel_rfl
+{checks}
 
 {"\n\n".intercalate facts.toList}
 
