@@ -31,6 +31,8 @@ structure CW (C : RSpec) (G : Type) where
   tb : Nat → Option Nat := fun _ => none
   /-- 멈춰 선 스레드: `some true`는 깨워 줄 때까지 돌지 않고, `some false`는 곧 다시 돈다 -/
   pk : Nat → Option Bool := fun _ => none
+  /-- `thread.new-indirect`로 만든 스레드들 -/
+  sd : Nat → Bool := fun _ => false
 
 inductive Memo (C : RSpec) (G : Type) where
   | call (task : Nat)
@@ -182,12 +184,19 @@ def MemoOk (E : Env0) (K : Contracts) (sh : Nat → Option (Bool × Bool)) (hs :
 
 def gOf (l : Option (Memo C G)) : Option G := match l with | some (.wait _ g _ _) => some g | _ => none
 
+def Memo.thr {C : RSpec} : Memo C G → Option ThreadObj
+  | .wait _ _ _ th | .turn _ _ _ th => some th
+  | _ => none
+
 /-- 스레드를 여럿 쓰는 성분이 더 보는 것 -/
-structure Ext {C : RSpec} (sh : Nat → Option (Bool × Bool)) (tb : Nat → Option Nat) (pk : Nat → Option Bool) (L : Nat → Option (Memo C G)) (hs : HState) (act : Option Nat) : Prop where
+structure Ext {C : RSpec} (sh : Nat → Option (Bool × Bool)) (tb : Nat → Option Nat) (pk : Nat → Option Bool) (sd : Nat → Bool) (L : Nat → Option (Memo C G)) (hs : HState) (act : Option Nat) : Prop where
   shs : ∀ t b c, sh t = some (b, c) → (∃ tk, hs.task? t = some tk ∧ ShOk b c tk.state ∧ tk.thread = some (t + 2)) ∧
     (L (t + 2) = none → act ≠ some (t + 2) → ∃ x, hs.thread? (t + 2) = some x ∧ x.status ≠ .blocked)
   tbs : ∀ i j, tb i = some j → ∃ t, hs.thread? j = some t ∧ t.index = some i
   pks : ∀ i b, pk i = some b → ∃ so g tk th t, L i = some (.wait so g tk th) ∧ th.ready = none ∧ hs.thread? i = some t ∧ t.ready = if b then none else some .always
+  /-- 부른 자리와 첫 스레드 -/
+  shc : ∀ t, sh t ≠ none → (∃ c, hs.thread? (t + 1) = some c ∧ c.status ≠ .blocked ∧ c.task = t ∧ side c = false) ∧ ∃ x, hs.thread? (t + 2) = some x ∧ side x = false
+  sds : ∀ i m th, L i = some m → m.thr = some th → side th = true → sd i = true
 
 structure Base (E : Env0) (K : Contracts) (W : CW E.C G) (L : Nat → Option (Memo E.C G)) (hs : HState) (act : Option Nat) : Prop where
   rel : Rel W.V hs
@@ -195,7 +204,7 @@ structure Base (E : Env0) (K : Contracts) (W : CW E.C G) (L : Nat → Option (Me
   gs : ∀ i, W.L i = gOf (L i)
   tab : ∃ g, TabOk hs.threads g W.nt
   mem : ∀ i m, L i = some m → MemoOk E K W.sh hs L act i m
-  ext : Ext W.sh W.tb W.pk L hs act
+  ext : Ext W.sh W.tb W.pk W.sd L hs act
 
 variable (E : Env0) (K : Contracts) (I : CW E.C G → store → Prop)
 
@@ -284,10 +293,10 @@ theorem MemoOk.sk {sh} {x : Nat → Prop} {m : Memo E.C G} (h : MemoOk E K sh hs
       exact ⟨_, h8, h7⟩
 
 /-- 자기 것(`x`)만 바꿀 때 -/
-theorem Ext.sk {x : Nat → Prop} {sh sh' tb pk} (h : Ext sh tb pk L hs act) (h1 : SK0 x hs hs')
+theorem Ext.sk {x : Nat → Prop} {sh sh' tb pk sd} (h : Ext sh tb pk sd L hs act) (h1 : SK0 x hs hs')
     (hsh : ∀ t b c, sh' t = some (b, c) → (¬ x t ∧ sh t = some (b, c)) ∨ ((∃ b' c', sh t = some (b', c')) ∧ ∃ tk, hs'.task? t = some tk ∧ ShOk b c tk.state ∧ tk.thread = some (t + 2)))
-    (hx : ∀ o t, x o → hs.thread? o = some t → act = some o ∧ ∃ t', hs'.thread? o = some t' ∧ ∀ i, t.index = some i → t'.index = some i) (ha : ∀ i, act = some i → L i = none) :
-    Ext sh' tb pk L hs' act := by
+    (hx : ∀ o t, x o → hs.thread? o = some t → act = some o ∧ ∃ t', hs'.thread? o = some t' ∧ (∀ i, t.index = some i → t'.index = some i) ∧ side t' = side t ∧ t'.task = t.task ∧ (t'.status ≠ .blocked ∨ ∀ u, sh u ≠ none → o ≠ u + 1)) (ha : ∀ i, act = some i → L i = none) :
+    Ext sh' tb pk sd L hs' act := by
   have thr : ∀ o t, act ≠ some o → hs.thread? o = some t → hs'.thread? o = some t := fun o t h2 h3 => h1.thr _ _ (fun h4 => h2 (hx _ _ h4 h3).1) h3
   constructor
   · intro t b c h2
@@ -299,13 +308,28 @@ theorem Ext.sk {x : Nat → Prop} {sh sh' tb pk} (h : Ext sh tb pk L hs act) (h1
   · intro i j h2
     obtain ⟨t, h3, h4⟩ := h.tbs _ _ h2
     by_cases h5 : x j
-    · obtain ⟨-, t', h6, h7⟩ := hx _ _ h5 h3; exact ⟨t', h6, h7 _ h4⟩
+    · obtain ⟨-, t', h6, h7, -⟩ := hx _ _ h5 h3; exact ⟨t', h6, h7 _ h4⟩
     · exact ⟨t, h1.thr _ _ h5 h3, h4⟩
   · intro i b h2
     obtain ⟨so, g, tk, th, t, h3, h4, h5, h6⟩ := h.pks _ _ h2
     exact ⟨so, g, tk, th, t, h3, h4, thr _ _ (fun e => by rw [ha _ e] at h3; cases h3) h5, h6⟩
+  · intro t h2
+    have h3 : sh t ≠ none := by
+      obtain ⟨⟨b, c⟩, h2⟩ := Option.ne_none_iff_exists'.mp h2
+      rcases hsh t b c h2 with ⟨-, h4⟩ | ⟨⟨b', c', h4⟩, -⟩ <;> rw [h4] <;> simp
+    obtain ⟨⟨c, h4, h5, h6, h7⟩, y, h8, h9⟩ := h.shc t h3
+    constructor
+    · by_cases h10 : x (t + 1)
+      · obtain ⟨-, c', h11, -, h12, h13, h14⟩ := hx _ _ h10 h4
+        exact ⟨c', h11, h14.resolve_right (fun h => h t h3 rfl), h13.trans h6, h12.trans h7⟩
+      · exact ⟨c, h1.thr _ _ h10 h4, h5, h6, h7⟩
+    · by_cases h10 : x (t + 2)
+      · obtain ⟨-, c', h11, -, h12, -⟩ := hx _ _ h10 h8
+        exact ⟨c', h11, h12.trans h9⟩
+      · exact ⟨y, h1.thr _ _ h10 h8, h9⟩
+  · exact h.sds
 
-theorem Ext.sk1 {sh tb pk} (h : Ext sh tb pk L hs act) (h1 : SK hs hs') : Ext sh tb pk L hs' act := by
+theorem Ext.sk1 {sh tb pk sd} (h : Ext sh tb pk sd L hs act) (h1 : SK hs hs') : Ext sh tb pk sd L hs' act := by
   constructor
   · intro t b c h2
     obtain ⟨⟨tk, h5, h6, h7⟩, h8⟩ := h.shs _ _ _ h2
@@ -316,6 +340,18 @@ theorem Ext.sk1 {sh tb pk} (h : Ext sh tb pk L hs act) (h1 : SK hs hs') : Ext sh
   · intro i b h2
     obtain ⟨so, g, tk, th, t, h3, h4, h5, h6⟩ := h.pks _ _ h2
     exact ⟨so, g, tk, th, t, h3, h4, h1.thr _ _ id h5, h6⟩
+  · intro t h2
+    exact ⟨(h.shc t h2).1.imp fun _ h => ⟨h1.thr _ _ id h.1, h.2⟩, (h.shc t h2).2.imp fun _ h => ⟨h1.thr _ _ id h.1, h.2⟩⟩
+  · exact h.sds
+
+/-- 메모 표와 도는 스레드만 바뀐다 -/
+theorem Ext.map {L' : Nat → Option (Memo E.C G)} {act' : Option Nat} {sh tb pk sd} (h : Ext sh tb pk sd L hs act) (h1 : ∀ t, L' (t + 2) = none → act' ≠ some (t + 2) → sh t ≠ none → L (t + 2) = none ∧ act ≠ some (t + 2))
+    (h2 : ∀ i b, pk i = some b → L i ≠ none → L' i = L i) (h3 : ∀ i m th, L' i = some m → m.thr = some th → side th = true → sd i = true) : Ext sh tb pk sd L' hs act' := by
+  refine ⟨fun t b c h4 => ⟨(h.shs t b c h4).1, fun h5 h6 => ?_⟩, h.tbs, fun i b h4 => ?_, h.shc, h3⟩
+  · obtain ⟨h7, h8⟩ := h1 t h5 h6 (by rw [h4]; simp)
+    exact (h.shs t b c h4).2 h7 h8
+  · obtain ⟨so, g, tk, th, t, h5, h6⟩ := h.pks _ _ h4
+    exact ⟨so, g, tk, th, t, by rw [h2 i b h4 (by rw [h5]; simp)]; exact h5, h6⟩
 
 theorem TabKeep.of (h : SK hs hs') {g : Nat → Option Nat} {n : Nat} (hg : TabOk hs.threads g n) : TabKeep (fun _ => False) hs hs' :=
   fun j i _ h1 => by rw [(h.tab g n hg).get, ← hg.get]; exact h1
@@ -426,7 +462,7 @@ theorem Run.pseudo {n : Nat} (hq : q = .up W.w) (h : Base E K W L hs none) :
     Run E K hs.objs.length W ⟨q, (hs.newObj (.thread { task := 0, body := .lift 0, tid := n, status := .running })).2, L, d, none⟩ := by
   have h4 : SK hs (hs.newObj (.thread { task := 0, body := .lift 0, tid := n, status := .running })).2 := sk_new _ (by rintro t ⟨⟩; exact ⟨rfl, by simp⟩)
   have h5 := h.sk (h.rel.hid (x := .thread { task := 0, body := .lift 0, tid := n, status := .running }) trivial (by rintro t ⟨⟩)) h4
-  refine ⟨hq, rfl, ⟨h5.rel, h5.ex, h5.gs, h5.tab, fun i m hi => ?_, h5.ext.shs |> fun h6 => ⟨fun t b c h7 => ⟨(h6 t b c h7).1, fun a1 _ => (h6 t b c h7).2 a1 (by simp)⟩, h5.ext.tbs, h5.ext.pks⟩⟩, h.lok.fresh (Nat.le_refl _), ⟨_, by rw [thr_new, if_pos rfl], by simp⟩⟩
+  refine ⟨hq, rfl, ⟨h5.rel, h5.ex, h5.gs, h5.tab, fun i m hi => ?_, h5.ext.map (fun _ h _ _ => ⟨h, by simp⟩) (fun _ _ _ _ => rfl) h5.ext.sds⟩, h.lok.fresh (Nat.le_refl _), ⟨_, by rw [thr_new, if_pos rfl], by simp⟩⟩
   have := h5.mem i m hi
   cases m with
   | call task => obtain ⟨h6, h7, tk, h8, h9⟩ := this; exact ⟨h6, h7, tk, h8, fun a1 a2 _ => h9 a1 a2 (by simp)⟩
@@ -441,10 +477,10 @@ theorem Run.done (h : Run E K a W ⟨q, hs, L, d, none⟩) (hc : ∀ task, L (ta
   have hb := h.base
   dsimp only at hb h1
   rw [e]
-  have ext' : Ext W.sh W.tb W.pk L (hs.setObj a (.thread { t with status := .exited })) none := by
+  have ext' : Ext W.sh W.tb W.pk W.sd L (hs.setObj a (.thread { t with status := .exited })) none := by
     have hx := hb.ext.sk (sh' := W.sh) h3 (fun o b c h4 => .inl ⟨(by rintro rfl; obtain ⟨⟨tk, h5, -⟩, -⟩ := hb.ext.shs _ _ _ h4; rw [tsk_obj, thr_obj.mp h1] at h5; cases h5), h4⟩)
-      (fun o t' h4 h5 => by subst h4; rw [h1] at h5; cases h5; exact ⟨rfl, { t with status := .exited }, by rw [thr_set h1, if_pos rfl], fun _ h => h⟩) (fun i e => by cases e; exact h.la)
-    refine ⟨fun o b c h4 => ⟨(hx.shs o b c h4).1, fun h5 _ => ?_⟩, hx.tbs, hx.pks⟩
+      (fun o t' h4 h5 => by subst h4; rw [h1] at h5; cases h5; exact ⟨rfl, { t with status := .exited }, by rw [thr_set h1, if_pos rfl], fun _ h => h, rfl, rfl, .inl (by simp)⟩) (fun i e => by cases e; exact h.la)
+    refine ⟨fun o b c h4 => ⟨(hx.shs o b c h4).1, fun h5 _ => ?_⟩, hx.tbs, hx.pks, hx.shc, hx.sds⟩
     by_cases e : a = o + 2
     · exact ⟨_, by rw [← e, thr_set h1, if_pos rfl], by simp⟩
     · exact (hx.shs o b c h4).2 h5 (by simpa using e)

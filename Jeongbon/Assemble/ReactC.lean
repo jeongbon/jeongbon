@@ -363,7 +363,7 @@ theorem o_return {r : CS} {hs L} {tk th} (h : Wk (K := K) r.a tk th W ⟨.up W.w
   dsimp only
   refine r_emit h8.run (step_ok (.inr h4) (by simp) (by simp) (by simp)) fun h9 => ?_
   rw [← bind_ret (outsideTurn _)]
-  refine w_turn (tk := { tk with result := some (some res) }) (th := th) ⟨h9, h8.slt, h8.st, h8.nt, h8.cal, h8.sd⟩ h6 h5 fun W' L' hs' s' g1 g2 _ gs g3 => ?_
+  refine w_turn (tk := { tk with result := some (some res) }) (th := th) ⟨h9, h8.slt, h8.st, h8.nt, h8.cal, h8.sd, h8.sn⟩ h6 h5 fun W' L' hs' s' g1 g2 _ gs g3 => ?_
   show TWP E _ X _ _ _ _ (Abi.modTask th.task fun t => { t with state := .RESOLVED }) _ _ s'
   rw [← bind_ret (Abi.modTask _ _)]
   refine w_tkS (f := fun t => { t with state := .RESOLVED }) g3 (fun _ _ => rfl) (fun p => (true, p.2)) (.inr ⟨rfl, fun _ => rfl, fun _ _ _ => by simp [ShOk]⟩) (fun hs2 h10 => ?_) (.inr (.inl rfl))
@@ -373,10 +373,10 @@ theorem o_return {r : CS} {hs L} {tk th} (h : Wk (K := K) r.a tk th W ⟨.up W.w
 
 /-! ## 도는 스레드의 짧은 걸음 -/
 
-theorem Wk.sk {tk th} {W' : CW E.C (WT G)} {q hs hs' L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (h1 : Run E K a W' ⟨q, hs', L, d, none⟩) (h2 : SK hs hs') (hsh : W'.sh = W.sh := by rfl) :
+theorem Wk.sk {tk th} {W' : CW E.C (WT G)} {q hs hs' L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (h1 : Run E K a W' ⟨q, hs', L, d, none⟩) (h2 : SK hs hs') (hsh : W'.sh = W.sh := by rfl) (hsd : W'.sd = W.sd := by rfl) :
     Wk (K := K) a tk th W' ⟨q, hs', L, d, none⟩ := by
   obtain ⟨g, hg⟩ := h.run.base.tab
-  exact ⟨h1, h.slt.sk h2.toSK0 (.of h2 hg) id id id, h.st, h.nt, h.cal, by rw [hsh]; exact h.sd⟩
+  exact ⟨h1, h.slt.sk h2.toSK0 (.of h2 hg) id id id, h.st, h.nt, h.cal, by rw [hsh]; exact h.sd, by rw [hsd]; exact h.sn⟩
 
 theorem w_ex {tk th q hs L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (e : Option Nat) {f : HState → HState} (hf : ∀ hs, f hs = { hs with exclusive := e }) {k : Unit → Prog β}
     (h1 : ∀ hs', Wk (K := K) a tk th { W with ex := e } ⟨q, hs', L, d, none⟩ → TWP E (stdS E K I) X An Go cn a (k ()) Q ⟨q, hs', L, d, none⟩ s) :
@@ -390,7 +390,7 @@ theorem w_ex {tk th q hs L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩
   rw [CW.shS_id] at this
   refine t_modify (fun _ => keep_same (by rw [hf])) ?_
   rw [hf]
-  exact h1 _ ⟨⟨h.run.q, rfl, this.1, hla, ⟨th, O'.thr, h.st⟩⟩, (this.2 (fun j hj => by rw [← hg.get]; exact hs1.idx j hj)).nb, h.st, h.nt, h.cal, h.sd⟩
+  exact h1 _ ⟨⟨h.run.q, rfl, this.1, hla, ⟨th, O'.thr, h.st⟩⟩, (this.2 (fun j hj => by rw [← hg.get]; exact hs1.idx j hj)).nb, h.st, h.nt, h.cal, h.sd, h.sn⟩
 
 theorem w_deliver {tk th q hs L a} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (h2 : tk.state ≠ .PENDING_CANCEL) {f : Bool → Prog β}
     (h1 : TWP E (stdS E K I) X An Go cn a (f false) Q ⟨q, hs, L, d, none⟩ s) :
