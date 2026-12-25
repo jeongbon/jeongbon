@@ -40,6 +40,6 @@ def seq : SeqSpec where
   mayTrap _ nm _ := nm = "tally"
 
 def spec := seqSpec seq { lang := .rust "1.100.1", files := ["src/lib.rs", "Cargo.toml", "Cargo.lock"], deps := [
-  { name := "mathkit", version := "0.1.0", hash := "115225953d665e12ce6c9ac44c152a42947100d3d7fc5fdd458b36af0a486142" }] }
+  { name := "mathkit", version := "0.1.0", hash := "c5673792ed6895ed6c5e53a39b7528a0768a8f8178f15c7d9f3325132e8b34a5" }] }
 
 end UseKit
