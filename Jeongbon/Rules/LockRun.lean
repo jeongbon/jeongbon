@@ -68,6 +68,18 @@ theorem lev_zero : ∀ o k, lev (fun _ => 0) o k = 0
 
 @[simp] theorem aop_xchg (t : Inn) (p q : Nat) : aop t .XCHG p q = q := rfl
 
+theorem aop_add (t : Inn) (a b : Nat) : aop t .ADD a b = (a + b) % 2 ^ wd t := by
+  have h1 : (a + b) % 2 ^ wd t ≤ 2 ^ wd t - 1 := Nat.le_sub_one_of_lt (Nat.mod_lt _ (Nat.two_pow_pos _))
+  have h3 : uN.«%».ok? (wd t) ((a + b) % 2 ^ wd t) = some (uN.«%» ((a + b) % 2 ^ wd t)) := by 
+    have h5 : intToNat (((2 ^ wd t : Nat) : Int) - ((1 : Nat) : Int)) = some (2 ^ wd t - 1) := by
+      have := Nat.two_pow_pos (wd t)
+      rw [← Int.ofNat_sub this]; rfl
+    unfold uN.«%».ok?; rw [h5]; exact if_pos (by simpa using h1)
+  unfold aop «$atomicop_» «$iadd_»
+  have h4 : natMod (a + b) (2 ^ wd t) = some ((a + b) % 2 ^ wd t) := by unfold natMod; rw [if_pos (Nat.ne_of_gt (Nat.two_pow_pos _))]
+  simp only [h4, h3, Option.bind_some, bind]
+  rfl
+
 theorem aop_xchg0 (t : Inn) (p j : Nat) : aop t .XCHG p 0 % j = 0 := by simp
 
 /-- 값으로 본 원자 명령 -/

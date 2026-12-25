@@ -172,6 +172,7 @@ structure IShape (m : module) (A : store) : Prop where
   rng : InR (iM A m) (iS A m)
   mems : (iM A m).MEMS = [0]
   funcs : (iM A m).FUNCS = addrs A.FUNCS.length (funcsOf m).length
+  globs : (iM A m).GLOBALS.Nodup
   func : ∀ (k : Nat) (f : func), (funcsOf m)[k]? = some f → ∃ fi, (iS A m).FUNCS[A.FUNCS.length + k]? = some fi ∧ fi.MODULE = iM A m ∧ fi.CODE = fcode f ∧
     (ftys m)[k]? = some fi.TYPE
   own : OwnS (iM A m) (iS A m)
@@ -243,7 +244,7 @@ theorem ishape {m : module} {A : store} (h : (cinst A ix1 m).isSome = true) (hb 
       exact ⟨((t, fcode f), _), List.getElem?_zip_eq_some.2 ⟨List.getElem?_zip_eq_some.2 ⟨ht, by simp [hf]⟩, by rw [List.getElem?_replicate, if_pos hk]; rfl⟩, rfl⟩
     have eFn : (iM A m).FUNCS = addrs A.FUNCS.length funcs.length := by rw [eM]; rfl
     have hfa : ∀ a ∈ addrs A.FUNCS.length funcs.length, a ∈ (iM A m).FUNCS := by rw [eFn]; exact fun _ h => h
-    refine { hsome := hc0, frame := by unfold iM; rw [eF], app := ?_, new := ?_, rng := ?_, mems := by rw [eM]; rfl, funcs := by rw [hfs]; exact eFn, func := ?_, own := ?_, exps := ?_, glob := ?_ }
+    refine { hsome := hc0, frame := by unfold iM; rw [eF], app := ?_, new := ?_, rng := ?_, mems := by rw [eM]; rfl, funcs := by rw [hfs]; exact eFn, globs := by rw [eM]; exact addrs_nodup _ _, func := ?_, own := ?_, exps := ?_, glob := ?_ }
     · rw [eS]
       simp only [storeOf, tempGlobals, List.map_nil, List.append_nil, List.append_assoc]
       exact ⟨rfl, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, rfl, rfl⟩
@@ -458,6 +459,10 @@ theorem IsI.get {m : module} {mi : moduleinst} {V : store} (h : IsI m mi V) {k :
   obtain ⟨fi, h1, h2⟩ := hs.func k f hf
   have ha : (iM A m).FUNCS[k]? = some (A.FUNCS.length + k) := by rw [hs.funcs]; exact addrs_get hk
   exact ⟨_, fi, ha, (h3 _ (List.mem_of_getElem? ha)).trans h1, h2⟩
+
+/-- 인스턴스의 전역 변수들은 서로 다른 칸이다 -/
+theorem IsI.globs {m : module} {mi : moduleinst} {V : store} (h : IsI m mi V) : mi.GLOBALS.Nodup := by
+  obtain ⟨A, hs, rfl, -⟩ := h; exact hs.globs
 
 theorem fnFacts_at {m : module} {ts : List (List valtype × List valtype)} (ht : tysI m ts = true)
     {k : Nat} {x : idx} {vts : List valtype} {body : List instr} {t1 t2 : List valtype} {ds : List (Option val)}

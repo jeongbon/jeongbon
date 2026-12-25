@@ -35,7 +35,7 @@ theorem TW.imp {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning 
 end Jeongbon.Logic.Conc
 
 namespace Jeongbon.Assemble
-open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode
+open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode Jeongbon.Lib
 
 section
 variable (I : Impl) (m : module) (S : ConcSpec) (mt : memtype) (U : Type) [RA U]
@@ -52,7 +52,7 @@ structure InstProof where
   noTrap : ∀ nm args, ¬ S.mayTrap nm args
   /-- 쉬는 인스턴스: 그 전역과 표, 공유 메모리의 모양 (함수 표는 따로 지켜진다) -/
   Base : moduleinst → store → Prop
-  baseV : ∀ mi s s', Base mi s → Virt s s' → Base mi s'
+  baseV : ∀ mi s s', IsI m mi s → Base mi s → Virt s s' → Base mi s'
   imps : importsLen m = 1 := by kernel_rfl
   shr : isShared (memInit mt) = true := by rfl
   inst : ∀ A, (cinst A ix1 m).isSome = true
@@ -80,6 +80,35 @@ structure InstProof where
         (args.map val.to_instr ++ [.«REF.FUNC_ADDR» fa, .CALL_REF yy])
 
 end
+
+/-! ## 갓 만든 것에 대한 사실 -/
+
+/-- 새 인스턴스의 전역 `j`의 처음 값 (커널 계산으로 닫는다) -/
+theorem IShape.glob' {m : module} {A : store} (h : IShape m A) (j : Nat) {v : val} (hv : ((globalsOf m)[j]?.bind fun g => cval [] (gexpr g)) = some v) :
+    sgval (iS A m) (iM A m) (.«%» j) = some v := by
+  obtain ⟨g, h1, h2⟩ := Option.bind_eq_some_iff.1 hv; exact h.glob j g v h1 h2
+
+/-- 갓 만든 공유 메모리는 모두 0이다 -/
+theorem fresh_mem {m : module} {mi : moduleinst} {s : store} {mt : memtype} (hI : IsI m mi s) (h : s.MEMS = [memInit mt]) (hs : isShared (memInit mt) = true) :
+    Shr s 0 ∧ (smbytes s mi x0).length = (memInit mt).BYTES.length ∧ ∀ k e, sld k s mi x0 e = 0 := by
+  have hb : smbytes s mi x0 = (memInit mt).BYTES := by
+    unfold smbytes; rw [show uval x0 = 0 from rfl, hI.mem0]; simp only [h]; rfl
+  refine ⟨by unfold Shr; rw [h]; exact hs, by rw [hb], fun k e => ?_⟩
+  unfold sld
+  rw [hb]
+  refine zb_iff.2 fun b hb => ?_
+  have h1 := List.mem_of_mem_drop (List.mem_of_mem_take hb)
+  obtain ⟨at', ⟨⟨i⟩, j⟩, sh⟩ := mt
+  rw [List.eq_of_mem_replicate h1]; rfl
+
+/-- 나중 인스턴스가 보는 메모리: 크기와 공유 여부는 처음 그대로다 -/
+theorem later_mem {m : module} {mi : moduleinst} {s : store} {mt : memtype} (hI : IsI m mi s) (h : MV [memInit mt] s.MEMS) (hs : AllSh s.MEMS) :
+    Shr s 0 ∧ (smbytes s mi x0).length = (memInit mt).BYTES.length := by
+  have hl : 0 < s.MEMS.length := by rw [← h.1]; simp
+  have h0 := List.getElem?_eq_getElem hl
+  refine ⟨by unfold Shr; rw [h0]; exact hs _ (List.getElem_mem hl), ?_⟩
+  unfold smbytes; rw [show uval x0 = 0 from rfl, hI.mem0]; simp only [h0]
+  exact (h.2 0 _ _ rfl h0).2.symm
 
 theorem emptyInst_sub (mi : moduleinst) : SubM emptyInst mi := by constructor <;> (intro a h; cases h)
 
@@ -109,7 +138,7 @@ def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : T
     sep := True
     noTrap := fun _ => P.noTrap
     Base := fun mi s => IsI m mi s ∧ P.Base mi s
-    baseV := fun mi s s' h hv => ⟨h.1.keep (virt_FUNCS hv), P.baseV mi s s' h.2 hv⟩
+    baseV := fun mi s s' h hv => ⟨h.1.keep (virt_FUNCS hv), P.baseV mi s s' h.1 h.2 hv⟩
     xs0 := [.mem mt], s1 := B0 mt, as0 := [.MEM 0]
     alloc0 := by rw [(resolve_mem P.imps mt).1]; exact alloc_mem mt
     s0 := iS (B0 mt) m, f0 := ⟨[], iM (B0 mt) m⟩, is0 := P.is0

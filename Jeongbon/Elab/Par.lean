@@ -1,4 +1,6 @@
 import Jeongbon.Rules.ParFn
+import Jeongbon.Rules.Word
+import Jeongbon.Rules.Tab
 import Jeongbon.Elab.Infer
 
 /-!
@@ -50,6 +52,17 @@ theorem splice_len' (l : List byte) (ea : Nat) (bs : List byte) : (splice l ea b
         have := (List.getElem?_eq_some_iff.mp hb).1
         rw [hb]; simp [this, isShared]
       · simp [e]
+
+theorem sgSet_mems {S : store} {m : moduleinst} {x : idx} {v : val} : (sgSet S m x v).MEMS = S.MEMS := by unfold sgSet; split <;> (try split) <;> rfl
+theorem stabSet_mems {S : store} {m : moduleinst} {x : idx} {ea : Nat} {rs : List ref} : (stabSet S m x ea rs).MEMS = S.MEMS := by unfold stabSet; split <;> (try split) <;> rfl
+theorem stabPut_mems {S : store} {m : moduleinst} {x : idx} {t : tableinst} : (stabPut S m x t).MEMS = S.MEMS := by unfold stabPut; split <;> rfl
+theorem sgrowt_mems {S : store} {m : moduleinst} {x : idx} {n : Nat} {v : ref} : (sgrowt S m x n v).MEMS = S.MEMS := by unfold sgrowt; split <;> (try exact stabPut_mems) <;> rfl
+theorem selemDrop_mems {S : store} {m : moduleinst} {y : idx} : (selemDrop S m y).MEMS = S.MEMS := by unfold selemDrop; split <;> (try split) <;> rfl
+theorem sdataDrop_mems {S : store} {m : moduleinst} {y : idx} : (sdataDrop S m y).MEMS = S.MEMS := by unfold sdataDrop; split <;> (try split) <;> rfl
+@[simp] theorem shr_sgSet {S : store} {m : moduleinst} {x : idx} {v : val} {a : Nat} : Shr (sgSet S m x v) a ↔ Shr S a := by unfold Shr; rw [sgSet_mems]
+
+theorem len_sgSet {S : store} {mi m : moduleinst} {x y : idx} {v : val} : (smbytes (sgSet S m y v) mi x).length = (smbytes S mi x).length := by
+  unfold smbytes; rw [sgSet_mems]
 
 theorem len_smemSet' {S : store} {mi : moduleinst} {x y : idx} {ea : Nat} {bs : List byte} :
     (smbytes (smemSet S mi x ea bs) mi y).length = (smbytes S mi y).length := by
@@ -171,6 +184,20 @@ theorem bval_zero {S : store} {mi : moduleinst} {a e k : Nat} (hm : mi.MEMS[0]? 
   simp only [Option.map_some, Option.some.injEq]
   exact hz _ (List.getElem_mem _)
 
+/-- 저장소의 단어를 불변식의 위치로 본 것 -/
+theorem word_at {S : store} {mi : moduleinst} {y : ILoc} (hm : mi.MEMS[0]? = some y.a) (hl : y.off + y.len ≤ (smbytes S mi x0).length) :
+    (∀ i, inY y i → bval S y.a i = some ((bval S y.a i).getD 0)) ∧ yv y (fun i => (bval S y.a i).getD 0) = sld y.len S mi x0 y.off := by
+  have hx : maddr ⟨[], mi⟩ x0 = some y.a := by unfold maddr; rw [uNval_uval]; exact hm
+  have h1 : ∀ i, inY y i → bval S y.a i = some ((bval S y.a i).getD 0) := fun i hi => by
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (bval_some hm (S := S) (k := i) (by have := hi.2; omega))
+    rw [hv]; rfl
+  refine ⟨h1, ?_⟩
+  rw [← sld_slice hx S y.off y.len]
+  rw [smbytes_bytesOf hx] at hl
+  refine yv_ldv (slice_len hl) fun i hi => ?_
+  rw [← bval_slice hi]
+  exact h1 _ ⟨by omega, by omega⟩
+
 /-- 가상 변화는 길이와 공유 여부를 지킨다 -/
 theorem virt_facts {S S' : store} {mi : moduleinst} {a : Nat} (hm : mi.MEMS[0]? = some a) (hV : Virt S S') (hs : Shr S a) :
     Shr S' a ∧ (smbytes S' mi x0).length = (smbytes S mi x0).length := by
@@ -180,6 +207,9 @@ theorem virt_facts {S S' : store} {mi : moduleinst} {a : Nat} (hm : mi.MEMS[0]? 
   have e2 := smbytes_bytesOf hx (S := S')
   simp only at e1 e2
   rw [e1, e2]; exact (virt_len hV a).symm
+
+theorem virt_sgval {S S' : store} (hV : Virt S S') (mi : moduleinst) (x : idx) : sgval S' mi x = sgval S mi x := by
+  unfold sgval; rw [hV.pm]
 
 section
 variable {S : ConcSpec} {U : Type} [RA U] {kp : Prop} {c : Option Cls} {r : TR S.A U} {S0 S1 : store} {f : frame} {x : idx} {a dp : Nat}
@@ -192,6 +222,10 @@ theorem acc_rt {ea n : Nat} {w : Bool} (hx : f.MODULE.MEMS[uval x]? = some a) (h
 
 theorem keep_rt {f' : frame} {ea : Nat} {bs : List byte} (hx : f.MODULE.MEMS[uval x]? = some a) (hsh : Shr S1 a) :
     Keep (Rd S kp r c S0 dp).down (.«%;%» S1 f) (.«%;%» (smemSet S1 f.MODULE x ea bs) f') := .inr (.of_virt (virt_smemSet hx hsh))
+
+/-- 메모리 밖의 것(전역, 표, 세그먼트)은 그 인스턴스를 부르는 스레드의 것이라 마음대로 바꾼다 (시작 함수이거나 인스턴스가 스레드마다일 때, `kp = False`) -/
+theorem keep_loc {f' : frame} {S2 : store} (h : S2.MEMS = S1.MEMS) : Keep (Rd S False r c S0 dp).down (.«%;%» S1 f) (.«%;%» S2 f') :=
+  .inr ⟨fun a => by show (bytesOf S2 a).length = (bytesOf S1 a).length; unfold bytesOf; rw [h], fun a => by show Shr S2 a ↔ Shr S1 a; unfold Shr; rw [h], fun h => h.elim⟩
 
 theorem mayWrite_rt (hx : f.MODULE.MEMS[uval x]? = some a) : MayWrite (Rd S kp r c S0 dp).down f.MODULE x (Shr · a) :=
   ⟨fun _ _ _ h => .of_virt (virt_smemSet hx h), fun _ _ _ h => shr_smemSet.2 h⟩
@@ -209,15 +243,16 @@ macro_rules
   | `(tactic| tw_pi) => `(tactic| first
       | assumption
       | (intros; exact πall_own (by assumption))
-      | (intro _k _h1 _h2; simp only [TR.lock, TR.unlock, callR, rng_iff, inY] at *; first | (rw [if_pos (by omega)]) | (simp; omega))
+      | (intro _k _h1 _h2; simp only [TR.lock, TR.unlock, callR, instR, rng_iff, inY] at *; first | (rw [if_pos (by omega)]) | (simp; omega))
       | (intro _k _h1 _h2; apply_assumption <;> omega))
 
 macro_rules
   | `(tactic| wpe_hook) => `(tactic| first
       | (refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done)
-      | (refine keep_rt (mem_x0 (by assumption)) ?_; (try simp only [shr_smemSet]); assumption)
+      | (refine keep_rt (mem_x0 (by assumption)) ?_; (try simp only [shr_smemSet, shr_sgSet]); assumption)
+      | exact keep_loc (by simp only [sgSet_mems, stabSet_mems, stabPut_mems, sgrowt_mems, selemDrop_mems, sdataDrop_mems])
       | exact mayWrite_rt (mem_x0 (by assumption))
-      | (with_reducible refine shr_of ?_; (try simp only [shr_smemSet]); assumption)
+      | (with_reducible refine shr_of ?_; (try simp only [shr_smemSet, shr_sgSet]); assumption)
       | (intro _i _hi; refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done))
 
 /-! ## 원자 명령의 규칙을 고르는 전술 -/
@@ -275,7 +310,7 @@ def twOp : TacticM Expr := do
 syntax "tw_side" : tactic
 macro_rules
   | `(tactic| tw_side) => `(tactic| (
-      (try simp only [shr_smemSet, len_smemSet'])
+      (try simp only [shr_smemSet, len_smemSet', shr_sgSet, len_sgSet])
       first
       | with_reducible assumption
       | with_reducible rfl
@@ -287,12 +322,12 @@ macro_rules
       | (intros; simp [sdepth]; omega)
       | exact πs_of (by assumption) (by assumption)
       | tw_pi
-      | (intro _i _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; done)
-      | (intro _i _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; omega)
-      | (intro _a _k _q _h; simp [callR, TR.lock, TR.unlock, TR.owe, rng] at _h; done)
-      | (intro _a _k _q _h; (try simp only [shr_smemSet]); simp [callR, TR.lock, TR.unlock, TR.owe, rng] at _h; obtain ⟨⟨_e, _⟩, _⟩ := _h; subst _e; assumption)
+      | (intro _i _h; simp [callR, instR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; done)
+      | (intro _i _h; simp [callR, instR, TR.lock, TR.unlock, TR.owe, rng, inY] at _h ⊢; omega)
+      | (intro _a _k _q _h; simp [callR, instR, TR.lock, TR.unlock, TR.owe, rng] at _h; done)
+      | (intro _a _k _q _h; (try simp only [shr_smemSet, shr_sgSet]); simp [callR, instR, TR.lock, TR.unlock, TR.owe, rng] at _h; obtain ⟨⟨_e, _⟩, _⟩ := _h; subst _e; assumption)
       | (intros; rfl)
-      | (simp [callR, TR.lock, TR.unlock, TR.owe]; done)
+      | (simp [callR, instR, TR.lock, TR.unlock, TR.owe]; done)
       | (intro _ _h; simp only [rng_iff] at _h; simp [*]; omega)
       | wpe_side
       | (simp (disch := wpe_mem) only [wpe_ld]; first | done | rfl)
@@ -353,7 +388,7 @@ macro "tw_lock_side" : tactic => `(tactic| (
     case hk' => exact fun _ => rfl
     all_goals (try case htok => first | assumption | (intro _; rfl) | (intro _h; cases _h; done))
     all_goals (try dsimp only [uval])
-    case hkn => first | with_reducible assumption | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
+    case hkn => first | with_reducible assumption | rfl | (simp [callR, instR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
     any_goals (tw_is_side; tw_side)))
 
 open Lean Meta Elab Tactic in
@@ -381,6 +416,16 @@ elab "tw_atom " L:term : tactic => withMainContext do
     tw_lock_side
     any_goals (tw_flat)
     any_goals (first | (intro _h; exact absurd rfl _h) | (intro _h; exact absurd _h (by decide)) | skip))))
+
+open Lean Meta Elab Tactic in
+/-- 공유 단어(`WordAt`)에 하는 원자 명령 하나. 남는 목표 `ok`: 읽은 값 `w`에서 불변식을 다시 세우고(호출이 일어난 것으로 해도 된다) 이어 간다. -/
+elab "tw_shared " W:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let v ← twAtV
+  evalTactic (← `(tactic| (
+    apply tw_shared $W $v (by assumption) (by assumption) ?hx ?hkn ?hsh ?hb ?πy ?πs ?hd ?ok
+    tw_lock_side
+    any_goals (tw_flat))))
 
 open Lean Meta Elab Tactic in
 /-- 락 단어에서 `memory.atomic.wait32`. 남는 목표: `ne`(값이 달라 바로 돌아옴), `woke`(깨어남, 빚을 진다), `late`(제한 시간이 지남; 제한이 없으면 저절로 닫힌다). -/
@@ -450,7 +495,7 @@ def twUnlock (L a' : Term) (ret : Option Term) : TacticM Unit := withMainContext
     case hfo => tw_focus
     case hk' => first | rfl | exact fun _ => rfl
     all_goals (try dsimp only [uval])
-    case hkn => first | with_reducible assumption | rfl | (simp [callR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
+    case hkn => first | with_reducible assumption | rfl | (simp [callR, instR, TR.lock, TR.unlock, TR.owe, kn0]; rfl) | assumption
     case htok => first | (intro _; rfl) | assumption | (intro _h; cases _h)
     case' hlin => first | with_reducible assumption | rfl | (simp only [↓reduceIte]; refine $lin)
     any_goals (tw_is_side; tw_side)
