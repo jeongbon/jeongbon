@@ -444,15 +444,15 @@ theorem hostM_conc (hx : M.xs0 = []) (hs : ¬ M.sep) {w : Jeongbon.World Ev} (h 
   intro hi ev hal
   rcases h hi ev hal with ⟨h1, h2⟩ | ⟨t, i, nm, args, h1, h2, h3, h4⟩ | h1
   · exact .inl ⟨by rw [hx]; exact h1, h2⟩
-  · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun h => absurd h hs⟩))
+  · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun h => absurd h hs, fun h => absurd h hs⟩))
   · exact .inr (.inr (.inr h1))
 
-theorem hostM_inst {mt : memtype} (hx : M.xs0 = [.mem mt]) (hs : M.sep) {w : Jeongbon.World Ev} (h : InstHost S mt w) : HostM M w := by
+theorem hostM_inst {mt : memtype} (hx : M.xs0 = [.mem mt]) (hs : M.sep) {w : Jeongbon.World Ev} (h : InstHost S mt M.cap w) : HostM M w := by
   intro hi ev hal
-  rcases h hi ev hal with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨t, i, nm, args, h1, h2, h3, h4, h5⟩ | h1
+  rcases h hi ev hal with ⟨h1, h2⟩ | ⟨h1, h2, h3⟩ | ⟨t, i, nm, args, h1, h2, h3, h4, h5, h6⟩ | h1
   · exact .inl ⟨by rw [hx]; exact h1, h2⟩
-  · exact .inr (.inl ⟨hs, h1, h2⟩)
-  · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun _ => h5⟩))
+  · exact .inr (.inl ⟨hs, h1, h2, h3⟩)
+  · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun _ => h5, fun _ => h6⟩))
   · exact .inr (.inr (.inr h1))
 
 end
@@ -485,13 +485,13 @@ theorem verified_conc {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype}
     · exact answered_conc P h1 h2
 
 /-- **스레드마다 인스턴스를 만드는 모듈의 최종 정리** -/
-theorem verified_inst {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype} {S : ConcSpec} {mm : memtype} {build : Build} {U : Type} [RA U]
+theorem verified_inst {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype} {S : ConcSpec} {mm : memtype} {build : Build} {cap : Option Nat} {U : Type} [RA U]
     (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mt)
-    (hM : ∀ I, ∃ M : ConcMod I m S U, M.xs0 = [.mem mm] ∧ M.sep) : Wasm.Verified b (instSpec S mm build) := by
+    (hM : ∀ I, ∃ M : ConcMod I m S U, M.xs0 = [.mem mm] ∧ M.sep ∧ M.cap = cap) : Wasm.Verified b (instSpec S mm build cap) := by
   intro I
   subst he
   obtain ⟨hB, hu⟩ := decode_spec hv.1 (allB_bytes b)
-  obtain ⟨P, hx0, hns⟩ := hM I
+  obtain ⟨P, hx0, hns, rfl⟩ := hM I
   refine ⟨⟨m, hB⟩, fun m' hm => ?_⟩
   obtain rfl := hu m' hm
   refine ⟨⟨_, hv.2⟩, ⟨⟨⟨0, S.depth + 1, .weak⟩, quietWorld⟩, ?_, observe_idle _ _⟩, ?_⟩
