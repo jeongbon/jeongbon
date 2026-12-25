@@ -181,14 +181,14 @@ section
 variable {m2 : List Val → Mp} {Nx : Option Λ → List Val → Nat × Nat × Nat → Chan Λ → Prop}
 
 /-- 답을 받고 이어 간다 -/
-theorem cont_run (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s) (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
+theorem cont_run (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s) (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     (hk : ∀ l got ev c' W s, Nx l got ev c' → Run K cf d (m2 got) t { rs with cs := c' :: rest } W s → Q0 [(.i32, ev.2.2)] r W s) :
     ContN Q0 (cf.sts d calls) cf.Os c1.b (rest ++ (Q.map kv).flatMap (·.2.cs)) Nx Wb m1 r := by
   intro l got ev c' W s h1 h2
-  exact hk l got ev c' W s h1 ⟨Q, calls, Wb, h.chan (cs := c' :: rest) (gk l got ev c' h1), h2.mono fun g => hm got g _⟩
+  exact hk l got ev c' W s h1 ⟨Q, calls, Wb, h.chan (cs := c' :: rest) (gk l got ev c' h1), h2.mono fun g => hm _ _ _ _ h1 g _⟩
 
 /-- import 안에서 자도 된다 -/
-theorem slp_run [Inhabited U] (hS : c1.Slp cw) (hr : r.me = none) (hso : r.solo = true) (has : r.ex.ft.async_ = true) (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s)
+theorem slp_run [Inhabited U] (hS : c1.Slp cw) (hr : r.me = none) (hso : r.solo = true) (has : r.ex.ft.async_ = true) (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s)
     (h : Bk K cf d m (some (r.task + 2)) [(r.task, rs)] Q calls Wb) (gw : Gds K cf d m1 rs.pr (cw :: rest)) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     (hk : ∀ l got ev c' W s, Nx l got ev c' → Run K cf d (m2 got) r.task { rs with cs := c' :: rest } W s → Q0 [(.i32, ev.2.2)] r W s) :
     c1.Slp cw ∧ (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ gh, (∀ W s, Chs (cf.sts d calls) cf.Os (cw :: (rest ++ (Q.map kv).flatMap (·.2.cs))) { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable c1.a)⟩) } m1 W s → Inv K cf W s) ∧
@@ -214,7 +214,7 @@ theorem slp_run [Inhabited U] (hS : c1.Slp cw) (hr : r.me = none) (hso : r.solo 
 
 /-- **기다리는 읽기와 쓰기** -/
 theorem run_copy [Inhabited U] (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest } W s) (ht : r.task = t) (hr : r.me = none) (hso : r.solo = true) (has : r.ex.ft.async_ = true) {st rd : Bool} {ty : Option ValType} {cc : Canon} {xs : List (CoreValType × Nat)} (hcc : cc.cx.async_ = false)
-    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (copyP st rd ty cc xs)) (hT : c1.Tk Nx) (hS : c1.Slp cw) (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s)
+    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (copyP st rd ty cc xs)) (hT : c1.Tk Nx) (hS : c1.Slp cw) (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s)
     (g1 : Gds K cf d m1 rs.pr (c1 :: rest)) (gw : Good K cf d m1 rs cw) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     (hk : ∀ l got ev c' W s, Nx l got ev c' → Run K cf d (m2 got) t { rs with cs := c' :: rest } W s → Q0 [(.i32, ev.2.2)] r W s) : CopyOk E K (Inv K cf) cn st rd ty cc xs r W s Q0 := by
   subst ht
@@ -226,7 +226,7 @@ theorem run_copy [Inhabited U] (ho : CfOk K cf) (h : Run K cf d m t { rs with cs
 
 /-- **기다리지 않는 읽기와 쓰기** -/
 theorem run_copyA (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest } W s) (ht : r.task = t) {st rd : Bool} {ty : Option ValType} {cc : Canon} {xs : List (CoreValType × Nat)} (hcc : cc.cx.async_ = true)
-    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (copyP st rd ty cc xs)) (hT : c1.Tk Nx) (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s)
+    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (copyP st rd ty cc xs)) (hT : c1.Tk Nx) (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s)
     (g1 : Gds K cf d m1 rs.pr (c1 :: rest)) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     (hb : ∀ W s, Run K cf d m1 t { rs with cs := c1 :: rest } W s → Q0 [(.i32, BLOCKED)] r W s)
     (hk : ∀ l got ev c' W s, Nx l got ev c' → Run K cf d (m2 got) t { rs with cs := c' :: rest } W s → Q0 [(.i32, ev.2.2)] r W s) : CopyOk E K (Inv K cf) cn st rd ty cc xs r W s Q0 := by
@@ -240,7 +240,7 @@ theorem run_copyA (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest
 
 /-- **기다리는 취소** -/
 theorem run_cancel [Inhabited U] (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest } W s) (ht : r.task = t) (hr : r.me = none) (hso : r.solo = true) (has : r.ex.ft.async_ = true) {st rd : Bool} {ty : Option ValType} {xs : List (CoreValType × Nat)}
-    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (cancelP st rd ty false xs)) (hT : c1.Tk Nx) (hS : c1.Slp cw) (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s)
+    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (cancelP st rd ty false xs)) (hT : c1.Tk Nx) (hS : c1.Slp cw) (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s)
     (g1 : Gds K cf d m1 rs.pr (c1 :: rest)) (gw : Good K cf d m1 rs cw) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     (hk : ∀ l got ev c' W s, Nx l got ev c' → Run K cf d (m2 got) t { rs with cs := c' :: rest } W s → Q0 [(.i32, ev.2.2)] r W s) : CancelOk E K (Inv K cf) cn st rd ty false xs r W s Q0 := by
   subst ht
@@ -252,7 +252,7 @@ theorem run_cancel [Inhabited U] (ho : CfOk K cf) (h : Run K cf d m t { rs with 
 
 /-- **기다리지 않는 취소** -/
 theorem run_cancelA (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest } W s) (ht : r.task = t) {st rd : Bool} {ty : Option ValType} {xs : List (CoreValType × Nat)}
-    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (cancelP st rd ty true xs)) (hT : c1.Tk Nx) (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s)
+    (hG : ∀ hd, (∀ p ∈ rs.hs, hd p.1 = some p.2) → c.Go K cn c1 m m1 hd s (· = c.a) hd id (cancelP st rd ty true xs)) (hT : c1.Tk Nx) (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s)
     (g1 : Gds K cf d m1 rs.pr (c1 :: rest)) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     (hb : ∀ W s, Run K cf d m1 t { rs with cs := c1 :: rest } W s → Q0 [(.i32, BLOCKED)] r W s)
     (hk : ∀ l got ev c' W s, Nx l got ev c' → Run K cf d (m2 got) t { rs with cs := c' :: rest } W s → Q0 [(.i32, ev.2.2)] r W s) : CancelOk E K (Inv K cf) cn st rd ty true xs r W s Q0 := by
@@ -265,10 +265,10 @@ theorem run_cancelA (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: re
   exact fun W s h => hb W s ⟨Q, calls, Wb, b1, h⟩
 
 /-- **콜백으로 온 사건을 받는다** -/
-theorem run_take (h : Run K cf d m1 t { rs with cs := c1 :: rest } W s) (hT : c1.Tk Nx) (hm : ∀ got g s, m1 (upd g c1.b got) s → m2 got g s) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
+theorem run_take (h : Run K cf d m1 t { rs with cs := c1 :: rest } W s) (hT : c1.Tk Nx) (hm : ∀ l got ev c', Nx l got ev c' → ∀ g s, m1 (upd g c1.b got) s → m2 got g s) (gk : ∀ l got ev c', Nx l got ev c' → Gds K cf d (m2 got) rs.pr (c' :: rest))
     {T : Prop} {tk : Nat → Prop} {Q1 : Nat × Nat × Nat → HV → Prop} (hk : ∀ l got ev c' V, Nx l got ev c' → Run K cf d (m2 got) t { rs with cs := c' :: rest } { W with V := V } s → Q1 ev V) : TakeEv W.V T tk c1.a Q1 := by
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
-  exact chs_take (cs := rest ++ (Q.map kv).flatMap (·.2.cs)) hT h2 fun l got ev c' V a1 a2 => hk l got ev c' V a1 ⟨Q, calls, Wb, h1.chan (rs := { rs with cs := c1 :: rest }) (cs := c' :: rest) (gk l got ev c' a1), a2.mono fun g => hm got g _⟩
+  exact chs_take (cs := rest ++ (Q.map kv).flatMap (·.2.cs)) hT h2 fun l got ev c' V a1 a2 => hk l got ev c' V a1 ⟨Q, calls, Wb, h1.chan (rs := { rs with cs := c1 :: rest }) (cs := c' :: rest) (gk l got ev c' a1), a2.mono fun g => hm _ _ _ _ a1 g _⟩
 end
 
 /-- **끝을 버린다**. 버린 뒤의 채널 `c1`을 아직 쥐고 있다: 명세의 장부에 대해 아는 것이 남는다 -/
