@@ -780,7 +780,7 @@ theorem w_wait {tk th} (h : Wk (K := K) a tk th W ⟨q, hs, L, d, none⟩) (hs0 
           dsimp only at h8 h9
           rw [et] at h9
           unfold HState.hasPendingCancel at h8; rw [h9] at h8; simpa using h8
-        · exact .inl (h7 _ rfl)
+        · exact .inl (h7.1 _ rfl)
       have hb2 := hb'.unpark hl (by rintro _ _ _ _ ⟨⟩; simp)
       refine hk W' _ _ s' false tk' hI' hs0' (by rw [hb'.gs, hl]; rfl) hso hch (hh.imp_left (holds_wake _ _ _)) (by simp) ?_
       have hn := hsl.le

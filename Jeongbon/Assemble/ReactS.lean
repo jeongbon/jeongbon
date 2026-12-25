@@ -221,9 +221,11 @@ def Pick (L : Nat → Option (Memo E.C G)) (P : CW E.C G → store → Prop) : P
 /-- **표준 불변식** -/
 def stdS : Sys E.C (Memo E.C G) where
   J L q hs s := ∃ W P, q = .up W.w ∧ Base E K W L hs none ∧ Pick I L P ∧ P W s
-  Rs i l _ hs _ := match l with
+  Rs L i l q hs s := match l with
     | .wait _ _ tk th => hs.threadReady i = true ∨ (tk.state = .INITIAL ∧ side th = false ∧ hs.hasPendingCancel th.task = true) ∨
-        ∃ t, hs.thread? i = some t ∧ t.ready = none ∧ (side t = true → t.index ≠ none) ∧ ∀ r, th.ready = some r → r.holds hs = true
+        ∃ t, hs.thread? i = some t ∧ t.ready = none ∧ (side t = true → t.index ≠ none) ∧ (∀ r, th.ready = some r → r.holds hs = true) ∧
+          -- 멈춰 선 스레드를 바로 깨운다: 깨울 때가 되었다고 불변식이 말한다
+          ∃ W, q = .up W.w ∧ Base E K W L hs none ∧ I { W with pk := upd W.pk i ((W.pk i).map fun _ => false) } s
     | _ => False
   Rq L := ∀ i so φ tk th, L i ≠ some (.turn so φ tk th)
 

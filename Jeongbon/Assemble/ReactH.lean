@@ -58,7 +58,7 @@ def ImpOk (im : Import) (cn : Canon) (xs : List (CoreValType × Nat)) (r : CS) (
   | .threadIndex => ThrIdxOk E r W s Q
   | .threadNewIndirect tb b => ThrNewOk E K I tb b xs r W s Q
   | .threadResumeLater => ResLaterOk E xs r W s Q
-  | .threadSuspend => Slp E I r W s true Q
+  | .threadSuspend => Slp E I r W s true none Q
   | .threadSuspendThenResume => ThenResOk E I false xs r W s Q
   | .threadYieldThenResume => ThenResOk E I true xs r W s Q
   | .threadSuspendThenPromote => ThenProOk E I false xs r W s Q

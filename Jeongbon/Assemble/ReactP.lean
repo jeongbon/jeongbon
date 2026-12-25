@@ -60,17 +60,17 @@ theorem kok_of {E : Env0} {fs : List CFn} (hn : (fs.map (·.name)).Nodup)
 section
 variable {E : Env0} {K : Contracts} {G : Type} {I : CW E.C (WT G) → store → Prop}
 
-/-- 바깥을 부르는 코어 export의 계약에서 -/
-theorem core_of {nm : String} {vs : List val} {r : CS} {W : CW E.C (WT G)} {s : store} {Post : List val → CS → CW E.C (WT G) → store → Prop} {fa : Nat} {t1 t2 : List valtype} {T : Prop} {k n : Nat}
-    (hf : FnAt E nm fa t1 t2) (hT : T → CanTrap E W) (hk : k ≤ E.C.depth) {Pre' : Bool → Wd E.C (Memo E.C (WT G)) → store → List val → Prop}
+/-- 바깥을 부르는 코어 함수(export 이름이나 주소)의 계약에서 -/
+theorem core_at {t : String ⊕ Nat} {vs : List val} {r : CS} {W : CW E.C (WT G)} {s : store} {Post : List val → CS → CW E.C (WT G) → store → Prop} {fa : Nat} {t1 t2 : List valtype} {T : Prop} {k n : Nat}
+    (h4 : match t with | .inl nm => expB E.mi.EXPORTS nm fa = true | .inr f => f = fa) (hf : (∃ fi, E.F[fa]? = some fi) ∧ E.tys[fa]? = some (t1, t2)) (hT : T → CanTrap E W) (hk : k ≤ E.C.depth) {Pre' : Bool → Wd E.C (Memo E.C (WT G)) → store → List val → Prop}
     {Post' : Bool → Wd E.C (Memo E.C (WT G)) → store → List val → Wd E.C (Memo E.C (WT G)) → store → List val → Prop}
     (hc : StOk E s → ∀ d, HCon E.I (hostOf E (stdS E K I) (SX E (stdS E K I)) r.a r.ex.canon T) E.names T k fa t1.length n (Pre' d) (Post' d))
     (hp : ∀ d wd, On E K r W d wd → StOk E s → ArgsOk s vs t1 → Pre' d wd s vs)
     (hq : ∀ d wd, On E K r W d wd → ∀ wd' s' vs', Post' d wd s vs wd' s' vs' → (coreResults vs').isSome ∧
       ∃ r' W' d', (d' = true → d = true) ∧ On E K r' W' d' wd' ∧ r'.task = r.task ∧ r'.ex = r.ex ∧ r'.me = r.me ∧ Post vs' r' W' s') :
-    CoreC E K I nm vs r W s Post := by
+    CoreT E K I t vs r W s Post := by
   intro d wd h hs
-  obtain ⟨h4, ⟨fi, h5⟩, h6⟩ := hf
+  obtain ⟨⟨fi, h5⟩, h6⟩ := hf
   refine ⟨fa, fi, t1, t2, T, h4, h5, h6, fun ht => ?_, fun ha => ?_⟩
   · obtain ⟨hs, L, rfl⟩ := h.fr; exact hT ht
   obtain ⟨hl, hv⟩ := args_wf ha
@@ -81,16 +81,24 @@ theorem core_of {nm : String} {vs : List val} {r : CS} {W : CW E.C (WT G)} {s : 
     exact hw_done ⟨.«%;%» h2 frame0_wf, s', _, vs', rfl, by simp, h3, fun h12 => ⟨r', W', d', h7, h8, h9, h10, h10', h12, h11⟩⟩
 
 /-- `jb_co` 계약의 꼴 그대로 -/
+theorem con_at {t : String ⊕ Nat} {vs : List val} {r : CS} {W : CW E.C (WT G)} {s : store} {Post : List val → CS → CW E.C (WT G) → store → Prop} {fa : Nat} {t1 t2 : List valtype} {k n : Nat} {FS : List funcinst} (hFS : E.F = FS)
+    (h4 : match t with | .inl nm => expB E.mi.EXPORTS nm fa = true | .inr f => f = fa) (hf : (∃ fi, E.F[fa]? = some fi) ∧ E.tys[fa]? = some (t1, t2)) (hk : k ≤ E.C.depth) {P : store → List val → Prop} {Q : store → List val → CS → CW E.C (WT G) → store → List val → Prop}
+    (hc : StOk E s → ∀ d : Bool, HCon E.I (hostOf E (stdS E K I) (SX E (stdS E K I)) r.a r.ex.canon False) E.names False k fa t1.length n (fun wd s args => s.FUNCS = FS ∧ On E K r W d wd ∧ P s args)
+      (fun _ s args wd s' vs => s'.FUNCS = FS ∧ ∃ (r' : CS) (W' : CW E.C (WT G)) (d' : Bool), (d' = true → d = true) ∧ On E K r' W' d' wd ∧ r'.task = r.task ∧ r'.ex = r.ex ∧ r'.me = r.me ∧ Q s args r' W' s' vs))
+    (hp : StOk E s → ArgsOk s vs t1 → P s vs) (hq : ∀ r' W' s' vs', Q s vs r' W' s' vs' → r'.task = r.task → r'.ex = r.ex → r'.me = r.me → (coreResults vs').isSome ∧ Post vs' r' W' s') : CoreT E K I t vs r W s Post := by
+  subst hFS
+  refine core_at h4 hf False.elim hk hc (fun d wd h hs ha => ⟨hs.2.2, h, hp hs ha⟩) ?_
+  rintro d wd h wd' s' vs' ⟨-, r', W', d', h1, h2, h3, h4, h4', h5⟩
+  obtain ⟨h6, h7⟩ := hq _ _ _ _ h5 h3 h4 h4'
+  exact ⟨h6, r', W', d', h1, h2, h3, h4, h4', h7⟩
+
+/-- 코어 export: `jb_co` 계약의 꼴 그대로 -/
 theorem core_con {nm : String} {vs : List val} {r : CS} {W : CW E.C (WT G)} {s : store} {Post : List val → CS → CW E.C (WT G) → store → Prop} {fa : Nat} {t1 t2 : List valtype} {k n : Nat} {FS : List funcinst} (hFS : E.F = FS)
     (hf : FnAt E nm fa t1 t2) (hk : k ≤ E.C.depth) {P : store → List val → Prop} {Q : store → List val → CS → CW E.C (WT G) → store → List val → Prop}
     (hc : StOk E s → ∀ d : Bool, HCon E.I (hostOf E (stdS E K I) (SX E (stdS E K I)) r.a r.ex.canon False) E.names False k fa t1.length n (fun wd s args => s.FUNCS = FS ∧ On E K r W d wd ∧ P s args)
       (fun _ s args wd s' vs => s'.FUNCS = FS ∧ ∃ (r' : CS) (W' : CW E.C (WT G)) (d' : Bool), (d' = true → d = true) ∧ On E K r' W' d' wd ∧ r'.task = r.task ∧ r'.ex = r.ex ∧ r'.me = r.me ∧ Q s args r' W' s' vs))
-    (hp : StOk E s → ArgsOk s vs t1 → P s vs) (hq : ∀ r' W' s' vs', Q s vs r' W' s' vs' → r'.task = r.task → r'.ex = r.ex → r'.me = r.me → (coreResults vs').isSome ∧ Post vs' r' W' s') : CoreC E K I nm vs r W s Post := by
-  subst hFS
-  refine core_of hf False.elim hk hc (fun d wd h hs ha => ⟨hs.2.2, h, hp hs ha⟩) ?_
-  rintro d wd h wd' s' vs' ⟨-, r', W', d', h1, h2, h3, h4, h4', h5⟩
-  obtain ⟨h6, h7⟩ := hq _ _ _ _ h5 h3 h4 h4'
-  exact ⟨h6, r', W', d', h1, h2, h3, h4, h4', h7⟩
+    (hp : StOk E s → ArgsOk s vs t1 → P s vs) (hq : ∀ r' W' s' vs', Q s vs r' W' s' vs' → r'.task = r.task → r'.ex = r.ex → r'.me = r.me → (coreResults vs').isSome ∧ Post vs' r' W' s') : CoreC E K I nm vs r W s Post :=
+  con_at hFS hf.ex ⟨hf.fi, hf.ty⟩ hk hc hp hq
 
 theorem carries_wf : ∀ {xs : List (CoreValType × Nat)} {vs : List val}, CarriesAll xs vs → ∀ v ∈ vs, val.wf v
   | xs, vs, ⟨hl, h⟩, v, hv => by

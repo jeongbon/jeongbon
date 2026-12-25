@@ -1,5 +1,5 @@
 import Jeongbon.Tool.Io
-import Jeongbon.Assemble.ReactR
+import Jeongbon.Assemble.ReactX
 
 /-!
 # 상태와 import가 있는 성분의 코어 함수 (무신뢰, design.md 8.12.1)
@@ -15,7 +15,7 @@ import Jeongbon.Assemble.ReactR
 증명 안에서:
 - `co_step (c_<이름> 인자 …)`: 이 성분의 함수 `call`. `co_imp c_<이름>`: import `call`. 남는 목표는 그 import의 의무(`ImpOk`)이고, 이어지는 증명은 그 안에 있다.
 - `co_back`: import의 답을 받아 코드로 돌아온다. `co_end`: 함수 끝.
-- `jb_co_link <Ns>`: 함수마다의 정리 `c_<이름>`을 실제 번호로. `jb_co_module <Ns>`: `kok`, `rinv`, `init_ok`에서 `verified`까지.
+- `jb_co_link <Ns>`: 함수마다의 정리 `c_<이름>`과 타입 `ty_<이름>`을 실제 번호로. `co_run ty_<이름> c_<이름> 인자…`: 주소로 부르는 함수(스레드의 몸). `jb_co_module <Ns>`: `kok`, `rinv`, `init_ok`에서 `verified`까지.
 -/
 
 namespace Jeongbon.Assemble.React
@@ -118,6 +118,15 @@ elab "co_call " a:ident c:ident xs:(ppSpace colGt term:max)* : tactic => withMai
   let W ← Term.exprToSyntax (t.getArg! (n - 3)); let r ← Term.exprToSyntax (t.getArg! (n - 4))
   let I := mkIdent `I; let hN := mkIdent `hN; let kok := mkIdent `kok
   evalTactic (← `(tactic| refine core_con rfl ($a $I _) (Nat.le_of_ble_eq_true rfl) (fun hs d => $c $I $hN hs.2.2 hs.1 ($kok $I $hN) $r $r rfl rfl rfl $W d $xs*) (fun hSt hA => ?pre) ?post))
+
+/-- 주소로 부르는 함수(스레드의 몸)의 목표 `CoreT … (.inr fa) …`를 그 함수의 계약으로: `co_run ty_<함수> c_<함수> 인자…` -/
+elab "co_run " a:ident c:ident xs:(ppSpace colGt term:max)* : tactic => withMainContext do
+  let t ← instantiateMVars (← (← getMainGoal).getType)
+  unless t.isAppOf ``CoreT do throwError "co_run: CoreT 목표가 아님"
+  let n := t.getAppNumArgs
+  let W ← Term.exprToSyntax (t.getArg! (n - 3)); let r ← Term.exprToSyntax (t.getArg! (n - 4))
+  let I := mkIdent `I; let hN := mkIdent `hN; let kok := mkIdent `kok
+  evalTactic (← `(tactic| refine thr_con rfl ($a $I _) (Nat.le_of_ble_eq_true rfl) (fun hs d => $c $I $hN hs.2.2 hs.1 ($kok $I $hN) $r $r rfl rfl rfl $W d $xs*) (fun hSt hA => ?pre) ?post))
 
 end Jeongbon.Assemble.React
 
@@ -302,6 +311,10 @@ elab "jb_co_link " ns:ident : command => do
           ($hK : KOk.{0} $E ($Kt $F $m)) {$(mkIdent `T) : Prop} : $(mkIdent (c.name ++ `Con)) $I $nms $F $m $tys $(mkIdent `T) $(quote (← addr (last c.name))) := by
         useI $I, noHost
         exact $(mkIdent (c.name ++ `ok)) $(mkIdent (nsN ++ `Fn ++ `Index ++ .mkSimple (last c.name))) $args*))
+    let k ← addr (last c.name)
+    elabCommand (← `(command|
+      theorem $(rid (.mkSimple s!"ty_{last c.name}")) ($I : Impl) ($nms : Nat → Option String) : FnTy $E $(quote k) (($tys).getD $(quote k) ([], [])).1 (($tys).getD $(quote k) ([], [])).2 :=
+        .of (m := $(A `M)) rfl $(A `tysOk) rfl))
   for (nm, k) in exs do
     elabCommand (← `(command|
       theorem $(rid (.mkSimple s!"at_{nm.map fun c => if c.isAlphanum then c else '_'}")) ($I : Impl) ($nms : Nat → Option String) : FnAt $E $(quote nm) $(quote k) (($tys).getD $(quote k) ([], [])).1 (($tys).getD $(quote k) ([], [])).2 :=

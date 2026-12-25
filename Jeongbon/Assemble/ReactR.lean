@@ -322,6 +322,20 @@ theorem func_async (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {name : Strin
 
 /-! ## 비동기 export -/
 
+/-- `task.return` (스레드가 여럿일 수 있을 때) -/
+theorem ret_any (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType} {xs : List (CoreValType × Nat)} {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G} (res : List Val) (hrt : ValType.beqList rts r.ex.ft.result = true)
+    (h1 : r.ex.canon.cx.async_ = true ∧ c.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c.cx.mem = 0 ∧ r.ex.canon.cx.mem = 0) (h2 : r.ex.ft.result.all isOne ∧ r.ex.ft.result.length ≤ 16) (hr : Room E W)
+    (hx : (List.zipWith Lib.one r.ex.ft.result res).mapM valNat = some xs) (hf : FitsL AnyH r.ex.ft.result res)
+    (h3 : r.rt W.sh = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res)) (h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } (W3.rtS r) s3) :
+    TaskRetOk E K cn rts c xs r W s Q := by
+  refine ⟨h1.1, hrt, h1.2.1, by rw [h1.2.2.1, h1.2.2.2], hr, ?_⟩
+  obtain ⟨ys, g1, -, g3⟩ := res_one (cx := { c.cx with direction := .lift, scope := r.task }) (M := membytes s E.mi) (b := false) (i := 0) h2.1 hf
+  rw [hx] at g1; cases g1
+  refine (UWP.of (lift_vals (cx := { c.cx with direction := .lift, scope := r.task }) (L := []) (e := false) (vs := res) h0 h1.2.2.1 ?_ (.inr (by simp [SmallB])) (Q := fun a s' => s' = s ∧ a.1 = res) fun ws h => ⟨rfl, same_one h2.1 hf h⟩)).mono ?_
+  · unfold ResAt; rw [if_neg (by rw [ones_len h2.1]; exact Nat.not_lt.mpr h2.2)]; exact g3
+  · rintro ⟨_, _⟩ V2 s2 ⟨rfl, rfl, rfl⟩
+    exact ⟨h3.1, h3.2.1, h3.2.2, h4⟩
+
 /-- `task.return` -/
 theorem ret_one (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType} {xs : List (CoreValType × Nat)} {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G} (res : List Val) (hrt : ValType.beqList rts r.ex.ft.result = true)
     (h1 : r.ex.canon.cx.async_ = true ∧ c.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c.cx.mem = 0 ∧ r.ex.canon.cx.mem = 0) (h2 : r.ex.ft.result.all isOne ∧ r.ex.ft.result.length ≤ 16) (hr : Room E W)
@@ -330,13 +344,7 @@ theorem ret_one (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType
     TaskRetOk E K cn rts c xs r W s Q := by
   have h3 : r.rt W.sh = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res) := by rw [CS.rt_solo hso]; exact h3
   have h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } (W3.rtS r) s3 := by simpa only [CW.rtS_solo hso] using h4
-  refine ⟨h1.1, hrt, h1.2.1, by rw [h1.2.2.1, h1.2.2.2], hr, ?_⟩
-  obtain ⟨ys, g1, -, g3⟩ := res_one (cx := { c.cx with direction := .lift, scope := r.task }) (M := membytes s E.mi) (b := false) (i := 0) h2.1 hf
-  rw [hx] at g1; cases g1
-  refine (UWP.of (lift_vals (cx := { c.cx with direction := .lift, scope := r.task }) (L := []) (e := false) (vs := res) h0 h1.2.2.1 ?_ (.inr (by simp [SmallB])) (Q := fun a s' => s' = s ∧ a.1 = res) fun ws h => ⟨rfl, same_one h2.1 hf h⟩)).mono ?_
-  · unfold ResAt; rw [if_neg (by rw [ones_len h2.1]; exact Nat.not_lt.mpr h2.2)]; exact g3
-  · rintro ⟨_, _⟩ V2 s2 ⟨rfl, rfl, rfl⟩
-    exact ⟨h3.1, h3.2.1, h3.2.2, h4⟩
+  exact ret_any h0 res hrt h1 h2 hr hx hf h3 h4
 
 /-- 콜백이나 코어 함수가 값 하나를 돌려준다 -/
 def Back1 (E : Env0) (I : CW E.C (WT G) → store → Prop) (vs' : List val) (r' : CS) (W' : CW E.C (WT G)) (s' : store) : Prop := ∃ p, p < 2 ^ 32 ∧ vs' = [i32c p] ∧ After E I r' W' s' p
