@@ -46,7 +46,7 @@ theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) 
   have hx : ∀ calls f, prog.next (sts calls f) (.call (t + 1) "count" [.int (n : Nat)]) = sts (CountEx.set calls (t + 1) (some n)) f := fun _ _ => rfl
   rcases hI with (⟨calls, ob, nw, L, h1, h2, h3⟩ | ⟨t', gh, h0, calls, ob, nw, L, h1, h2, h3, h4⟩)
   · have hL' : L (t + 2) = none := by obtain ⟨_, _, _, _, _, rfl⟩ := h3; exact hL
-    refine ⟨fun _ => enter hN hn (h1.set hL' (some n)) hL' (by simp [CountEx.set]) h2 ?_, fun _ => ⟨⟨0, 0, 0, 0, 0, 0⟩, .inl ⟨_, ob, nw + 1, _, h1.push (t := t) ⟨0, 0, 0, 0, 0, 0⟩ hn, h2, ?_⟩⟩⟩
+    refine ⟨fun _ => enter hN (nw := nw) hn (h1.set hL' (some n)) hL' (by simp [CountEx.set]) h2 ?_, fun _ => ⟨⟨0, 0, 0, 0, 0, 0⟩, .inl ⟨_, ob, nw + 1, _, h1.push (t := t) ⟨0, 0, 0, 0, 0, 0⟩ hn, h2, ?_⟩⟩⟩
     · obtain ⟨f, ob', a, b, c, rfl⟩ := h3
       exact ⟨f, ob', a, b, c, rfl⟩
     · obtain ⟨f, ob', a, b, c, rfl⟩ := h3
@@ -56,9 +56,9 @@ theorem run_ok (hN : NamesOk Asm.imps names) : ExpOk (envOf I M prog tys names) 
     have hne : t ≠ t' := by rintro rfl; simp [wr, upd] at hL
     have hL' : L (t + 2) = none := by
       have : upd L (t' + 2) (some (zz t' gh)) (t + 2) = none := hL
-      simpa [upd, show t + 2 ≠ t' + 2 by omega] using this
+      simpa [upd, hne] using this
     refine ⟨fun h => (h (.inr (.inl ⟨rfl, by simp [wr]⟩))).elim, fun _ => ⟨⟨0, 0, 0, 0, 0, 0⟩, .inr ⟨t', gh, h0, _, ob, nw + 1, _, h1.push (t := t) ⟨0, 0, 0, 0, 0, 0⟩ hn, ?_, h3, ?_⟩⟩⟩
-    · simpa [upd, show t' + 2 ≠ t + 2 by omega] using h2
+    · simpa [upd, Ne.symm hne] using h2
     · have e : ∀ x : WT Gh, upd (upd L (t' + 2) (some (zz t' gh))) (t + 2) (some x) = upd (upd L (t + 2) (some x)) (t' + 2) (some (zz t' gh)) := by
         intro x; funext u; simp only [upd]
         by_cases h1 : u = t + 2
