@@ -146,7 +146,7 @@ theorem exp_stream (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e : Export} {cb 
     rw [e3]; rfl
   dsimp only
   rw [e2]
-  refine this.mono fun _ _ _ _ _ _ h rs hrs => ?_
+  refine this.mono fun _ _ _ _ _ _ _ h rs hrs => ?_
   rw [if_neg (by rw [h2.1]; simp), h3]
   exact h.rs rs hrs
 

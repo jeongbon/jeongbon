@@ -141,6 +141,12 @@ theorem cxS_cn {r : CS} {sh} (h : r.solo = (sh r.task).isNone) : ({ r with can :
     | some p => simp [CS.cn, CS.rt, cxSh, h1]
   · exact ⟨rfl, id, h⟩
 
+/-- 스레드가 하나뿐이면 세상이 그대로이다 -/
+theorem CW.rtS_solo {C : RSpec} {G : Type} {W : CW C G} {r : CS} (h : r.solo = true) : W.rtS r = W := by unfold CW.rtS rtSh; rw [h]
+theorem CW.cxS_solo {C : RSpec} {G : Type} {W : CW C G} {r : CS} (h : r.solo = true) : W.cxS r = W := by unfold CW.cxS cxSh; rw [h]
+theorem CS.rt_solo {r : CS} {sh} (h : r.solo = true) : r.rt sh = r.ret := by unfold CS.rt; rw [h]
+theorem CS.cn_solo {r : CS} {sh} (h : r.solo = true) : r.cn sh = r.can := by unfold CS.cn; rw [h]
+
 section
 variable {E : Env0} {K : Contracts} {G : Type} {W W' : CW E.C G} {r : CS} {tk tk' : TaskObj} {th th' : ThreadObj} {a : Nat} {wd : Wd E.C (Memo E.C G)}
 

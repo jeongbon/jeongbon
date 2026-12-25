@@ -20,11 +20,11 @@ section
 variable {E : Env0} {K : Contracts} {G : Type} {I : CW E.C (WT G) → store → Prop}
 
 theorem CoreC.mono {nm : String} {vs : List val} {r : CS} {W : CW E.C (WT G)} {s : store} {P P' : List val → CS → CW E.C (WT G) → store → Prop}
-    (h : CoreC E K I nm vs r W s P) (h1 : ∀ vs' r' W' s', r'.task = r.task → r'.ex = r.ex → P vs' r' W' s' → P' vs' r' W' s') : CoreC E K I nm vs r W s P' := by
+    (h : CoreC E K I nm vs r W s P) (h1 : ∀ vs' r' W' s', r'.task = r.task → r'.ex = r.ex → r'.me = r.me → P vs' r' W' s' → P' vs' r' W' s') : CoreC E K I nm vs r W s P' := by
   intro d wd h2 h3
   refine CallF.mono (.refl _) ?_ (h d wd h2 h3)
-  rintro vs' wd' s' ⟨r', W', d', a1, a2, a3, a4, a5, a6⟩
-  exact ⟨r', W', d', a1, a2, a3, a4, a5, h1 _ _ _ _ a3 a4 a6⟩
+  rintro vs' wd' s' ⟨r', W', d', a1, a2, a3, a4, a4', a5, a6⟩
+  exact ⟨r', W', d', a1, a2, a3, a4, a4', a5, h1 _ _ _ _ a3 a4 a4' a6⟩
 
 theorem moves_quiet (hC : Closed E.C) {φ : CW E.C (WT G) → store → Prop} (hq : ∀ W s, φ W s → Quiet W.V) : Moves E K φ where
   start W s sub x h h1 h2 := by have := (hq W s h).1 _ _ h1; rw [h2] at this; cases this
@@ -111,8 +111,8 @@ def Done (E : Env0) (I : CW E.C (WT G) → store → Prop) (e : Export) (vs' : L
   ∀ rs, coreResults vs' = some rs → Room E W' ∧
     let cx : Opts := { e.canon.cx with direction := .lift, scope := r'.task }
     ∃ res Lr b, ResAt cx MAX_FLAT_RESULTS (membytes s' E.mi) b e.ft.result ((flatN cx MAX_FLAT_RESULTS e.ft.result).zip rs) res Lr ∧ (CanTrap E W' ∨ SmallB Lr) ∧
-      r'.ret = false ∧ W'.V.nb r'.task = 0 ∧ Quiet W'.V ∧
-      ∀ ws, SameL res ws → E.C.ok W'.w (.ret (r'.task + 1) ws) ∧ I { W' with w := E.C.next W'.w (.ret (r'.task + 1) ws), nt := W'.nt - 1 } s'
+      r'.rt W'.sh = false ∧ W'.V.nb r'.task = 0 ∧ Quiet W'.V ∧
+      ∀ ws, SameL res ws → E.C.ok W'.w (.ret (r'.task + 1) ws) ∧ I { W'.rtS r' with w := E.C.next W'.w (.ret (r'.task + 1) ws), nt := W'.nt - 1 } s'
 
 /-- **동기 export**: 평탄하게 오는 인자 -/
 theorem exp_now (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e : Export} (h1 : e.ft.async_ = false) (h2 : e.canon.cx.async_ = false ∧ e.canon.cx.mem = 0) (h3 : e.canon.postReturn = none)
@@ -147,7 +147,7 @@ theorem exp_now (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e
   refine (UWP.of (lower_scalars (cx := { e.canon.cx with direction := .lower, scope := task }) (m := E.mi) h0 h2.2 ⟨h2.2, rfl⟩ hp.1 hp.2 (hm task) hfit none)).mono ?_
   rintro flat V2 s2 ⟨rfl, rfl, h4, h5⟩ vs hv
   rw [fits_ends hfit]
-  refine (hb flat vs h4 h5 hv).mono fun vs' r' W' s' e4 e5 h6 rs hrs => ?_
+  refine (hb flat vs h4 h5 hv).mono fun vs' r' W' s' e4 e5 e5' h6 rs hrs => ?_
   obtain ⟨h7, res, Lr, b, h8, h9, h10, h11, h12, h13⟩ := h6 rs hrs
   rw [if_pos h2.1]
   refine ⟨h7, ?_⟩
@@ -189,14 +189,14 @@ theorem exp_one (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e
       let W0 : CW E.C (WT G) := { W with w := E.C.next W.w (.call (task + 1) nm args) }
       let W1 : CW E.C (WT G) := { W0 with nt := W.nt + 1 }
       Room E W0 ∧ Room E W1 ∧ CoreC E K I e.core (List.zipWith one e.ft.params args) { task := task, ex := e } W1 s fun vs' r' W' s' =>
-        ∃ res, vs' = List.zipWith one e.ft.result res ∧ FitsL AnyH e.ft.result res ∧ Room E W' ∧ r'.ret = false ∧ W'.V.nb r'.task = 0 ∧ Quiet W'.V ∧
-          E.C.ok W'.w (.ret (r'.task + 1) res) ∧ I { W' with w := E.C.next W'.w (.ret (r'.task + 1) res), nt := W'.nt - 1 } s') :
+        ∃ res, vs' = List.zipWith one e.ft.result res ∧ FitsL AnyH e.ft.result res ∧ Room E W' ∧ r'.rt W'.sh = false ∧ W'.V.nb r'.task = 0 ∧ Quiet W'.V ∧
+          E.C.ok W'.w (.ret (r'.task + 1) res) ∧ I { W'.rtS r' with w := E.C.next W'.w (.ret (r'.task + 1) res), nt := W'.nt - 1 } s') :
     ExpOk E K I nm e := by
   refine exp_now hC h0 h1 h2 h3 hp hq (fun o => by rw [ones_len h4.1]; exact h4.2.2.1) fun W s task args a1 a2 a3 a4 a5 => ?_
   obtain ⟨b1, b2, b3⟩ := hb W s task args a1 a2 a3 a4 a5
   refine ⟨b1, b2, fun flat vs c1 c2 c3 => ?_⟩
   rw [args_one h4.1 c2 a5 c3]
-  refine b3.mono fun vs' r' W' s' _ _ ⟨res, d1, d2, d3, d4, d5, d6, d7⟩ rs hrs => ⟨d3, res, [], true, ?_, .inr (by simp [SmallB]), d4, d5, d6, fun ws h => by rw [same_one h4.2.1 d2 h]; exact d7⟩
+  refine b3.mono fun vs' r' W' s' _ _ _ ⟨res, d1, d2, d3, d4, d5, d6, d7⟩ rs hrs => ⟨d3, res, [], true, ?_, .inr (by simp [SmallB]), d4, d5, d6, fun ws h => by rw [same_one h4.2.1 d2 h]; exact d7⟩
   obtain ⟨ys, g1, g2, g3⟩ := res_one (cx := { e.canon.cx with direction := .lift, scope := r'.task }) (M := membytes s' E.mi) (b := true) (i := 0) h4.2.1 d2
   subst d1
   unfold coreResults at hrs

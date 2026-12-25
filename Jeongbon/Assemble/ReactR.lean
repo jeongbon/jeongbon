@@ -326,7 +326,7 @@ theorem func_async (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {name : Strin
 theorem ret_one (h0 : E.mi.MEMS[0]? = some 0) {cn c : Canon} {rts : List ValType} {xs : List (CoreValType × Nat)} {r : CS} {W : CW E.C (WT G)} {s : store} {Q : AnsP E.C G} (res : List Val) (hrt : ValType.beqList rts r.ex.ft.result = true)
     (h1 : r.ex.canon.cx.async_ = true ∧ c.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c.cx.mem = 0 ∧ r.ex.canon.cx.mem = 0) (h2 : r.ex.ft.result.all isOne ∧ r.ex.ft.result.length ≤ 16) (hr : Room E W)
     (hx : (List.zipWith Lib.one r.ex.ft.result res).mapM valNat = some xs) (hf : FitsL AnyH r.ex.ft.result res)
-    (h3 : r.ret = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res)) (h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } W3 s3) :
+    (h3 : r.rt W.sh = false ∧ W.V.nb r.task = 0 ∧ E.C.ok W.w (.ret (r.task + 1) res)) (h4 : Trn E K { W with w := E.C.next W.w (.ret (r.task + 1) res) } s fun W3 s3 => Q [] { r with ret := true } (W3.rtS r) s3) :
     TaskRetOk E K cn rts c xs r W s Q := by
   refine ⟨h1.1, hrt, h1.2.1, by rw [h1.2.2.1, h1.2.2.2], hr, ?_⟩
   obtain ⟨ys, g1, -, g3⟩ := res_one (cx := { c.cx with direction := .lift, scope := r.task }) (M := membytes s E.mi) (b := false) (i := 0) h2.1 hf
@@ -381,7 +381,7 @@ theorem exp_cb (hC : Closed E.C) (h0 : E.mi.MEMS[0]? = some 0) {nm : String} {e 
   refine (UWP.of (lower_scalars (cx := { e.canon.cx with direction := .lower, scope := task }) (m := E.mi) h0 h2.2 ⟨h2.2, rfl⟩ (ones_plain h4.1) (ones_scalar h4.1) hl hfit none)).mono ?_
   rintro flat V2 s2 ⟨rfl, rfl, -, h5⟩ vs hv
   rw [args_one h4.1 h5 hfit hv]
-  refine a7.mono fun _ _ _ _ _ _ h rs hrs => ?_
+  refine a7.mono fun _ _ _ _ _ _ _ h rs hrs => ?_
   rw [if_neg (by rw [h2.1]; simp), h3]
   exact h.rs rs hrs
 
@@ -459,24 +459,24 @@ theorem CbGo.all {cb : String} {ev : Nat × Nat × Nat} {r : CS} {W2 : CW E.C (W
     have e2 := (carries_i32 (h9 ((.i32, b), v2) (by simp [Ev3]))).2
     have e3 := (carries_i32 (h9 ((.i32, c), v3) (by simp [Ev3]))).2
     subst e1 e2 e3
-    exact h7.mono fun _ _ _ _ _ _ h => h.rs
+    exact h7.mono fun _ _ _ _ _ _ _ h => h.rs
 
 /-- 콜백의 의무 (취소까지) -/
 theorem cb_all {cb : String} {e : Export}
-    (h : ∀ W s g r, I W s → r.ex = e →
+    (h : ∀ W s g r, I W s → r.ex = e → r.me = none →
       let W0 : CW E.C (WT G) := { W with L := upd W.L (r.task + 2) none }
       let W1 : CW E.C (WT G) := { W0 with ex := some (r.task + 2) }
-      let Cxl (V : HV) : Prop := CbGo E K I cb s { r with can := true } { W1 with V := V } (EventCode.TASK_CANCELLED, 0, 0)
+      let Cxl (V : HV) : Prop := CbGo E K I cb s { r with can := true } (CW.cxS { W1 with V := V } r) (EventCode.TASK_CANCELLED, 0, 0)
       (W.L (r.task + 2) = some ⟨g, r, .cxl⟩ → CbGo E K I cb s r W0 (EventCode.TASK_CANCELLED, 0, 0)) ∧
       (W.L (r.task + 2) = some ⟨g, r, .yield⟩ → W.ex = none → (Pend r W → Cxl W.V) ∧ (¬ Pend r W → CbGo E K I cb s r W1 (EventCode.NONE, 0, 0))) ∧
       ∀ ws, W.L (r.task + 2) = some ⟨g, r, .set ws⟩ → W.ex = none → ∃ es n, W.V.ob ws = some (.wset es n) ∧
         let V : HV := { W.V with ob := upd W.V.ob ws (some (.wset es (n - 1))) }
         (Pend r W → Cxl V) ∧ (¬ Pend r W → ∀ o ∈ es, TakeEv V (CanTrap E W) (· = r.task) o fun ev V => CbGo E K I cb s r { W1 with V := V } ev)) :
     CbOk E K I cb e := by
-  intro W s g r k h1 h2 h3
-  obtain ⟨h4, h5, h6⟩ := h W s g r h1 h3
+  intro W s g r k h1 h2 h3 h3'
+  obtain ⟨h4, h5, h6⟩ := h W s g r h1 h3 h3'
   cases k with
-  | core | enter => trivial
+  | core | enter | thr => trivial
   | cxl => exact (h4 h2).all
   | yield => exact fun hx => ⟨fun hp => ((h5 h2 hx).1 hp).all, fun hp => ((h5 h2 hx).2 hp).all⟩
   | set ws =>
@@ -486,15 +486,15 @@ theorem cb_all {cb : String} {e : Export}
 
 /-- 콜백의 의무 (바깥이 취소하지 않을 때) -/
 theorem cb_ok {cb : String} {e : Export} (h0 : ∀ W s, I W s → (∀ t, W.V.cq t = false) ∧ ∀ i g r, W.L i ≠ some ⟨g, r, .cxl⟩)
-    (h : ∀ W s g r, I W s → r.ex = e → W.ex = none →
+    (h : ∀ W s g r, I W s → r.ex = e → r.me = none → W.ex = none →
       let W1 : CW E.C (WT G) := { W with L := upd W.L (r.task + 2) none, ex := some (r.task + 2) }
       let Go (ev : Nat × Nat × Nat) (V : HV) : Prop := CoreC E K I cb [i32c ev.1, i32c ev.2.1, i32c ev.2.2] r { W1 with V := V } s (Back1 E I)
       (W.L (r.task + 2) = some ⟨g, r, .yield⟩ → Go (EventCode.NONE, 0, 0) W.V) ∧
       ∀ ws, W.L (r.task + 2) = some ⟨g, r, .set ws⟩ → ∃ es n, W.V.ob ws = some (.wset es n) ∧ ∀ o ∈ es, TakeEv { W.V with ob := upd W.V.ob ws (some (.wset es (n - 1))) } (CanTrap E W) (· = r.task) o Go) :
     CbOk E K I cb e := by
-  refine cb_all fun W s g r h1 h3 => ⟨fun h => ((h0 W s h1).2 _ _ _ h).elim, fun h2 hx => ?_, fun ws h2 hx => ?_⟩
-  · exact ⟨fun hp => (by have := hp.2.2; rw [(h0 W s h1).1] at this; cases this), fun _ => (h W s g r h1 h3 hx).1 h2⟩
-  · obtain ⟨es, n, h7, h8⟩ := (h W s g r h1 h3 hx).2 ws h2
+  refine cb_all fun W s g r h1 h3 h3' => ⟨fun h => ((h0 W s h1).2 _ _ _ h).elim, fun h2 hx => ?_, fun ws h2 hx => ?_⟩
+  · exact ⟨fun hp => (by have := hp.2.2; rw [(h0 W s h1).1] at this; cases this), fun _ => (h W s g r h1 h3 h3' hx).1 h2⟩
+  · obtain ⟨es, n, h7, h8⟩ := (h W s g r h1 h3 h3' hx).2 ws h2
     exact ⟨es, n, h7, fun hp => (by have := hp.2.2; rw [(h0 W s h1).1] at this; cases this), fun _ => h8⟩
 
 /-- 줄을 서는 호출이 없으면 -/
