@@ -242,6 +242,12 @@ def After (r : CS) (W : CW E.C (WT G)) (s : store) (p : Nat) : Prop :=
       I { W with ex := none, L := upd W.L (r.task + 2) (some ⟨g, r, .set ws⟩), V := { W.V with ob := upd W.V.ob ws (some (.wset es (n + 1))) } } s)
   | _ => False
 
+variable {E} in
+theorem Dn.of {r : CS} {W : CW E.C (WT G)} (h : r.rt W.sh = true) : Dn E r W := by
+  unfold Dn; split
+  · rename_i h1; unfold CS.rt at h; rw [h1] at h; exact h
+  · exact .inl h
+
 /-- 코어의 인자: 평탄 값 -/
 def Ev3 (ev : Nat × Nat × Nat) : List (CoreValType × Nat) := [(.i32, ev.1), (.i32, ev.2.1), (.i32, ev.2.2)]
 
@@ -346,7 +352,7 @@ theorem o_core (hX : (SX E (stdS E K I)).Le X) (h : On E K r W d wd) (hs0 : StOk
 /-- 결과를 돌려준다 (`Task.return_`) -/
 theorem o_return {r : CS} {hs L} {tk th} (h : Wk (K := K) r.a tk th W ⟨.up W.w, hs, L, d, none⟩) (ht : TkOk r W.sh tk th) {res : List Val} {Q' : CW E.C (WT G) → store → Prop}
     (h1 : RetOk E K r res W s Q') {f : Unit → Prog β}
-    (hk : ∀ W' s' wd', Q' W' s' → StOk E s' → On E K { r with ret := true } W' d wd' → TWP E (stdS E K I) X An Go cn r.a (f ()) Q wd' s') :
+    (hk : ∀ W' s' wd', Q' W' s' → StOk E s' → On E K { r with ret := true } W' d wd' → ({ r with ret := true } : CS).rt W'.sh = true → TWP E (stdS E K I) X An Go cn r.a (f ()) Q wd' s') :
     TWP E (stdS E K I) X An Go cn r.a ((taskReturn r.task res).bind f) Q ⟨.up W.w, hs, L, d, none⟩ s := by
   obtain ⟨h2, h3, h4, P, h5, h6, h7⟩ := h1
   have et := ht.task
@@ -368,7 +374,7 @@ theorem o_return {r : CS} {hs L} {tk th} (h : Wk (K := K) r.a tk th W ⟨.up W.w
   rw [← bind_ret (Abi.modTask _ _)]
   refine w_tkS (f := fun t => { t with state := .RESOLVED }) g3 (fun _ _ => rfl) (fun p => (true, p.2)) (.inr ⟨rfl, fun _ => rfl, fun _ _ _ => by simp [ShOk]⟩) (fun hs2 h10 => ?_) (.inr (.inl rfl))
   rw [et, shS_rt (by rw [ht.so, ← et]; exact gs.symm)] at h10
-  exact hk (W'.rtS r) s' _ (h7 _ _ g1) g2 ⟨{ tk with result := some (some res), state := .RESOLVED }, th, hs2, L', rfl, ht.ret gs, h10⟩
+  exact hk (W'.rtS r) s' _ (h7 _ _ g1) g2 ⟨{ tk with result := some (some res), state := .RESOLVED }, th, hs2, L', rfl, ht.ret gs, h10⟩ (rtS_rt (by rw [ht.so, ← et]; exact gs.symm)).1
 
 
 /-! ## 도는 스레드의 짧은 걸음 -/

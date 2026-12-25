@@ -62,6 +62,11 @@ def StCh (a b : TaskState) : Prop := b = a ∨ (b = .PENDING_CANCEL ∧ (a = .IN
 def TkCh (so : Bool) (a b : TaskObj) : Prop :=
   if so then ∃ st, StCh a.state st ∧ b = { a with state := st } else ∃ st res, b = { a with state := st, result := res }
 
+theorem TkCh.ft {so : Bool} {a b : TaskObj} (h : TkCh so a b) : b.ft = a.ft := by
+  unfold TkCh at h; split at h
+  · obtain ⟨_, _, h⟩ := h; rw [h]
+  · obtain ⟨_, _, h⟩ := h; rw [h]
+
 /-- 기다리는 동안 스레드가 바뀌는 방식: 번호를 받고, 다른 스레드가 깨울 수 있게 해 준다 -/
 structure ThCh (a b : ThreadObj) : Prop where
   eq : b = { a with index := b.index, ready := b.ready }
