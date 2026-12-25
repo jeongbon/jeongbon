@@ -453,7 +453,7 @@ def ContO (Q : AnsP E.C G) (sts : Hs P → E.C.W) (al fi : P → List Val → Pr
 theorem out_fin (hne : g ≠ h) (hsw : R.sw = false) {as : Bool} {f : Buf} (hW : OutW sts al fi t R p Wb g h mi (some (f, xs)) sent Mm W s) (hk : ContO Q sts al fi t R p Wb g h mi sent xs Mm r)
     (hw : if as = true then ∀ W s, OutW sts al fi t R p Wb g h mi (some (f, xs)) sent Mm W s → Q [(.i32, BLOCKED)] r W s
       else (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ gh, (∀ W s, OutW sts al fi t { R with sw := true } p { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable g)⟩) } g h mi (some (f, xs)) sent Mm W s → I W s) ∧
-        ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ → ∃ Wb', OutW sts al fi t { R with sw := true } p Wb' g h mi (some (f, xs)) sent Mm W s ∧ ContO Q sts al fi t R p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
+        ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ → ∃ (sts' : Hs P → E.C.W) (Wb' : _), OutW sts' al fi t { R with sw := true } p Wb' g h mi (some (f, xs)) sent Mm W s ∧ ContO Q sts' al fi t R p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
     EndFin E K I as g r W s Q := by
   have h0 := hW
   obtain ⟨F, ob, V', g1, g2, ⟨gw, hr, gone, arr, g3, g4, g5, rfl⟩, g6, rfl⟩ := hW
@@ -472,7 +472,7 @@ theorem out_fin (hne : g ≠ h) (hsw : R.sw = false) {as : Bool} {f : Buf} (hW :
       | wait a => exact .wait (R := { R with sw := true }) a
       | told => exact (hp rfl).elim
     · dsimp only [HV.setO]; rw [two_so hne]
-    · obtain ⟨Wb', ⟨F', ob', V', c1, c2, ⟨gw', hr', gone', arr', c3, c4, c5, rfl⟩, c6, rfl⟩, b4⟩ := a3 _ _ b1 b2
+    · obtain ⟨sts', Wb', ⟨F', ob', V', c1, c2, ⟨gw', hr', gone', arr', c3, c4, c5, rfl⟩, c6, rfl⟩, b4⟩ := a3 _ _ b1 b2
       refine ⟨gw', two_o hne, fun hp' => ?_⟩
       unfold EndTake
       dsimp only [HV.setO]
@@ -493,7 +493,7 @@ theorem out_write (h0 : E.mi.MEMS[0]? = some 0) (hne : g ≠ h) (hS : Snk E.C al
     (hw : let f : Buf := ⟨c, { c.cx with direction := .lift }, ptr, n⟩
       if c.cx.async_ = true then ∀ W s, OutW sts al fi t R p Wb g h mi (some (f, xs)) sent Mm W s → Q [(.i32, BLOCKED)] r W s
       else (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ gh, (∀ W s, OutW sts al fi t { R with sw := true } p { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable g)⟩) } g h mi (some (f, xs)) sent Mm W s → I W s) ∧
-        ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ → ∃ Wb', OutW sts al fi t { R with sw := true } p Wb' g h mi (some (f, xs)) sent Mm W s ∧ ContO Q sts al fi t R p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
+        ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ → ∃ (sts' : Hs P → E.C.W) (Wb' : _), OutW sts' al fi t { R with sw := true } p Wb' g h mi (some (f, xs)) sent Mm W s ∧ ContO Q sts' al fi t R p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
     CopyOk E K I cn true false (some t) c [(a, i), (b, ptr), (d, n)] r W s Q := by
   obtain ⟨F, ob, V', g1, g2, ⟨gw, hr, gone, arr, g3, g4, g5, rfl⟩, -, rfl⟩ := hW
   have hp' : Till al p sent (some ((⟨c, { c.cx with direction := .lift }, ptr, n⟩ : Buf), xs)) := by rintro _ _ ⟨⟩; exact hp
@@ -528,7 +528,7 @@ theorem out_write_wait (h0 : E.mi.MEMS[0]? = some 0) (hne : g ≠ h) (hS : Snk E
     (hk : ContO Q sts al fi t R p Wb g h mi sent xs Mm r) (hea : r.ex.ft.async_ = true ∨ K.syn) (gh : G)
     (hin : ∀ W s, OutW sts al fi t { R with sw := true } p { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable g)⟩) } g h mi (some (⟨c, { c.cx with direction := .lift }, ptr, n⟩, xs)) sent Mm W s → I W s)
     (hout : ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ →
-      ∃ Wb', OutW sts al fi t { R with sw := true } p Wb' g h mi (some (⟨c, { c.cx with direction := .lift }, ptr, n⟩, xs)) sent Mm W s ∧ ContO Q sts al fi t R p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
+      ∃ (sts' : Hs P → E.C.W) (Wb' : _), OutW sts' al fi t { R with sw := true } p Wb' g h mi (some (⟨c, { c.cx with direction := .lift }, ptr, n⟩, xs)) sent Mm W s ∧ ContO Q sts' al fi t R p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
     CopyOk E K I cn true false (some t) c [(a, i), (b, ptr), (d, n)] r W s Q := by
   refine out_write h0 hne hS hbq hn hq hfin hcc hsw (.inl hws) hh hz h1 h2 h3 hW hM hL hp hk ?_
   dsimp only
@@ -542,7 +542,7 @@ theorem out_cancel (hne : g ≠ h) (hS : Snk E.C al fi sts) (hbq : ValType.beqOp
     (hk : ContO Q sts al fi t { R with cc := true } p Wb g h mi sent xs Mm r)
     (hw : if as = true then ∀ W s, OutW sts al fi t { R with cc := true } p Wb g h mi (some (f, xs)) sent Mm W s → Q [(.i32, BLOCKED)] r W s
       else (r.ex.ft.async_ = true ∨ K.syn) ∧ ∃ gh, (∀ W s, OutW sts al fi t { R with cc := true, sw := true } p { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable g)⟩) } g h mi (some (f, xs)) sent Mm W s → I W s) ∧
-        ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ → ∃ Wb', OutW sts al fi t { R with cc := true, sw := true } p Wb' g h mi (some (f, xs)) sent Mm W s ∧ ContO Q sts al fi t { R with cc := true } p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
+        ∀ W s, I W s → W.L r.a = some ⟨gh, r, .on (.waitable g)⟩ → ∃ (sts' : Hs P → E.C.W) (Wb' : _), OutW sts' al fi t { R with cc := true, sw := true } p Wb' g h mi (some (f, xs)) sent Mm W s ∧ ContO Q sts' al fi t { R with cc := true } p { Wb' with L := upd Wb'.L r.a none } g h mi sent xs Mm r) :
     CancelOk E K I cn true false (some t) as [(a, i)] r W s Q := by
   obtain ⟨F, ob, V', g1, g2, ⟨gw, hr, gone, arr, g3, g4, g5, rfl⟩, g6, rfl⟩ := hW
   have hp' : Till al p sent (some (f, xs)) := by rintro _ _ ⟨⟩; exact hp

@@ -44,7 +44,7 @@ structure St where
 
 def set {α : Type} (f : Nat → α) (i : Nat) (a : α) : Nat → α := fun j => if j = i then a else f j
 /-- 0, 1, …, `n - 1` -/
-def upto (n : Nat) : List Val := (List.range n).map fun i => .int i
+def upto (n : Nat) : List Val := (List.range n).map fun i : Nat => .int i
 
 def prog : RSpec where
   iface := { exports := fun nm => if nm = "count" then some count else none, imports := fun nm => (imps.find? (·.1 == nm)).map (·.2.2) }

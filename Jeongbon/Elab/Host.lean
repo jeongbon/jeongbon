@@ -88,7 +88,7 @@ macro "hw_pre" : tactic => `(tactic| (
 /-- `call`을 계약 `h`로 넘는다. 남는 목표: `hpre`, `hk`. -/
 def hwStep (h : Term) (kont : TSyntax `tactic) : TacticM Unit := withMainContext do
   evalTactic (← `(tactic| wpe_flat))
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.isAppOf ``HW do throwError "hw_step: HW 목표가 아님"
   let some (vs, i) ← redexOf t.appArg! | throwError "hw_step: 다음 명령이 없음"
   unless i.isAppOf ``instr.CALL do throwError "hw_step: call이 아님"

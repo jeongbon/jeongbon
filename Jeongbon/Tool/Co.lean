@@ -31,7 +31,7 @@ macro "co_same" : tactic => `(tactic| first | rfl | assumption | (simp only [*];
 
 /-- 문맥의 `On`에서 지금의 `r W d` -/
 def findOn : TacticM (Expr × Expr × Expr × Expr) := withMainContext do
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.isAppOf ``HW do throwError "HW 목표가 아님"
   let n := t.getAppNumArgs
   let wd := t.getArg! (n - 3)
