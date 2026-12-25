@@ -60,7 +60,7 @@ macro "at_G" : tactic => `(tactic| exact ⟨by first | assumption | wpe_side, by
 structure W0 (I : Impl) (K : Nat → Meaning (GG ledger.A Unit)) (busy : Bz) (cb dq : Nat) (m : moduleinst) (Fs : List funcinst) (kp : Prop)
     (Φ : TR ledger.A Unit → state → List instr → Prop) (r : TR ledger.A Unit) (S : store) (f0 : frame) (E : Cx) (κ : Cls) : Prop where
   L : Lock0 K busy m
-  hE : Fits E dq ledger.depth
+  hE : CxFits E dq ledger.depth
   hd : 1 ≤ dq
   hf0 : frame.wf f0
   hR : Rdy r y0 D0 0 cb

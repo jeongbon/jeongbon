@@ -20,7 +20,7 @@ theorem first {I : Impl} {K busy} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 = x
       sld32 S' m x0 65536 = 0 → sld32 S' m x0 65540 = 2 → Φ ⟨πall S, kn, some memo.init, RA.unit, st, [], []⟩ (.«%;%» S' f0) []) :
     TW memo I K busy False Φ none ⟨πall S, kn, some memo.init, RA.unit, st, [], []⟩ (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 memo.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 memo.depth := .nil (Nat.le_refl _)
   unfold body; simp only [hm0]
   tw_go
   tw_land
@@ -51,7 +51,7 @@ theorem later {I : Impl} {cb : Nat} {m : moduleinst} (ι : Ix) (hm0 : ι.mem 0 =
     TW memo I K busy False (fun r z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = S.FUNCS ∧ Base m («$sof» z)) ∧ r.hold = [] ∧ r.debt = [])
       none (instR memo Unit Ys cb) (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 0 ⟨[], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 memo.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 memo.depth := .nil (Nat.le_refl _)
   obtain ⟨hsh, hlen, -⟩ := id hB
   unfold body; simp only [hm0]
   tw_go

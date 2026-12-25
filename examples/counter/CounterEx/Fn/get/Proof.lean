@@ -12,7 +12,7 @@ theorem thread {I : Impl} {K busy} {cb : Nat} {m : moduleinst} (ι : Ix) (hm0 : 
     (hsh : Shr S 0) (hlen : (smbytes S m x0).length = 131072) :
     TW counter I K busy True (CPost counter Unit) none (callR counter Unit [(0, ⟨0, 65536, 4⟩)] cb "get" []) (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 1 ⟨[some (.CONST .I32 (uN.«%» 0))], m⟩ [.«LABEL_%{%}%» 1 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 counter.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 counter.depth := .nil (Nat.le_refl _)
   unfold body; simp only [hm0]
   tw_go
   tw_land

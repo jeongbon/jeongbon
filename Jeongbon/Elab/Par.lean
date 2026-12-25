@@ -9,7 +9,7 @@ import Jeongbon.Elab.Infer
 # 스레드 증명 엘라보레이터 (무신뢰, design.md 8.6)
 
 - `tw_go`: 다음 원자 명령(또는 함수 끝)까지 순차 실행기로 간다. 남는 목표는 `TW … (plug E [FRAME …])`이거나 함수 끝의 조건이다.
-- 문맥에 있어야 하는 것: 껍질의 크기 `Fits E dp S.depth`, 바깥 프레임 `frame.wf f0`, 메모리 번호 `m.MEMS[0]? = some a`, 공유 `Shr S a`, 길이 `(smbytes S m x0).length = …`.
+- 문맥에 있어야 하는 것: 껍질의 크기 `CxFits E dp S.depth`, 바깥 프레임 `frame.wf f0`, 메모리 번호 `m.MEMS[0]? = some a`, 공유 `Shr S a`, 길이 `(smbytes S m x0).length = …`.
   쓰기를 지난 저장소에서는 저절로 옮겨진다.
 -/
 
@@ -327,7 +327,7 @@ macro_rules
       | decide
       | (intro _; rfl)
       | (constructor <;> first | decide | (simp; done) | (simp; omega) | omega)
-      | (intros; refine Fits.dep (by assumption) _ ?_; simp [sdepth] <;> omega)
+      | (intros; refine CxFits.dep (by assumption) _ ?_; simp [sdepth] <;> omega)
       | (intros; simp [sdepth]; done)
       | (intros; simp [sdepth]; omega)
       | exact πs_of (by assumption) (by assumption)
@@ -537,7 +537,7 @@ theorem tw_reframe {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Mean
     state.wf (.«%;%» S1 f0) → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E [.«FRAME_%{%}%» n f b]) :=
   fun h1 => h (.«%;%» (store_of_wf h1) (frame_of_wf hz))
 
-theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} {E : Cx} {dp D : Nat} (hE : Fits E dp D) (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) :
+theorem wfl_frame {S0 : store} {f : frame} {n : Nat} {b : List instr} {E : Cx} {dp D : Nat} (hE : CxFits E dp D) (hz : state.wf (.«%;%» S0 f)) (hb : WfL b) :
     WfL (plug E [.«FRAME_%{%}%» n f b]) := plug_wf hE (wfL_one' (.«FRAME_%{%}%» (frame_of_wf hz) hb))
 
 open Lean Meta Elab Tactic in
@@ -575,7 +575,7 @@ elab "tw_own_step" : tactic => withMainContext do
 
 theorem land_end' {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz}
     {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Option Cls} {r : TR S.A U} {f0 : frame} {E : Cx} {dp n : Nat} {b : List instr} {S0 : store} {z : state}
-    (S1 : store) (vs : List val) (hE : Fits E dp S.depth) (h1 : 1 ≤ dp) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
+    (S1 : store) (vs : List val) (hE : CxFits E dp S.depth) (h1 : 1 ≤ dp) (hf0 : frame.wf f0) (h : FnEnd n (fun S' ws => S' = S1 ∧ ws = vs) z b)
     (hQ : store.wf S1 → TW S I K busy kp Φ c r (.«%;%» S1 f0) (plug E (vs.map val.to_instr))) : Land S I K busy kp Φ c r f0 E n S0 z b :=
   land_end hE h1 hf0 h fun S' ws ⟨h1, h2⟩ h3 _ => by subst h1; subst h2; exact hQ h3
 
@@ -687,7 +687,7 @@ macro "tw_go" : tactic => `(tactic| (
   tw_open
   tw_wpe))
 
-theorem fitsL_mk {E : List Lay} {dp D : Nat} (h1 : ∀ y ∈ E, y.wf) (h2 : nfr E + dp ≤ D) (h3 : ∀ l, sdepth l ≤ dp → sdepth (plugL E l) ≤ D) : FitsL E dp D := ⟨h1, h2, h3⟩
+theorem fitsL_mk {E : List Lay} {dp D : Nat} (h1 : ∀ y ∈ E, y.wf) (h2 : nfr E + dp ≤ D) (h3 : ∀ l, sdepth l ≤ dp → sdepth (plugL E l) ≤ D) : CxFitsL E dp D := ⟨h1, h2, h3⟩
 
 open Lean Meta Elab Tactic in
 /-- `call`까지의 층들과 그 자리의 값들, 남은 명령들, 부르는 번호 -/

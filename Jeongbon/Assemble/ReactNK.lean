@@ -17,11 +17,16 @@ open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Wasm.ScDrf Jeongb
 def Ind (m : Mp) (e : Nat) : Prop := ∀ g ys s, m (upd g e ys) s ↔ m g s
 
 /-- 읽는 중이 아닌 채널은 메모리의 사실이 무엇이든 지킨다 -/
-theorem ok_any {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ : Type} {sts : (Nat → Option Λ) → E.C.W} {pr : Nat → List Nat} {M : Mp} {c : Chan Λ} (h1 : ∀ l g x y, c.S l g x y → g = []) (h2 : ∀ N : store → Prop, c.Ok E K G sts pr fun _ => N) : c.Ok E K G sts pr M := by
-  intro hne φ W s f got x y e1 e2 e3 e0 e9 e4 e5 e6 e7 e8
-  refine h2 (M got) hne φ W s f got x y e1 e2 e3 e0 e9 e4 e5 e6 e7 fun l' g' x' y' s' e9 e10 => e8 l' g' x' y' s' e9 ?_
-  have a : got c.b = [] := h1 _ _ _ _ e6
-  rw [h1 _ _ _ _ e9, upd_self a]; exact e10
+theorem ok_any {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ : Type} {sts : (Nat → Option Λ) → E.C.W} {pr : Nat → List Nat} {M : Mp} {c : Chan Λ} (h1 : ∀ l g, c.Sg l g → g = []) (h2 : ∀ N : store → Prop, c.Ok E K G sts pr fun _ => N) : c.Ok E K G sts pr M := by
+  constructor
+  · intro hne φ W s f got x y e1 e2 e3 e0 e9 e4 e5 e6 e7 e8
+    refine (h2 (M got)).1 hne φ W s f got x y e1 e2 e3 e0 e9 e4 e5 e6 e7 fun l' g' x' y' s' e9 e10 => e8 l' g' x' y' s' e9 ?_
+    have a : got c.b = [] := h1 _ _ (Chan.sgE e6)
+    rw [h1 _ _ (Chan.sgE e9), upd_self a]; exact e10
+  · intro J hJ φ W s f got x e1 e2 e3 e4 e5 e6 e7 e8
+    refine (h2 (M got)).2 J hJ φ W s f got x e1 e2 e3 e4 e5 e6 e7 fun l' g' x' s' e9 e10 => e8 l' g' x' s' e9 ?_
+    have a : got c.b = [] := h1 _ _ (Chan.sgJ hJ e6)
+    rw [h1 _ _ (Chan.sgJ hJ e9), upd_self a]; exact e10
 
 theorem Gds.cons {E : Env0} {K : Contracts} {Λ X D U : Type} {cf : Cf E Λ X D U} {d : D} {m : Mp} {pr : List Nat} {c : Chan Λ} {cs : List (Chan Λ)} (h : ∀ rs : Rs Λ X, rs.pr = pr → Good K cf d m rs c) (hs : Gds K cf d m pr cs) : Gds K cf d m pr (c :: cs) :=
   ⟨fun c' hc => by
@@ -70,7 +75,7 @@ theorem good_sIn {mk : Led → Λ} {bf : Option Buf} {rcv : List Val} (hS : ∀ 
     cases h2 <;> cases hy
 
 theorem good_sInD {mk : Led → Λ} {rcv : List Val} (hS : ∀ calls, SiL E.C (cf.sts d calls) mk o e) (hG : ∀ calls, SiG E.C (cf.sts d calls) mk e) : Good K cf d m rs (sInD mk t o e rcv) := by
-  refine ⟨?_, fun calls pr hp => ok_any (fun _ _ _ _ h => h.1) (sInD_ok (hS calls) (hG calls))⟩
+  refine ⟨?_, fun calls pr hp => ok_any (Chan.sgS fun _ _ _ _ h => h.1) (sInD_ok (hS calls) (hG calls))⟩
   rintro l got x y ⟨-, h1, l0, -, h2⟩
   refine ⟨fun hx => (by rw [h1] at hx; cases hx), fun _ hy => ?_⟩
   cases h2 <;> cases hy
@@ -89,7 +94,7 @@ theorem good_sOut {mk : Hst P → Λ} {nd : List (Nat × (Option Λ → Prop))} 
   · cases h3 <;> first | (cases hy; done) | (rw [h1]; exact hO _)
 
 theorem good_sOutD {mk : Hst P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J : (Nat → Option Λ) → Prop} (hJ : ∀ f, (∀ p ∈ nd, p.2 (f p.1)) → J f) {al fi : P → List Val → Prop} (hS : ∀ calls, SoL E.C al fi (cf.sts d calls) mk J) (hO : ∀ l0, cf.Own (some (mk l0))) : Good K cf d m rs (sOutD mk al fi g h nd) := by
-  refine ⟨?_, fun calls pr _ => ok_any (fun _ _ _ _ h => h.1) (sOutD_ok hJ (hS calls))⟩
+  refine ⟨?_, fun calls pr _ => ok_any (Chan.sgS fun _ _ _ _ h => h.1) (sOutD_ok hJ (hS calls))⟩
   rintro l got x y ⟨-, h1, h2⟩
   refine ⟨fun hx => (by rw [h1] at hx; cases hx), fun hy _ => ?_⟩
   rcases h2 with h2 | ⟨l0, rfl, -⟩
@@ -108,7 +113,7 @@ theorem good_fIn {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : ∀ calls
     · obtain ⟨_, _, _, _, _, rfl⟩ := h3.fe; cases hr
 
 theorem good_fInD {mk : FLed → Λ} {v0 : Option Val} {cl : Prop} (hS : ∀ calls, FiL E.C (cf.sts d calls) mk o e) (hG : ∀ calls, FiG E.C (cf.sts d calls) mk e) : Good K cf d m rs (fInD mk ft o e v0 cl) := by
-  refine ⟨?_, fun calls pr hp => ok_any (fun _ _ _ _ h => h.1) (fInD_ok (hS calls) (hG calls))⟩
+  refine ⟨?_, fun calls pr hp => ok_any (Chan.sgS fun _ _ _ _ h => h.1) (fInD_ok (hS calls) (hG calls))⟩
   rintro l got x y ⟨-, h1, l0, z, -, -, h3⟩
   refine ⟨fun hx => (by rw [h1] at hx; cases hx), fun hy hr => ?_⟩
   rcases h3 with ⟨-, h3, -⟩ | ⟨-, pb, h3, -⟩
@@ -128,7 +133,7 @@ theorem good_fOut {mk : HF P → Λ} {nd : List (Nat × (Option Λ → Prop))} {
     | gone h3 => rw [h3] at hy; cases hy
 
 theorem good_fOutD {mk : HF P → Λ} {nd : List (Nat × (Option Λ → Prop))} {J : (Nat → Option Λ) → Prop} (hJ : ∀ f, (∀ p ∈ nd, p.2 (f p.1)) → J f) {al : P → Val → Prop} (hS : ∀ calls, FoL E.C al (cf.sts d calls) mk J) (hO : ∀ l0, cf.Own (some (mk l0))) : Good K cf d m rs (fOutD mk al ft g h nd) := by
-  refine ⟨?_, fun calls pr _ => ok_any (fun _ _ _ _ h => h.1) (fOutD_ok hJ (hS calls))⟩
+  refine ⟨?_, fun calls pr _ => ok_any (Chan.sgS fun _ _ _ _ h => h.1) (fOutD_ok hJ (hS calls))⟩
   rintro l got x y ⟨-, h1, h2⟩
   refine ⟨fun hx => (by rw [h1] at hx; cases hx), fun hy _ => ?_⟩
   rcases h2 with h2 | ⟨l0, v, pb, rfl, -⟩

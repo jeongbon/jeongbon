@@ -18,7 +18,7 @@ set_option maxHeartbeats 0 in
 theorem first {I : Impl} {K busy} {m : moduleinst} {Fs} (ι : Ix) (hg0 : ι.g 0 = .«%» 0) {k0 k1 a0 a1 : Nat} (hf0' : ι.f 0 = .«%» k0) (hf1' : ι.f 1 = .«%» k1)
     (hk0 : k0 < 2 ^ 32) (hk1 : k1 < 2 ^ 32) (hc0 : m.FUNCS[k0]? = some a0) (hc1 : m.FUNCS[k1]? = some a1)
     (T0 : ThrFn perthread I K busy Fs a0 0 1 (areaC1 m Fs) true)
-    {Φ c r} {S : store} {f0 : frame} {E : Cx} (hE : Fits E 2 perthread.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[some (i32v 0)], m⟩))
+    {Φ c r} {S : store} {f0 : frame} {E : Cx} (hE : CxFits E 2 perthread.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[some (i32v 0)], m⟩))
     (h : startC1 m Fs [] c r S fun c' r' S' vs => TW perthread I K busy False Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) :
     TW perthread I K busy False Φ c r (.«%;%» S f0) (plug E [.«FRAME_%{%}%» 0 ⟨[some (i32v 0)], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
   obtain ⟨-, rfl, hπ, hEv, h0, hk⟩ := h
@@ -39,7 +39,7 @@ set_option maxHeartbeats 0 in
 theorem later {I : Impl} {cb : Nat} {m : moduleinst} {Fs} (ι : Ix) (hg0 : ι.g 0 = .«%» 0) {k0 k1 a0 a1 : Nat} (hf0' : ι.f 0 = .«%» k0) (hf1' : ι.f 1 = .«%» k1)
     (hk0 : k0 < 2 ^ 32) (hk1 : k1 < 2 ^ 32) (hc0 : m.FUNCS[k0]? = some a0) (hc1 : m.FUNCS[k1]? = some a1)
     (T0 : ThrFn perthread I K busy Fs a0 0 1 (areaC2 m Fs cb) true) (T1 : ThrFn perthread I K busy Fs a1 1 1 (tlsC m Fs) true)
-    {Φ c r} {S : store} {f0 : frame} {E : Cx} (hE : Fits E 2 perthread.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[some (i32v 0)], m⟩))
+    {Φ c r} {S : store} {f0 : frame} {E : Cx} (hE : CxFits E 2 perthread.depth) (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[some (i32v 0)], m⟩))
     (h : startC2 m Fs cb [] c r S fun c' r' S' vs => TW perthread I K busy False Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) :
     TW perthread I K busy False Φ c r (.«%;%» S f0) (plug E [.«FRAME_%{%}%» 0 ⟨[some (i32v 0)], m⟩ [.«LABEL_%{%}%» 0 [] (body ι)]]) := by
   obtain ⟨-, rfl, hN, hEv, hk⟩ := h

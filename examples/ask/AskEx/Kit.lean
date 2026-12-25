@@ -333,7 +333,7 @@ theorem cfok (I : Impl) (h0 : m.MEMS[0]? = some 0) : CfOk K (cf I F tys names m)
   os _ calls pr := by
     rintro _ (⟨o, e, rfl⟩ | ⟨o, e, rcv, cl, rfl⟩ | ⟨o, e, rcv, cl, g, h, rfl⟩)
     · refine ⟨?_, fun N => fIn_ok (fil calls o e) plain (fun h => by cases h) (by rintro _ _ ⟨⟩)⟩
-      rintro l g x y ⟨l0, z, -, h0', h2, -, h4, -⟩
+      rintro l g ⟨x, y, l0, z, -, h0', h2, -, h4, -⟩
       have hz : z = none := by
         have hp : phI hR .idle l0 = if l0.seen then .fin else .idle := rfl
         cases hs : l0.seen with
@@ -341,8 +341,8 @@ theorem cfok (I : Impl) (h0 : m.MEMS[0]? = some 0) : CfOk K (cf I F tys names m)
         | false => rw [hp, hs, if_neg (by decide)] at h4; exact (FS.idle_e h4).2.2.2.2.2
       subst hz
       rcases h2 with ⟨-, h⟩ | ⟨-, h⟩ <;> exact h
-    · exact ⟨fun _ _ _ _ h => h.1, fun N => fInD_ok (fil calls o e) (fig calls o e) N⟩
-    · exact ⟨fun _ _ _ _ h => h.1, fun N => fOutD_ok hJ (fol calls o e rcv cl) N⟩
+    · exact ⟨Chan.sgS fun _ _ _ _ h => h.1, fun N => fInD_ok (fil calls o e) (fig calls o e) N⟩
+    · exact ⟨Chan.sgS fun _ _ _ _ h => h.1, fun N => fOutD_ok hJ (fol calls o e rcv cl) N⟩
   trap _ d calls f := by
     rintro ⟨l, h1, h2, h3⟩
     refine ⟨l.map (· + 1), List.pairwise_map.mpr (h1.imp fun h e => h (Nat.succ.inj e)), fun c hc => ?_, ?_⟩

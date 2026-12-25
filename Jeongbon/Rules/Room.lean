@@ -199,7 +199,7 @@ variable {kp : Prop} {Φ : TR S.A U → state → List instr → Prop} {c : Opti
 
 /-- **번호를 하나 받는다**: 읽은 번호 `w`에서 다음 번호 `vw w`로. 두 번호 사이의 칸을 갖게 된다. -/
 theorem tw_room {vw : Nat → Nat} (hW : RoomAt K busy ι y Ok P G) (hv : AtV I f0 (plug E [.«FRAME_%{%}%» n f b]) y vw (fun w => plug E [.«FRAME_%{%}%» n f (b' w)]))
-    (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
+    (hE : CxFits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hx : maddr g x = some y.a) (hkn : r.kn ι = some (y, cb))
     (hsh : Shr S0 y.a) (hb : y.off + y.len ≤ (smbytes S0 g.MODULE x).length)
     (πy : ∀ i, inY y i → r.π (y.a, i) = none) (πs : ∀ a k q, r.π (a, k) = some q → Shr S0 a) (πP : ∀ v c, P v c = true → r.π c = none)
     (hDin : ∀ v c, P v c = true → c.2 < (smbytes S0 g.MODULE x).length) (hd : ∀ w, sdepth (b' w) + 1 ≤ dp)

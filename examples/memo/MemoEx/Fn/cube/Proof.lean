@@ -12,7 +12,7 @@ theorem thread {I : Impl} {cb : Nat} {m : moduleinst} (ι : Ix) (hg0 : ι.g 0 = 
     {S : store} {f0 : frame} (hf0 : frame.wf f0) (hz : state.wf (.«%;%» S ⟨[some (i32v n), some (i32v 0), some (i32v 0), some (i32v 0)], m⟩)) (hB : Base m S) :
     TW memo I K busy False (fun r z l => CPost memo Unit r z l ∧ («$sof» z).FUNCS = S.FUNCS ∧ Base m («$sof» z)) none (callR memo Unit Ys cb "cube" [i32v n]) (.«%;%» S f0)
       (plug .nil [.«FRAME_%{%}%» 1 ⟨[some (i32v n), some (i32v 0), some (i32v 0), some (i32v 0)], m⟩ [.«LABEL_%{%}%» 1 [] (body ι)]]) := by
-  have hE : Fits .nil 1000 memo.depth := .nil (Nat.le_refl _)
+  have hE : CxFits .nil 1000 memo.depth := .nil (Nat.le_refl _)
   obtain ⟨hsh, hlen, sp, k, hk, h0, h2, h3⟩ := id hB
   unfold i32v at *
   unfold body; simp only [hg0, hg1, hg2]
