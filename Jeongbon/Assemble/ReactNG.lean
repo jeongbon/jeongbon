@@ -51,9 +51,9 @@ structure HF (P : Type) where
   want : Bool := false
 
 /-- 명세가 퓨처의 읽기를 적는 방식. `al p v`: `v`를 건네도 된다 -/
-structure FoL (C : RSpec) {Λ P : Type} (al : P → Val → Prop) (sts : (Nat → Option Λ) → C.W) (mk : HF P → Λ) : Prop where
+structure FoL (C : RSpec) {Λ P : Type} (al : P → Val → Prop) (sts : (Nat → Option Λ) → C.W) (mk : HF P → Λ) (J : (Nat → Option Λ) → Prop := fun _ => True) : Prop where
   read : ∀ f h p, f h = some (mk ⟨p, none, false⟩) → C.next (sts f) (.read h 1) = sts (upd f h (some (mk ⟨p, none, true⟩)))
-  took : ∀ f h p v c, f h = some (mk ⟨p, none, true⟩) → al p v → C.ok (sts f) (.copied h c 0 [v]) ∧ C.next (sts f) (.copied h c 0 [v]) = sts (upd f h (some (mk ⟨p, some v, false⟩)))
+  took : ∀ f h p v c, J f → f h = some (mk ⟨p, none, true⟩) → al p v → C.ok (sts f) (.copied h c 0 [v]) ∧ C.next (sts f) (.copied h c 0 [v]) = sts (upd f h (some (mk ⟨p, some v, false⟩)))
   unread : ∀ f h p c, f h = some (mk ⟨p, none, true⟩) → C.ok (sts f) (.copied h c 2 []) ∧ C.next (sts f) (.copied h c 2 []) = sts (upd f h (some (mk ⟨p, none, false⟩)))
   cancel : ∀ f h p, f h = some (mk ⟨p, none, true⟩) → C.next (sts f) (.cancelCopy h) = sts f
   drop : ∀ f h p d, f h = some (mk ⟨p, d, false⟩) → C.next (sts f) (.dropEnd h) = sts (upd f h none)
@@ -81,14 +81,42 @@ variable {Λ P : Type}
 /-- 성분이 아직 받지 않은 읽는 끝이 하는 일은 장부가 정한다 -/
 def phI (F : Rd) (pa : Ph) (l : FLed) : Ph := if F.own || F.pm then pa else if l.seen then .fin else .idle
 
+/-- 받은 값은 바깥이 쓴 값이다 -/
+def fInK (mk : FLed → Λ) (rcv : Option Val) (l : Option Λ) : Prop := ∃ l0, l = some (mk l0) ∧ ∀ v, rcv = some v → l0.done = some v ∨ l0.cur = some v
+theorem PbL.kn {pb : Ph} {l : FLed} {v : Val} (h : PbL pb l (some v)) : l.done = some v ∨ l.cur = some v := by
+  unfold PbL at h
+  split at h
+  · rename_i hc; obtain ⟨-, -, h | h⟩ := h
+    · cases h
+    · exact .inr (hc.trans h.symm)
+  · exact .inl h.1.symm
+
 /-- 바깥이 쓰고 성분이 읽는 퓨처. `pa`: 읽는 끝이 하는 일. `rcv`: 이미 받은 값 -/
 def fIn (mk : FLed → Λ) (t : Option ValType) (F : Rd) (pa : Ph) (rcv : Option Val) (o e : Nat) : Chan Λ :=
-  ⟨o, e, fun l got x y => ∃ l0 z, l = some (mk l0) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
-    ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb false z y ∧ PbL pb l0 z))⟩
+  { a := o, b := e, S := fun l got x y => ∃ l0 z, l = some (mk l0) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
+    ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb false z y ∧ PbL pb l0 z))
+    kn := fInK mk rcv
+    ks := by
+      rintro l got x y ⟨l0, z, h1, h2, -, -, h3⟩
+      refine ⟨l0, h1, ?_⟩
+      rintro v rfl
+      rcases h2 with ⟨h, -⟩ | ⟨rfl, -⟩
+      · cases h
+      · rcases h3 with ⟨-, -, -, h⟩ | ⟨-, pb, -, h⟩
+        · exact .inl h.symm
+        · exact h.kn }
 
 /-- 성분이 읽는 끝을 버린 퓨처. `rcv`: 버리기 전에 받은 값 -/
 def fInD (mk : FLed → Λ) (t : Option ValType) (o e : Nat) (rcv : Option Val := none) : Chan Λ :=
-  ⟨o, e, fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0 z, l = some (mk l0) ∧ (∀ v, rcv = some v → z = some v) ∧ ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb true z y ∧ PbL pb l0 z))⟩
+  { a := o, b := e, S := fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0 z, l = some (mk l0) ∧ (∀ v, rcv = some v → z = some v) ∧ ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb true z y ∧ PbL pb l0 z))
+    kn := fInK mk rcv
+    ks := by
+      rintro l got x y ⟨-, -, l0, z, h1, h2, h3⟩
+      refine ⟨l0, h1, fun v hv => ?_⟩
+      obtain rfl := h2 v hv
+      rcases h3 with ⟨-, -, -, h⟩ | ⟨-, pb, -, h⟩
+      · exact .inl h.symm
+      · exact h.kn }
 
 /-- 내보내는 퓨처의 읽는 끝 -/
 inductive RfS (t : Option ValType) (g : Nat) (p : P) : Option Nat → End → Option (HF P) → Bool → Option Val → Prop
@@ -102,12 +130,12 @@ def Ph.isBusy : Ph → Prop
   | _ => False
 
 /-- 성분이 쓰고 바깥이 읽는 퓨처. `mi`: 읽는 끝을 아직 성분이 쥐고 있으면 그 핸들. `snt`: 지금 보내거나 이미 보낸 값 -/
-def fOut (mk : HF P → Λ) (t : Option ValType) (F : Rd) (p : P) (mi : Option Nat) (pa : Ph) (snt : Option Val) (g h : Nat) : Chan Λ :=
-  ⟨g, h, fun l got x y => got = [] ∧ ∃ l0 z gone, (mi = none → l = l0.map mk) ∧ FS t false F h pa gone z x ∧ (z = snt ∨ (pa.isBusy ∧ z = none)) ∧ RfS t g p mi y l0 gone z⟩
+def fOut (mk : HF P → Λ) (t : Option ValType) (F : Rd) (p : P) (mi : Option Nat) (pa : Ph) (snt : Option Val) (g h : Nat) (nd : List (Nat × (Option Λ → Prop)) := []) : Chan Λ :=
+  { a := g, b := h, nd := nd, S := fun l got x y => got = [] ∧ ∃ l0 z gone, l = lgO mi (l0.map mk) ∧ FS t false F h pa gone z x ∧ (z = snt ∨ (pa.isBusy ∧ z = none)) ∧ RfS t g p mi y l0 gone z }
 
 /-- 성분이 쓰는 끝을 버린 퓨처 -/
-def fOutD (mk : HF P → Λ) (al : P → Val → Prop) (t : Option ValType) (g h : Nat) : Chan Λ :=
-  ⟨g, h, fun l got x y => got = [] ∧ x.outside = false ∧ (y.outside = false ∨ ∃ l0 v pb, l = some (mk l0) ∧ FS t true hR g pb true (some v) y ∧ PrL pb l0 (some v) ∧ al l0.p v)⟩
+def fOutD (mk : HF P → Λ) (al : P → Val → Prop) (t : Option ValType) (g h : Nat) (nd : List (Nat × (Option Λ → Prop)) := []) : Chan Λ :=
+  { a := g, b := h, nd := nd, S := fun l got x y => got = [] ∧ x.outside = false ∧ (y.outside = false ∨ ∃ l0 v pb, l = some (mk l0) ∧ FS t true hR g pb true (some v) y ∧ PrL pb l0 (some v) ∧ al l0.p v) }
 end
 
 /-! ## 두 버퍼 사이 -/
@@ -193,7 +221,7 @@ theorem two_two {V : HV} {a b : Nat} {x y x' y' : End} : two (two V a b x y) a b
 theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts mk o e) (ht : ∀ t', t = some t' → PlainTs [t'] = true) (hpm : F.pm = true → ∃ u, o ∈ pr u)
     (hD : ∀ bb c, pa = .busy bb c → ∀ got v, FitO t v → Xf K (.host [v] 0 1) bb v (fun s => M (upd got e []) s) (fun s => M (upd got e [v]) s)) :
     (fIn mk t F pa rcv o e).Ok E K G sts pr M := by
-  rintro hne φ W s f got rd wr hw hp hn hoo a1 a2 ⟨l, z, hl, hg, hfit, hr, hwr⟩ hM hφ
+  rintro hne φ W s f got rd wr hw hp hn hoo hnd a1 a2 ⟨l, z, hl, hg, hfit, hr, hwr⟩ hM hφ
   dsimp only [fIn] at hne a1 a2 hl hg hr hwr hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
   have eV' : two W.V e o wr rd = W.V := (two_comm hne).symm.trans eV

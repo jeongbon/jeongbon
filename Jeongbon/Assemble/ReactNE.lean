@@ -56,7 +56,7 @@ theorem chs_wset (h : Chs sts Os cs Wb M W s) {w : Nat} {es : List Nat} {k : Nat
   · rw [hw] at h; rcases h with h | ⟨_, h⟩ <;> cases h
 
 /-- 성분 쪽 끝을 바꾼다 -/
-theorem chs_setA (h : Chs sts Os (c :: cs) Wb M W s) {x : End} (hx : W.V.ob c.a = some (.send x)) (ha : c'.a = c.a) (hb : c'.b = c.b) {x' : End} (hS : ∀ l g y, c.S l g x y → c'.S l g x' y) :
+theorem chs_setA (h : Chs sts Os (c :: cs) Wb M W s) {x : End} (hx : W.V.ob c.a = some (.send x)) (ha : c'.a = c.a) (hb : Cb c c') {x' : End} (hS : ∀ l g y, c.S l g x y → c'.S l g x' y) :
     Chs sts Os (c' :: cs) Wb M { W with V := { W.V with ob := upd W.V.ob c.a (some (.send x')) } } s := by
   obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   obtain ⟨x0, y, a1, a2, a3⟩ := h4 c (List.mem_cons_self ..)
@@ -500,7 +500,7 @@ theorem run_wsdrop {i w : Nat} {hs : List (Nat × Nat)} {ws : List (Nat × List 
     exact this
 
 /-- 성분 쪽 끝을 바꾼다 -/
-theorem run_setA (h : Run K cf d m t { rs with cs := c :: rest } W s) {x : End} (hx : W.V.ob c.a = some (.send x)) (ha : c1.a = c.a) (hb : c1.b = c.b) {x' : End} (hS : ∀ l g y, c.S l g x y → c1.S l g x' y) (hg : Good K cf d m rs c1) :
+theorem run_setA (h : Run K cf d m t { rs with cs := c :: rest } W s) {x : End} (hx : W.V.ob c.a = some (.send x)) (ha : c1.a = c.a) (hb : Cb c c1) {x' : End} (hS : ∀ l g y, c.S l g x y → c1.S l g x' y) (hg : Good K cf d m rs c1) :
     Run K cf d m t { rs with cs := c1 :: rest } { W with V := { W.V with ob := upd W.V.ob c.a (some (.send x')) } } s := by
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
   refine ⟨Q, calls, Wb, h1.chan (rs := { rs with cs := c :: rest }) ⟨fun e he => ?_, h1.fit⟩, chs_setA (cs := rest ++ (Q.map kv).flatMap (·.2.cs)) h2 hx ha hb hS⟩
@@ -515,7 +515,7 @@ theorem run_at (h : Run K cf d m t { rs with cs := c :: rest } W s) : ∃ l g x 
 
 /-- **`waitable.join`**: 채널의 끝을 묶음에 넣는다 -/
 theorem run_join {ws : List (Nat × List Nat × Nat)} {w : Nat} {es : List Nat} {k : Nat} (h : Run K cf d m t { rs with cs := c :: rest, ws := (w, es, k) :: ws } W s) {ty ty' : CoreValType} {i si : Nat} (h1 : (i, c.a) ∈ rs.hs) (h2 : (si, w) ∈ rs.hs) (h3 : si ≠ 0)
-    (ha : c1.a = c.a) (hb : c1.b = c.b) (hS : ∀ l g x y, c.S l g x y → x.w.wset = none ∧ x.w.hasSyncWaiter = false ∧ c1.S l g { x with w := { x.w with wset := some w } } y) (hg : Good K cf d m rs c1)
+    (ha : c1.a = c.a) (hb : Cb c c1) (hS : ∀ l g x y, c.S l g x y → x.w.wset = none ∧ x.w.hasSyncWaiter = false ∧ c1.S l g { x with w := { x.w with wset := some w } } y) (hg : Good K cf d m rs c1)
     (hk : ∀ W, Run K cf d m t { rs with cs := c1 :: rest, ws := (w, es ++ [c.a], k) :: ws } W s → Q0 [] r W s) : JoinOk E [(ty, i), (ty', si)] r W s Q0 := by
   obtain ⟨l, g, x, y, x1, x2⟩ := run_at (rs := { rs with ws := (w, es, k) :: ws }) h
   obtain ⟨y1, y2, -⟩ := hS _ _ _ _ x2
@@ -534,7 +534,7 @@ theorem run_join {ws : List (Nat × List Nat × Nat)} {w : Nat} {es : List Nat} 
 
 /-- **`waitable.join` 0**: 묶음에서 뺀다 -/
 theorem run_unjoin {ws : List (Nat × List Nat × Nat)} {w : Nat} {es : List Nat} {k : Nat} (h : Run K cf d m t { rs with cs := c :: rest, ws := (w, es, k) :: ws } W s) {ty ty' : CoreValType} {i : Nat} (h1 : (i, c.a) ∈ rs.hs)
-    (ha : c1.a = c.a) (hb : c1.b = c.b) (hS : ∀ l g x y, c.S l g x y → x.w.wset = some w ∧ x.w.hasSyncWaiter = false ∧ c1.S l g { x with w := { x.w with wset := none } } y) (hg : Good K cf d m rs c1)
+    (ha : c1.a = c.a) (hb : Cb c c1) (hS : ∀ l g x y, c.S l g x y → x.w.wset = some w ∧ x.w.hasSyncWaiter = false ∧ c1.S l g { x with w := { x.w with wset := none } } y) (hg : Good K cf d m rs c1)
     (hk : ∀ W, Run K cf d m t { rs with cs := c1 :: rest, ws := (w, es.erase c.a, k) :: ws } W s → Q0 [] r W s) : JoinOk E [(ty, i), (ty', 0)] r W s Q0 := by
   obtain ⟨l, g, x, y, x1, x2⟩ := run_at (rs := { rs with ws := (w, es, k) :: ws }) h
   obtain ⟨y1, y2, -⟩ := hS _ _ _ _ x2
@@ -648,7 +648,7 @@ theorem rinv_cf [Inhabited U] (ho : CfOk K cf) (hf : CfFn K cf) (hst : K.syn →
 
 /-- 처음 세상 -/
 theorem inv_init (ho : CfOk K cf) (d : D) {w : E.C.W} {s : store} (hw : w = cf.sts d (fun _ => none) fun _ => none) (hm : cf.M d (fun _ => []) s) : Inv K cf { w := w } s := by
-  refine ⟨d, cf.M d, none, [], fun _ => none, fun _ => rfl, (fun _ h => by cases h), { w := w }, ?_, fun _ => none, fun _ => none, fun _ => [], [], List.nodup_nil, (fun _ h => by cases h), fun u => .inl rfl, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ _ _ h => by cases h), (fun _ _ => rfl), ⟨fun _ _ => rfl, hm⟩, by rw [hw]⟩
+  refine ⟨d, cf.M d, none, [], fun _ => none, fun _ => rfl, (fun _ h => by cases h), { w := w }, ?_, fun _ => none, fun _ => none, fun _ => [], [], List.nodup_nil, (fun _ h => by cases h), fun u => .inl rfl, (fun _ h => by cases h), (fun _ h => by cases h), (fun _ _ _ h => by cases h), (⟨fun _ _ => rfl, fun _ h => by cases h⟩), ⟨fun _ _ => rfl, hm⟩, by rw [hw]⟩
   exact ⟨⟨(fun _ h => by cases h), List.nodup_nil, rfl⟩, ⟨(fun _ h => by cases h), List.nodup_nil, (fun _ _ h => by cases h)⟩, List.nodup_nil, (fun _ h => by cases h), (fun _ h => by cases h), fun _ _ => rfl, (fun _ h => by cases h), (fun _ _ h => by cases h), rfl, rfl, ⟨rfl, rfl, rfl⟩, (fun _ h => by cases h), (fun _ h => by cases h), ho.fit d⟩
 end
 end Jeongbon.Assemble.React.Multi

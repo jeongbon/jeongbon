@@ -95,17 +95,27 @@ theorem Run.dat (h : Run K cf d m t rs W s) (hs : ∀ calls f, cf.sts d calls f 
   rw [← show cf.sts d calls = cf.sts d' calls from funext (hs calls)]; exact h2
 
 /-- 더 알 것이 없는 채널을 놓아준다 -/
-theorem Run.leave (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest } W s) {c' : Chan Λ} (h1 : cf.Os c') (ha : c'.a = c.a) (hb : c'.b = c.b) (hS : ∀ l g x y, c.S l g x y → c'.S l g x y) : Run K cf d m t { rs with cs := rest } W s := by
+theorem Run.leave (ho : CfOk K cf) (h : Run K cf d m t { rs with cs := c :: rest } W s) {c' : Chan Λ} (h1 : cf.Os c') (ha : c'.a = c.a) (hb : Cb c c') (hS : ∀ l g x y, c.S l g x y → c'.S l g x y) : Run K cf d m t { rs with cs := rest } W s := by
   obtain ⟨Q, calls, Wb, h2, h3⟩ := h
   have h3 : Chs (cf.sts d calls) cf.Os (c :: (rest ++ (Q.map kv).flatMap (·.2.cs))) Wb m W s := h3
   refine ⟨Q, calls, Wb, h2.chan (rs := { rs with cs := c :: rest }) ⟨fun d hd => h2.gds.1 d (List.mem_cons_of_mem _ hd), h2.fit⟩, ?_⟩
   exact (h3.head (c' := c') ha hb fun f g x y _ => hS _ g x y).leave h1 ((ho.os d calls (fun _ => [])) c' h1).1
 
 /-- 채널을 더 잘 안다 -/
-theorem Run.know (h : Run K cf d m t { rs with cs := c :: rest } W s) {c' : Chan Λ} (hg : Good K cf d m rs c') (ha : c'.a = c.a) (hb : c'.b = c.b) (hS : ∀ l g x y, c.S l g x y → c'.S l g x y) : Run K cf d m t { rs with cs := c' :: rest } W s := by
+theorem Run.know (h : Run K cf d m t { rs with cs := c :: rest } W s) {c' : Chan Λ} (hg : Good K cf d m rs c') (ha : c'.a = c.a) (hb : Cb c c') (hS : ∀ l g x y, c.S l g x y → c'.S l g x y) : Run K cf d m t { rs with cs := c' :: rest } W s := by
   obtain ⟨Q, calls, Wb, h2, h3⟩ := h
   have h3 : Chs (cf.sts d calls) cf.Os (c :: (rest ++ (Q.map kv).flatMap (·.2.cs))) Wb m W s := h3
   refine ⟨Q, calls, Wb, h2.chan (rs := { rs with cs := c :: rest }) ⟨fun d hd => ?_, h2.fit⟩, h3.head (c' := c') ha hb fun f g x y _ => hS _ g x y⟩
+  rcases List.mem_cons.mp hd with rfl | hd
+  · exact hg.pr rfl
+  · exact h2.gds.1 d (List.mem_cons_of_mem _ hd)
+
+/-- 채널을 다르게 본다. 새로 기대는 것은 이 호출이 쥔 다른 채널이 보증한다 -/
+theorem Run.link (h : Run K cf d m t { rs with cs := c :: rest } W s) {c' : Chan Λ} (hg : Good K cf d m rs c') (ha : c'.a = c.a) (hb : c'.b = c.b) (hk : ∀ l, c'.kn l → c.kn l) (hn : Ln rest c'.nd)
+    (hS : ∀ l g x y, c.S l g x y → c'.S l g x y) : Run K cf d m t { rs with cs := c' :: rest } W s := by
+  obtain ⟨Q, calls, Wb, h2, h3⟩ := h
+  have h3 : Chs (cf.sts d calls) cf.Os (c :: (rest ++ (Q.map kv).flatMap (·.2.cs))) Wb m W s := h3
+  refine ⟨Q, calls, Wb, h2.chan (rs := { rs with cs := c :: rest }) ⟨fun d hd => ?_, h2.fit⟩, h3.link (c' := c') ha hb hk (fun p hp => .inr (hn.app p hp)) fun f g x y _ => hS _ g x y⟩
   rcases List.mem_cons.mp hd with rfl | hd
   · exact hg.pr rfl
   · exact h2.gds.1 d (List.mem_cons_of_mem _ hd)
@@ -120,7 +130,7 @@ variable {r : CS} {Q0 : AnsP E.C (Gh Λ X D U)} {cn : Canon}
 
 /-- **`stream.new`, `future.new`** -/
 theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : Option ValType} {c' : Nat → Nat → Nat → Nat → Chan Λ} (hn : cf.par = true ∨ rs.hs.length + 1 < TMAX)
-    (hc : ∀ g h i j, (c' g h i j).a = g ∧ (c' g h i j).b = h ∧ ∀ l, (c' g h i j).S l [] (bornW st ty h j) (bornR st ty g i)) (hg : ∀ g h i j, Good K cf d m rs (c' g h i j))
+    (hc : ∀ g h i j, (c' g h i j).a = g ∧ (c' g h i j).b = h ∧ Ln rs.cs (c' g h i j).nd ∧ (c' g h i j).S none [] (bornW st ty h j) (bornR st ty g i)) (hg : ∀ g h i j, Good K cf d m rs (c' g h i j))
     (hk : ∀ g h i j W, g ≠ h → 0 < i → i < 2 ^ 28 → 0 < j → j < 2 ^ 28 → i ≠ j → Run K cf d m t { rs with hs := (j, g) :: (i, h) :: rs.hs, cs := c' g h i j :: rs.cs } W s → Q0 [(.i64, i ||| (j <<< 32))] r W s) :
     EndsNewOk E K cn st ty r W s Q0 := by
   useI E.I, noHost
@@ -129,7 +139,7 @@ theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : O
   have hT : CanTrap E W ∨ Wb.V.n + 1 < TMAX := by
     obtain ⟨f, _, _, _, -, -, -, -, -, -, -, -, rfl⟩ := h2
     exact h1.hroom ho hn f
-  refine chs_new (c' := c') h2 hr hT hc fun g h i j W' a1 a2 a3 a4 a5 a6 a7 a8 a9 => hk g h i j W' a1 a2 a3 a4 a5 a6 ⟨Q, calls, _, ?_, a9⟩
+  refine chs_new (c' := c') h2 hr hT (fun g h i j => ⟨(hc g h i j).1, (hc g h i j).2.1, (hc g h i j).2.2.1.app, (hc g h i j).2.2.2⟩) fun g h i j W' a1 a2 a3 a4 a5 a6 a7 a8 a9 => hk g h i j W' a1 a2 a3 a4 a5 a6 ⟨Q, calls, _, ?_, a9⟩
   refine h1.res (rs' := { rs with hs := (j, g) :: (i, h) :: rs.hs, cs := c' g h i j :: rs.cs }) ?_ h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨?_, h1.fit⟩
   · exact (h1.hk.add (o := h) a7).add (o := g) (by simp [upd, Ne.symm a6, a8])
   · intro e he
@@ -141,8 +151,8 @@ theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : O
 theorem run_give (ho : CfOk K cf) {i : Nat} {hs : List (Nat × Nat)} (h : Run K cf d m t { rs with hs := (i, c.b) :: hs, cs := c :: rest } W s) (ht : r.task = t) {st : Bool} {ty : Option ValType} {c0 : Canon} {a : CoreValType} {rts : List ValType} {v : Nat → Val} {x' : Option X}
     (hty : rts = [if st then .stream ty else .future ty] ∧ v = if st then .stream else .future) (hrt : ValType.beqList rts r.ex.ft.result = true) (hft : r.ex.ft.result = rts)
     (h1 : r.ex.canon.cx.async_ = true ∧ c0.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c0.cx.mem = r.ex.canon.cx.mem) (ha : a = .i32) (hrf : r.ret = false) (hso : r.solo = true)
-    (hca : c1.a = c.a) (hcb : c1.b = c.b) {l1 : Option Λ} (hS : ∀ l g x y, c.S l g x y → EndOk y st ty ∧ c1.S l1 g x { y with owned := false, index := none })
-    (hok : ∀ calls f, calls (t + 1) = rs.x → E.C.ok (cf.sts d calls f) (.ret (t + 1) [v c.b]) ∧ E.C.next (cf.sts d calls f) (.ret (t + 1) [v c.b]) = cf.sts d' (upd calls (t + 1) x') (upd f c.b l1))
+    (hca : c1.a = c.a) (hcb : Cb c c1) {l1 : Option Λ} (hS : ∀ l g x y, c.S l g x y → EndOk y st ty ∧ c1.S l1 g x { y with owned := false, index := none })
+    (hok : ∀ calls f, calls (t + 1) = rs.x → (∃ g x y, c.S (f c.b) g x y) → E.C.ok (cf.sts d calls f) (.ret (t + 1) [v c.b]) ∧ E.C.next (cf.sts d calls f) (.ret (t + 1) [v c.b]) = cf.sts d' (upd calls (t + 1) x') (upd f c.b l1))
     (hd : ∀ f, cf.Fk d f → cf.Fk d' f) (hg : Gds K cf d' m rs.pr (c1 :: rest))
     (hk : ∀ W s, Run K cf d' m t { rs with hs := hs, cs := c1 :: rest, x := x' } W s → Q0 [] { r with ret := true } W s) : TaskRetOk E K cn rts c0 [(a, i)] r W s Q0 := by
   useI E.I, noHost

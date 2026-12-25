@@ -57,7 +57,7 @@ jb_co TotalEx.Fn._async_lift_total (t o e i : Nat)
         obtain ⟨_, _, _, -, -, -, b, hf⟩ := hS _ (List.mem_singleton.mpr rfl)
         exact ⟨⟨o, e, _, hc, hf, rfl, rfl, rfl⟩, rfl⟩
       intro W4 s4 hW5
-      have hW6 := Run.leave (rs := {}) ho hW5 (.inr ⟨_, _, _, rfl⟩) rfl rfl fun _ _ _ _ h => h
+      have hW6 := Run.leave (rs := {}) ho hW5 (.inr ⟨_, _, _, rfl⟩) rfl .id fun _ _ _ _ h => h
       co_back
       hw_go
       refine hw_bind (fun _ _ _ h => hw_done (hΨ _ _ _ h)) ?_

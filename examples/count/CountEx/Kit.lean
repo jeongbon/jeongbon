@@ -24,7 +24,7 @@ theorem sol (calls : Nat → Option Nat) : SoL prog al cl (sts calls) id where
   read f h p d n hf := by
     show (match (f h).map str with | some x => ({ calls := calls, strs := set (fun h => (f h).map str) h (some { x with want := some n }) } : St) | none => _) = _
     rw [hf]; exact congrArg (St.mk calls) (set_str f h (some ⟨p, d, some n, false⟩))
-  copied f h p d n c q vs hf h1 h2 h3 h4 := by
+  copied f h p d n c q vs _ hf h1 h2 h3 h4 := by
     refine ⟨⟨str ⟨p, d, n, false⟩, by show (f h).map str = _; rw [hf]; rfl, h1, h2, h3, h4⟩, ?_⟩
     show (match (f h).map str with | some x => ({ calls := calls, strs := set (fun h => (f h).map str) h (some { x with took := x.took ++ vs, want := none, seen := decide (q % 16 = 1) }) } : St) | none => _) = _
     rw [hf]; exact congrArg (St.mk calls) (set_str f h (some ⟨p, d ++ vs, none, decide (q % 16 = 1)⟩))
@@ -75,8 +75,8 @@ theorem only {nm : String} {e : Export} (h : prog.iface.exports nm = some e) : n
   exact ⟨‹_›, rfl⟩
 
 theorem cfok : CfOk K (cf I F tys names m) where
-  nw _ _ _ := ⟨fun _ _ h => h, fun _ _ _ h => h.elim⟩
-  os _ calls _ := by rintro _ ⟨g, h, rfl⟩; exact ⟨fun _ _ _ _ h => h.1, fun N => sOutD_ok (sol calls) N⟩
+  nw _ _ _ := ⟨fun _ _ h => h, fun _ _ _ _ h => h.elim⟩
+  os _ calls _ := by rintro _ ⟨g, h, rfl⟩; exact ⟨fun _ _ _ _ h => h.1, fun N => sOutD_ok (fun _ _ => trivial) (sol calls) N⟩
   trap h := by cases h
   cxl _ _ _ _ h := h
   exps nm e h := by obtain ⟨-, rfl⟩ := only h; exact ⟨rfl, rfl, ⟨_, rfl⟩, by decide, by intro t ht; obtain rfl := List.mem_singleton.mp ht; exact .inl rfl⟩
@@ -103,7 +103,7 @@ theorem gds1 {mm : Mp} {pr : List Nat} {c : Chan (Hst Nat)} (h : ∀ rs, Good K 
 abbrev Ch (j n : Nat) (mi : Option Nat) (sent : List Val) (g h : Nat) : Chan (Hst Nat) := sOut id al .u32 { ix := some j } n mi none sent g h
 
 theorem ch_ok {mm : Mp} {rs : Rs (Hst Nat) Nat} {j n mi sent g h} : Good K (cf I F tys names m) () mm rs (Ch j n mi sent g h) :=
-  good_sOut (al := al) (fi := cl) (fun calls => sol calls) (fun _ h => by cases h) (by rintro _ _ ⟨⟩) (by rintro _ _ ⟨⟩)
+  good_sOut (al := al) (fi := cl) (fun _ _ => trivial) (fun calls => sol calls) (fun _ h => by cases h) (by rintro _ _ ⟨⟩) (by rintro _ _ ⟨⟩)
 end
 
 /-- `stream.new`의 답: 아래 32비트가 읽는 끝, 위 32비트가 쓰는 끝 -/

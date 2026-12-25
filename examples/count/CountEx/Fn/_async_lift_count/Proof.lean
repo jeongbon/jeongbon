@@ -17,7 +17,7 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
     have ho := cfok (K := Kt S.FUNCS m) (I := I) (F := S.FUNCS) (tys := tys) (names := names) (m := m)
     hw_go
     co_imp c__stream_new_0_count
-    refine run_new (c' := fun g h i j => Ch j n (some i) [] g h) ho hW (.inr (show 0 + 1 < TMAX by decide)) (fun _ _ _ _ => ⟨rfl, rfl, sOut_born ⟨0, Nat.zero_le _, rfl⟩⟩) (fun _ _ _ _ => ch_ok) ?_
+    refine run_new (c' := fun g h i j => Ch j n (some i) [] g h) ho hW (.inr (show 0 + 1 < TMAX by decide)) (fun _ _ _ _ => ⟨rfl, rfl, .nil, sOut_born ⟨0, Nat.zero_le _, rfl⟩⟩) (fun _ _ _ _ => ch_ok) ?_
     intro g h i j W1 hgh hi0 hi hj0 hj hij hW1
     obtain ⟨e, he, he0, e1, e2⟩ := ends_eq hi hj
     try rw [he]
@@ -30,9 +30,9 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
     co_imp c__task_return_count
     rw [e1]
     refine run_give (c1 := Ch j n none [] g h) (d' := ()) (v := .stream) (l1 := some ⟨n, [], none, false⟩) (x' := none) (r := cs _r0.task) ho (hW1.permH (List.Perm.swap ..)) rfl (st := true) (ty := some .u32) (rts := [.stream (some .u32)]) ⟨rfl, rfl⟩
-      (show ValType.beqList [.stream (some .u32)] [.stream (some .u32)] = true by simp [ValType.beqList, ValType.beqOpt, ValType.beq]) rfl ⟨rfl, rfl, rfl⟩ rfl rfl rfl rfl rfl (sOut_give (mk := id) (by simp [ValType.beqOpt, ValType.beq])) ?hok (fun _ => id) (gds1 fun _ => ch_ok) ?hk
+      (show ValType.beqList [.stream (some .u32)] [.stream (some .u32)] = true by simp [ValType.beqList, ValType.beqOpt, ValType.beq]) rfl ⟨rfl, rfl, rfl⟩ rfl rfl rfl rfl .id (sOut_give (mk := id) (by simp [ValType.beqOpt, ValType.beq])) ?hok (fun _ => id) (gds1 fun _ => ch_ok) ?hk
     case hok =>
-      intro calls f hc
+      intro calls f hc -
       refine ⟨by show (calls (_r0.task + 1)).isSome = true; rw [hc]; rfl, ?_⟩
       show (match calls (_r0.task + 1) with | some n => _ | none => _) = _
       rw [hc]
@@ -44,7 +44,7 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
     · -- `n = 0`: 바로 닫는다
       obtain rfl : n = 0 := by assumption
       co_imp c__stream_drop_writable_0_count
-      refine str_dropW (rs := {}) (hs := []) (rest := []) (R := { ix := some j }) ho hW2 ⟨_, _, rfl⟩ (good_sOutD (fun calls => sol calls) (fun _ h => by cases h)) (by simp [ValType.beqOpt, ValType.beq]) rfl (fun _ => rfl) ?_
+      refine str_dropW (rs := {}) (hs := []) (rest := []) (R := { ix := some j }) ho hW2 ⟨_, _, rfl⟩ (good_sOutD (fun _ _ => trivial) (fun calls => sol calls) (fun _ h => by cases h)) (by simp [ValType.beqOpt, ValType.beq]) rfl (fun _ => rfl) ?_
       intro W4 s4 hR
       co_back
       hw_go
@@ -69,14 +69,14 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
     have hq3 : 0 < min (n - k) 64 := by omega
     generalize min (n - k) 64 = q at *
     co_imp c__stream_write_0_count
-    refine str_write (r := csr _r0.task) (al := al) (fi := cl) (rs := { hs := [(j, g)] }) (rest := []) (xs := seg k q) ho (hW3.mem (m' := fun _ => Got m k q) ?hG (gds1 fun _ => ch_ok)) rfl rfl rfl rfl (fun calls => sol calls) (fun _ h => by cases h) (by assumption) (by simp [ValType.beqOpt, ValType.beq]) ⟨rfl, rfl⟩ (List.mem_cons_self ..)
+    refine str_write (r := csr _r0.task) (al := al) (fi := cl) (rs := { hs := [(j, g)] }) (rest := []) (xs := seg k q) ho (fun _ _ => trivial) (hW3.mem (m' := fun _ => Got m k q) ?hG (gds1 fun _ => ch_ok)) rfl rfl rfl rfl (fun calls => sol calls) (fun _ h => by cases h) (by assumption) (by simp [ValType.beqOpt, ValType.beq]) ⟨rfl, rfl⟩ (List.mem_cons_self ..)
       (Nat.le_trans hq2 (by decide)) (by decide) ?hb (fun _ h => h) (fun _ _ _ => Iff.rfl) (fun _ => lds I (by assumption)) (al_seg hq1) gds0 ?_
     case hG => exact fun _ _ => ⟨⟨by assumption, by assumption, by assumption⟩, by unfold Words; rw [seg_len, ‹wds _ m 1048576 q = _›, List.map_map]; rfl⟩
     case hb => show 1048576 + q * 4 ≤ mlen _ m; omega
     rintro gone q' W4 s4 hq' hW4
     rw [seg_len] at hq'
     rw [upto_seg hq'] at hW4
-    replace hW4 := hW4.mem (m' := fun _ => Mem m) (fun _ h => h.1) (gds1 fun _ => good_sOut (al := al) (fi := cl) (fun calls => sol calls) (fun _ h => by cases h) (by rintro _ _ ⟨⟩) (by rintro _ _ ⟨⟩))
+    replace hW4 := hW4.mem (m' := fun _ => Mem m) (fun _ h => h.1) (gds1 fun _ => good_sOut (al := al) (fi := cl) (fun _ _ => trivial) (fun calls => sol calls) (fun _ h => by cases h) (by rintro _ _ ⟨⟩) (by rintro _ _ ⟨⟩))
     rw [code_eq (by cases gone <;> decide)]
     rcases gone with _ | _
     all_goals simp only [Bool.false_eq_true, if_false, if_true, Nat.add_zero]
@@ -90,7 +90,7 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
       case h3 => rw [show q' * 16 / 16 + k = k + q' by omega]
     all_goals
       co_imp c__stream_drop_writable_0_count
-      refine str_dropW (rs := {}) (hs := []) (rest := []) (R := { ix := some j, fin := _ }) ho hW4 ⟨_, _, rfl⟩ (good_sOutD (fun calls => sol calls) (fun _ h => by cases h)) (by simp [ValType.beqOpt, ValType.beq]) rfl ?hf ?_
+      refine str_dropW (rs := {}) (hs := []) (rest := []) (R := { ix := some j, fin := _ }) ho hW4 ⟨_, _, rfl⟩ (good_sOutD (fun _ _ => trivial) (fun calls => sol calls) (fun _ h => by cases h)) (by simp [ValType.beqOpt, ValType.beq]) rfl ?hf ?_
       case hf => intro h; first | (cases h; done) | (show upto _ = upto _; congr 1; omega)
       intro W5 s5 hR
       co_back

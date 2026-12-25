@@ -205,7 +205,7 @@ structure CfOk : Prop where
   exps : ∀ nm e, E.C.iface.exports nm = some e → IsCb e
   /-- 바깥이 쥔 읽는 끝은 인자가 될 수 있다 -/
   argA : ∀ c l x y t, cf.Os c → c.S l [] x y → x.readable = true → ValType.beqOpt x.t t = true → x.state = .IDLE → x.outside = true →
-    ∃ a : InCh Λ, a.c.a = c.a ∧ a.c.b = c.b ∧ (∀ l g y, c.S l g x y → a.c.S l g x y) ∧ cf.Ag x.stream t a ∧ a.Ok ∧ (∀ d m rs, a.c.a ∈ rs.pr → Good K cf d m rs a.c) ∧ ∀ i d m rs, Good K cf d m rs (a.c' i)
+    ∃ a : InCh Λ, a.c.a = c.a ∧ Cb c a.c ∧ (∀ l g y, c.S l g x y → a.c.S l g x y) ∧ cf.Ag x.stream t a ∧ a.Ok ∧ (∀ d m rs, a.c.a ∈ rs.pr → Good K cf d m rs a.c) ∧ ∀ i d m rs, Good K cf d m rs (a.c' i)
   /-- 성분이 내보낸 끝의 장부는 그렇게 적혀 있다 -/
   argB : ∀ c l x y, cf.Os c → c.S l [] x y → y.outside = true → y.readable = true → cf.Own l
   /-- 부름은 호출의 기록만 남긴다 -/

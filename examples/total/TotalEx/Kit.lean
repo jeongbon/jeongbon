@@ -85,9 +85,9 @@ theorem beq_u32 {t : Option ValType} (h : ValType.beqOpt (some .u32) t = true) :
 
 theorem cfok : CfOk K (cf I F tys names m) where
   nw _ calls f := by
-    refine ⟨fun _ _ h => h, fun st t a h => ?_⟩
+    refine ⟨fun _ _ h => h, fun st t a _ h => ?_⟩
     obtain ⟨rfl, rfl⟩ := h
-    exact ⟨sIn (mk a) .u32 hR none [] a (a + 1), mk a {}, .inl ⟨_, _, rfl⟩, rfl, rfl, rfl, {}, rfl, .idle, .idle rfl rfl⟩
+    exact ⟨sIn (mk a) .u32 hR none [] a (a + 1), mk a {}, .inl ⟨_, _, rfl⟩, rfl, rfl, rfl, rfl, {}, rfl, .idle, .idle rfl rfl⟩
   os _ calls pr := by
     rintro _ (⟨o, e, rfl⟩ | ⟨o, e, φ, rfl⟩)
     · refine ⟨?_, fun N => sIn_ok (sil calls o e) plain (fun h => by cases h) (by rintro _ ⟨⟩)⟩
@@ -100,7 +100,7 @@ theorem cfok : CfOk K (cf I F tys names m) where
     rintro _ l x y t (⟨o, e, rfl⟩ | ⟨o, e, φ, rfl⟩) h h1 h2 h3 h4
     · have hx : x.t = some .u32 ∧ x.stream = true := by obtain ⟨_, -, -, h⟩ := h; cases h <;> exact ⟨rfl, rfl⟩
       rw [hx.1] at h2
-      exact ⟨sInArg (mk o) .u32 o e, rfl, rfl, fun _ _ _ h => sIn_pm h3 h, ⟨hx.2, beq_u32 h2, _, _, rfl⟩, sInArg_ok, fun _ _ _ h => good_sIn (fun calls => sil calls o e) plain (.inr h) (by rintro _ ⟨⟩),
+      exact ⟨sInArg (mk o) .u32 o e, rfl, .id, fun _ _ _ h => sIn_pm h3 h, ⟨hx.2, beq_u32 h2, _, _, rfl⟩, sInArg_ok, fun _ _ _ h => good_sIn (fun calls => sil calls o e) plain (.inr h) (by rintro _ ⟨⟩),
         fun _ _ _ _ => good_sIn (fun calls => sil calls o e) plain (.inl ⟨rfl, rfl⟩) (by rintro _ ⟨⟩)⟩
     · rw [h.2.1] at h4; cases h4
   argB := by

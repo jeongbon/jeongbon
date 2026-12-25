@@ -16,12 +16,19 @@ open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Logic.Conc Jeongbon.Wasm.ScDrf Jeongb
 section
 variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ : Type} {sts : (Nat → Option Λ) → E.C.W} {Os : Chan Λ → Prop} {cs : List (Chan Λ)} {c c' : Chan Λ} {W Wb : CW E.C G} {s : store} {M : (Nat → List Val) → store → Prop}
 
-/-- 맨 앞 채널을 더 잘 아는 채널로 본다 -/
-theorem Chs.head (h : Chs sts Os (c :: cs) Wb M W s) (ha : c'.a = c.a) (hb : c'.b = c.b) (hS : ∀ f g x y, W.w = sts f → c.S (f c.b) g x y → c'.S (f c.b) g x y) : Chs sts Os (c' :: cs) Wb M W s := by
+/-- 채널이 기대는 것을 `cs`의 채널들이 보증한다 -/
+def Ln {Λ : Type} (cs : List (Chan Λ)) (nd : List (Nat × (Option Λ → Prop))) : Prop := ∀ p ∈ nd, ∃ d ∈ cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l
+theorem Ln.nil {Λ : Type} {cs : List (Chan Λ)} : Ln cs [] := fun _ h => by cases h
+theorem Ln.app {Λ : Type} {cs cs' : List (Chan Λ)} {nd : List (Nat × (Option Λ → Prop))} (h : Ln cs nd) : Ln (cs ++ cs') nd := fun p hp => by
+  obtain ⟨d, h1, h2⟩ := h p hp; exact ⟨d, List.mem_append_left _ h1, h2⟩
+
+/-- 맨 앞 채널을 다르게 본다. 새로 기대는 것은 다른 채널이 보증한다 -/
+theorem Chs.link (h : Chs sts Os (c :: cs) Wb M W s) (ha : c'.a = c.a) (hb : c'.b = c.b) (hk : ∀ l, c'.kn l → c.kn l) (hn : ∀ p ∈ c'.nd, p ∈ c.nd ∨ ∃ d ∈ cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l)
+    (hS : ∀ f g x y, W.w = sts f → c.S (f c.b) g x y → c'.S (f c.b) g x y) : Chs sts Os (c' :: cs) Wb M W s := by
   obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   have he : ends (c' :: cs ++ os) = ends (c :: cs ++ os) := by
     show c'.a :: c'.b :: ends (cs ++ os) = _; rw [ha, hb]; rfl
-  refine ⟨f, ob, got, os, by unfold Dj; rw [he]; exact h1, h2, h3, fun d hd => ?_, h5, by rw [he]; exact h6, hnl.swap hb, ⟨fun u h => h7.1 u fun d hd => ?_, h7.2⟩, rfl⟩
+  refine ⟨f, ob, got, os, by unfold Dj; rw [he]; exact h1, h2, h3, fun d hd => ?_, h5, by rw [he]; exact h6, hnl.link hb hk (fun p hp => (hn p hp).imp id fun ⟨d, h1, h2⟩ => ⟨d, List.mem_append_left _ h1, h2⟩), ⟨fun u h => h7.1 u fun d hd => ?_, h7.2⟩, rfl⟩
   rotate_left
   · rcases List.mem_cons.mp hd with rfl | hd
     · rw [← hb]; exact h c' (List.mem_cons_self ..)
@@ -30,6 +37,10 @@ theorem Chs.head (h : Chs sts Os (c :: cs) Wb M W s) (ha : c'.a = c.a) (hb : c'.
   · obtain ⟨x, y, a1, a2, a3⟩ := h4 c (List.mem_cons_self ..)
     exact ⟨x, y, by rw [ha]; exact a1, by rw [hb]; exact a2, by rw [hb]; exact hS f _ x y rfl a3⟩
   · exact h4 d (List.mem_cons_of_mem _ hd)
+
+/-- 맨 앞 채널을 더 잘 아는 채널로 본다 -/
+theorem Chs.head (h : Chs sts Os (c :: cs) Wb M W s) (ha : c'.a = c.a) (hb : Cb c c') (hS : ∀ f g x y, W.w = sts f → c.S (f c.b) g x y → c'.S (f c.b) g x y) : Chs sts Os (c' :: cs) Wb M W s :=
+  h.link ha hb.b hb.kn (fun p hp => .inl (hb.nd p hp)) hS
 
 /-- 바깥이 쥔 끝 `o`는 아는 채널의 것이거나 손을 떠난 채널 하나의 것이다 -/
 theorem Chs.grab (h : Chs sts Os cs Wb M W s) {o : Nat} {z : End} (hz : W.V.ob o = some (.send z)) (hout : z.outside = true) (ho : o ∉ ends cs) (hO : ∀ c, Os c → ∀ l g x y, c.S l g x y → g = []) :
@@ -48,7 +59,7 @@ theorem Chs.grab (h : Chs sts Os cs Wb M W s) {o : Nat} {z : End} (hz : W.V.ob o
   have hg : got c.b = [] := h7.1 _ fun d hd h => by
     have := (show Dj (c :: (cs ++ (l1 ++ l2))) from h1').ne (List.mem_append_left _ hd)
     exact this.2.2.2 h.symm
-  refine ⟨c, h2 c hcm, hoc, ⟨f, ob, got, l1 ++ l2, h1', fun d hd => h2 d ?_, h3, fun d hd => ?_, fun d hd => h5 d ?_, fun u x hu => h6 u x fun h => hu (hP.mem_iff.mp h), hnl.sub fun d hd => ⟨d, hp.mem_iff.mp hd, rfl⟩, ?_, rfl⟩, f, x, y, rfl, a3, ?_, ?_⟩
+  refine ⟨c, h2 c hcm, hoc, ⟨f, ob, got, l1 ++ l2, h1', fun d hd => h2 d ?_, h3, fun d hd => ?_, fun d hd => h5 d ?_, fun u x hu => h6 u x fun h => hu (hP.mem_iff.mp h), hnl.perm hp, ?_, rfl⟩, f, x, y, rfl, a3, ?_, ?_⟩
   · rcases List.mem_append.mp hd with h | h <;> simp [h]
   · rcases List.mem_cons.mp hd with rfl | hd
     · exact ⟨x, y, a1, a2, by rw [hg]; exact a3⟩
@@ -66,7 +77,7 @@ structure InCh (Λ : Type) where
   c : Chan Λ
   c' : Nat → Chan Λ
 
-def InCh.Ok {Λ : Type} (x : InCh Λ) : Prop := ∀ i, (x.c' i).a = x.c.a ∧ (x.c' i).b = x.c.b ∧ ∀ l g a b, x.c.S l g a b → (x.c' i).S l g { a with owned := true, index := some i } b
+def InCh.Ok {Λ : Type} (x : InCh Λ) : Prop := ∀ i, (x.c' i).a = x.c.a ∧ Cb x.c (x.c' i) ∧ ∀ l g a b, x.c.S l g a b → (x.c' i).S l g { a with owned := true, index := some i } b
 
 /-- 스칼라와 끝이 섞인 인자. 끝마다 채널이 하나씩 있다. -/
 inductive ArgsC {Λ : Type} : List ValType → List Val → List (InCh Λ) → Prop
@@ -258,7 +269,7 @@ def bornR (st : Bool) (t : Option ValType) (g i : Nat) : End := { t := t, stream
 
 /-- **`stream.new`, `future.new`**: `c' g h i j`는 두 끝 `g`(쓰는 쪽), `h`(읽는 쪽)와 핸들 `j`, `i`로 태어난 채널이다 -/
 theorem chs_new {st : Bool} {t : Option ValType} {c' : Nat → Nat → Nat → Nat → Chan Λ} (hW : Chs sts Os cs Wb M W s) (hr : Room E W) (hn : CanTrap E W ∨ Wb.V.n + 1 < TMAX)
-    (hc : ∀ g h i j, (c' g h i j).a = g ∧ (c' g h i j).b = h ∧ ∀ l, (c' g h i j).S l [] (bornW st t h j) (bornR st t g i))
+    (hc : ∀ g h i j, (c' g h i j).a = g ∧ (c' g h i j).b = h ∧ Ln cs (c' g h i j).nd ∧ (c' g h i j).S none [] (bornW st t h j) (bornR st t g i))
     (hk : ∀ g h i j W', g ≠ h → 0 < i → i < 2 ^ 28 → 0 < j → j < 2 ^ 28 → i ≠ j → Wb.V.hd i = none → Wb.V.hd j = none →
       Chs sts Os (c' g h i j :: cs) { Wb with V := { Wb.V with hd := upd (upd Wb.V.hd i (some h)) j (some g), n := Wb.V.n + 2 } } M W' s → Q [(.i64, i ||| (j <<< 32))] r W' s) :
     EndsNewOk E K cn st t r W s Q := by
@@ -286,7 +297,7 @@ theorem chs_new {st : Bool} {t : Option ValType} {c' : Nat → Nat → Nat → N
   have c3 : upd Wb.V.hd i (some h) j = none := c3
   have hij : i ≠ j := by rintro rfl; simp [upd] at c3
   have c3 : Wb.V.hd j = none := by simpa [upd, Ne.symm hij] using c3
-  obtain ⟨k1, k2, k3⟩ := hc g h i j
+  obtain ⟨k1, k2, k0, k3⟩ := hc g h i j
   have hl : ∀ d ∈ cs ++ os, ∃ x y, ob d.a = some (.send x) ∧ ob d.b = some (.send y) := by
     intro d hd
     rcases List.mem_append.mp hd with hd | hd
@@ -310,7 +321,7 @@ theorem chs_new {st : Bool} {t : Option ValType} {c' : Nat → Nat → Nat → N
   have gh : got h = [] := h7.1 h fun d hd h' => (hm d (List.mem_append_left _ hd)).2.2.2 (h'.symm.trans k2.symm)
   have fe : f = upd f (c' g h i j).b (f (c' g h i j).b) := (upd_self rfl).symm
   refine t_modO hne (.ret ?_)
-  refine hk g h i j _ hne b1 b2 c1 c2 hij b3 c3 ⟨f, upd (upd ob g (some (.send (bornW st t h j)))) h (some (.send (bornR st t g i))), got, os, hD, h2, ?_, fun d hd => ?_, fun d hd => ?_, fun u x hu hx => ?_, hnl.sub fun d hd => ⟨d, List.mem_cons_of_mem _ hd, rfl⟩, ⟨fun u hu => h7.1 u fun d hd => hu d (List.mem_cons_of_mem _ hd), h7.2⟩, rfl⟩
+  refine hk g h i j _ hne b1 b2 c1 c2 hij b3 c3 ⟨f, upd (upd ob g (some (.send (bornW st t h j)))) h (some (.send (bornR st t g i))), got, os, hD, h2, ?_, fun d hd => ?_, fun d hd => ?_, fun u x hu hx => ?_, hnl.add k0.app, ⟨fun u hu => h7.1 u fun d hd => hu d (List.mem_cons_of_mem _ hd), h7.2⟩, rfl⟩
   · intro u
     have hb : ob u = none → Wb.V.ob u = none := by
       intro hu
@@ -325,7 +336,7 @@ theorem chs_new {st : Bool} {t : Option ValType} {c' : Nat → Nat → Nat → N
       · rw [if_neg hu, if_neg hu']; exact h3 u
   · rcases List.mem_cons.mp hd with rfl | hd
     · refine ⟨bornW st t h j, bornR st t g i, by rw [k1]; simp [upd, hne], by rw [k2]; simp [upd], ?_⟩
-      rw [k2, gh]; exact k3 _
+      rw [k2, gh, show f h = none from hnl.1 h fun d hd e => fr h a1 (mem_ends.mpr ⟨d, hd, .inr e⟩)]; exact k3
     · have := (h4 d hd).set (l := f (c' g h i j).b) (x := some (.send (bornW st t h j))) (y := some (.send (bornR st t g i))) (hm d (List.mem_append_left _ hd))
       rw [← fe, k1, k2] at this; exact this
   · have := (h5 d hd).set (l := f (c' g h i j).b) (x := some (.send (bornW st t h j))) (y := some (.send (bornR st t g i))) (hm d (List.mem_append_right _ hd))
@@ -342,8 +353,8 @@ theorem chs_ret {c0 : Canon} {i : Nat} {a : CoreValType} {st : Bool} {t : Option
     (h1 : r.ex.canon.cx.async_ = true ∧ c0.cx.stringEncoding = r.ex.canon.cx.stringEncoding ∧ c0.cx.mem = r.ex.canon.cx.mem) (ha : a = .i32)
     (hn : ∀ f, Wb.nt < TMAX ∨ E.C.ok (sts f) .trap) (hn' : ∀ f, Wb.nt < TMAX ∨ E.C.ok (sts' f) .trap) (hq : ∀ u x, Wb.V.ob u = some (.subtask x) → x.state.resolved = true) (hh : Wb.V.hd i = some c.b)
     (hW : Chs sts Os (c :: cs) Wb M W s) (hrf : r.ret = false) (hnb : Wb.V.nb r.task = 0) (hso : r.solo = true)
-    (hca : c1.a = c.a) (hcb : c1.b = c.b) {l1 : Option Λ} (hS : ∀ l g x y, c.S l g x y → EndOk y st t ∧ c1.S l1 g x { y with owned := false, index := none })
-    (hok : ∀ f, E.C.ok (sts f) (.ret (r.task + 1) [v c.b]) ∧ E.C.next (sts f) (.ret (r.task + 1) [v c.b]) = sts' (upd f c.b l1))
+    (hca : c1.a = c.a) (hcb : Cb c c1) {l1 : Option Λ} (hS : ∀ l g x y, c.S l g x y → EndOk y st t ∧ c1.S l1 g x { y with owned := false, index := none })
+    (hok : ∀ f, (∃ g x y, c.S (f c.b) g x y) → E.C.ok (sts f) (.ret (r.task + 1) [v c.b]) ∧ E.C.next (sts f) (.ret (r.task + 1) [v c.b]) = sts' (upd f c.b l1))
     (hk : ∀ W s, Chs sts' Os (c1 :: cs) { Wb with V := { Wb.V with hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } } M W s → Q [] { r with ret := true } W s) :
     TaskRetOk E K cn rts c0 [(a, i)] r W s Q := by
   subst ha
@@ -351,6 +362,7 @@ theorem chs_ret {c0 : Canon} {i : Nat} {a : CoreValType} {st : Bool} {t : Option
   obtain ⟨f, ob, got, os, g1, g2, g3, g4, g5, g6, hnl, g7, rfl⟩ := hW
   obtain ⟨x, y, a1, a2, a3⟩ := g4 c (List.mem_cons_self ..)
   obtain ⟨b1, b2⟩ := hS _ _ _ _ a3
+  have hok := hok f ⟨_, x, y, a3⟩
   have hne := g1.head.1
   refine ⟨h1.1, hrt, h1.2.1, h1.2.2, hn f, ?_⟩
   rw [hft]
@@ -360,7 +372,7 @@ theorem chs_ret {c0 : Canon} {i : Nat} {a : CoreValType} {st : Bool} {t : Option
     rintro _ rfl
     refine ⟨Chs sts' Os (c1 :: cs) { Wb with V := { Wb.V with hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } } M,
       chs_moves (Wb := { Wb with V := { Wb.V with hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } }) hw ho hc hn' hq, ?_, fun W3 s3 h3 => by dsimp only; rw [CW.rtS_solo hso]; exact hk _ _ h3⟩
-    rw [(hok f).2]
+    rw [hok.2]
     have hf : ∀ d ∈ cs ++ os, ∀ g, d.At f ob g → d.At (upd f c.b l1) ob g := by
       rintro d hd g ⟨x, y, e1, e2, e3⟩
       exact ⟨x, y, e1, e2, by simpa [upd, (g1.ne hd).2.2.2] using e3⟩
@@ -387,7 +399,7 @@ theorem chs_ret {c0 : Canon} {i : Nat} {a : CoreValType} {st : Bool} {t : Option
     refine UWP.op (fun o V2 => c.b = o ∧ V2 = two { Wb.V with ob := ob, hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } c.a c.b x { y with owned := false, index := none }) ⟨c.b, y, hh, a2, b1, rfl, hvv _ rfl⟩ ?_
     rintro _ _ ⟨rfl, hv2⟩
     refine .ret ?_
-    exact ⟨by rw [CS.rt_solo hso]; exact hrf, by rw [hv2]; exact hnb, (hok f).1, fin _ hv2⟩
+    exact ⟨by rw [CS.rt_solo hso]; exact hrf, by rw [hv2]; exact hnb, hok.1, fin _ hv2⟩
   | false =>
     unfold liftFlatValues
     dsimp only
@@ -400,7 +412,7 @@ theorem chs_ret {c0 : Canon} {i : Nat} {a : CoreValType} {st : Bool} {t : Option
     refine UWP.op (fun o V2 => c.b = o ∧ V2 = two { Wb.V with ob := ob, hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } c.a c.b x { y with owned := false, index := none }) ⟨c.b, y, hh, a2, b1, rfl, hvv _ rfl⟩ ?_
     rintro _ _ ⟨rfl, hv2⟩
     refine .ret ?_
-    exact ⟨by rw [CS.rt_solo hso]; exact hrf, by rw [hv2]; exact hnb, (hok f).1, fin _ hv2⟩
+    exact ⟨by rw [CS.rt_solo hso]; exact hrf, by rw [hv2]; exact hnb, hok.1, fin _ hv2⟩
 
 /-- **스칼라와 끝이 섞인 인자를 받는 콜백 export의 호출**. `W`는 인자의 끝들을 건네기로 표시한 세상이다. -/
 theorem enter_chs {e : Export} {cb : String} (h1 : e.ft.async_ = true) (h2 : e.canon.cx.async_ = true) (h3 : e.canon.callback = some cb) (h4 : e.ft.params.length ≤ 16)

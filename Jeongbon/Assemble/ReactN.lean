@@ -21,6 +21,25 @@ structure Chan (Λ : Type) where
   a : Nat
   b : Nat
   S : Option Λ → List Val → End → End → Prop
+  /-- 보증하는 것: 바깥이 무엇을 하든 이 채널의 장부에 대해 늘 참인 것 -/
+  kn : Option Λ → Prop := fun _ => True
+  /-- 기대는 것: 다른 채널의 장부에 대한 사실. 그 채널이 보증해야 한다 (`Lk`) -/
+  nd : List (Nat × (Option Λ → Prop)) := []
+  ks : ∀ l g x y, S l g x y → kn l := by intros; trivial
+
+/-- `c`가 `c'`로 바뀌어도 이어진 채널들이 괜찮다: 보증은 줄지 않고 기대는 것은 늘지 않는다 -/
+structure Cb {Λ : Type} (c c' : Chan Λ) : Prop where
+  b : c'.b = c.b
+  nd : ∀ p ∈ c'.nd, p ∈ c.nd
+  kn : ∀ l, c'.kn l → c.kn l
+
+theorem Cb.id {Λ : Type} {c c' : Chan Λ} (hb : c'.b = c.b := by rfl) (hn : c'.nd = c.nd := by rfl) (hk : c'.kn = c.kn := by rfl) : Cb c c' :=
+  ⟨hb, fun _ h => hn ▸ h, fun _ h => hk ▸ h⟩
+theorem Cb.trans {Λ : Type} {c c' c'' : Chan Λ} (h1 : Cb c c') (h2 : Cb c' c'') : Cb c c'' :=
+  ⟨h2.b.trans h1.b, fun p h => h1.nd p (h2.nd p h), fun l h => h1.kn l (h2.kn l h)⟩
+
+/-- 기대는 것이 장부 `f`에서 참이다 -/
+def Chan.Nd {Λ : Type} (c : Chan Λ) (f : Nat → Option Λ) : Prop := ∀ p ∈ c.nd, p.2 (f p.1)
 
 section
 variable {Λ : Type}
@@ -34,21 +53,52 @@ def Dj (cs : List (Chan Λ)) : Prop := (ends cs).Nodup
 def Chan.At (c : Chan Λ) (f : Nat → Option Λ) (ob : Nat → Option Obj) (g : List Val) : Prop :=
   ∃ x y, ob c.a = some (.send x) ∧ ob c.b = some (.send y) ∧ c.S (f c.b) g x y
 
-/-- 장부는 채널의 바깥 쪽 끝에만 있다 -/
-def Nl (f : Nat → Option Λ) (cs : List (Chan Λ)) : Prop := ∀ u, (∀ c ∈ cs, u ≠ c.b) → f u = none
+/-- 기대는 것마다 그것을 보증하는 채널이 있다 -/
+def Lk (cs : List (Chan Λ)) : Prop := ∀ c ∈ cs, ∀ p ∈ c.nd, ∃ d ∈ cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l
+
+/-- 장부는 채널의 바깥 쪽 끝에만 있고, 채널들은 이어져 있다 -/
+def Nl (f : Nat → Option Λ) (cs : List (Chan Λ)) : Prop := (∀ u, (∀ c ∈ cs, u ≠ c.b) → f u = none) ∧ Lk cs
 
 theorem Nl.set {f : Nat → Option Λ} {cs : List (Chan Λ)} (h : Nl f cs) {c : Chan Λ} (hc : c ∈ cs) {l : Option Λ} : Nl (upd f c.b l) cs := by
-  intro u hu
-  simp only [upd, if_neg (hu c hc)]; exact h u hu
+  refine ⟨fun u hu => ?_, h.2⟩
+  simp only [upd, if_neg (hu c hc)]; exact h.1 u hu
 
-theorem Nl.sub {f : Nat → Option Λ} {cs cs' : List (Chan Λ)} (h : Nl f cs) (hc : ∀ c ∈ cs, ∃ c' ∈ cs', c'.b = c.b) : Nl f cs' := fun u hu =>
-  h u fun c hc' => by obtain ⟨c', h1, h2⟩ := hc c hc'; rw [← h2]; exact hu c' h1
+theorem Nl.perm {f : Nat → Option Λ} {cs cs' : List (Chan Λ)} (h : Nl f cs) (hp : cs.Perm cs') : Nl f cs' :=
+  ⟨fun u hu => h.1 u fun c hc => hu c (hp.mem_iff.mp hc), fun c hc p hp' => by
+    obtain ⟨d, h1, h2⟩ := h.2 c (hp.mem_iff.mpr hc) p hp'; exact ⟨d, hp.mem_iff.mp h1, h2⟩⟩
 
-theorem Nl.swap {f : Nat → Option Λ} {c c' : Chan Λ} {cs : List (Chan Λ)} (h : Nl f (c :: cs)) (hb : c'.b = c.b) : Nl f (c' :: cs) := by
-  refine h.sub fun d hd => ?_
-  rcases List.mem_cons.mp hd with rfl | hd
-  · exact ⟨c', List.mem_cons_self .., hb⟩
-  · exact ⟨d, List.mem_cons_of_mem _ hd, rfl⟩
+theorem Lk.add {cs : List (Chan Λ)} (h : Lk cs) {c : Chan Λ} (hc : ∀ p ∈ c.nd, ∃ d ∈ cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l) : Lk (c :: cs) := by
+  intro d hd p hp
+  obtain ⟨e, h1, h2⟩ : ∃ e ∈ cs, e.b = p.1 ∧ ∀ l, e.kn l → p.2 l := (List.mem_cons.mp hd).elim (fun h => hc p (h ▸ hp)) fun h' => h d h' p hp
+  exact ⟨e, List.mem_cons_of_mem _ h1, h2⟩
+theorem Nl.add {f : Nat → Option Λ} {cs : List (Chan Λ)} (h : Nl f cs) {c : Chan Λ} (hc : ∀ p ∈ c.nd, ∃ d ∈ cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l) : Nl f (c :: cs) :=
+  ⟨fun u hu => h.1 u fun d hd => hu d (List.mem_cons_of_mem _ hd), h.2.add hc⟩
+
+/-- 맨 앞 채널을 바꾼다. 새로 기대는 것은 다른 채널이 보증한다 -/
+theorem Nl.link {f : Nat → Option Λ} {c c' : Chan Λ} {cs : List (Chan Λ)} (h : Nl f (c :: cs)) (hb : c'.b = c.b) (hk : ∀ l, c'.kn l → c.kn l) (hn : ∀ p ∈ c'.nd, p ∈ c.nd ∨ ∃ d ∈ cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l) : Nl f (c' :: cs) := by
+  have key : ∀ {p : Nat × (Option Λ → Prop)}, (∃ d ∈ c :: cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l) → ∃ d ∈ c' :: cs, d.b = p.1 ∧ ∀ l, d.kn l → p.2 l := by
+    rintro p ⟨d, hd, h1, h2⟩
+    rcases List.mem_cons.mp hd with rfl | hd
+    · exact ⟨c', List.mem_cons_self .., hb.trans h1, fun l h => h2 l (hk l h)⟩
+    · exact ⟨d, List.mem_cons_of_mem _ hd, h1, h2⟩
+  refine ⟨fun u hu => h.1 u fun d hd => ?_, fun d hd p hp => ?_⟩
+  · rcases List.mem_cons.mp hd with rfl | hd
+    · rw [← hb]; exact hu c' (List.mem_cons_self ..)
+    · exact hu d (List.mem_cons_of_mem _ hd)
+  · rcases List.mem_cons.mp hd with rfl | hd
+    · rcases hn p hp with h1 | ⟨e, h1, h2⟩
+      · exact key (h.2 c (List.mem_cons_self ..) p h1)
+      · exact ⟨e, List.mem_cons_of_mem _ h1, h2⟩
+    · exact key (h.2 d (List.mem_cons_of_mem _ hd) p hp)
+theorem Nl.swap {f : Nat → Option Λ} {c c' : Chan Λ} {cs : List (Chan Λ)} (h : Nl f (c :: cs)) (hb : Cb c c') : Nl f (c' :: cs) :=
+  h.link hb.b hb.kn fun p hp => .inl (hb.nd p hp)
+
+/-- 기대는 것은 참이다 -/
+theorem Nl.nd {f : Nat → Option Λ} {cs : List (Chan Λ)} (h : Nl f cs) {ob : Nat → Option Obj} (hA : ∀ d ∈ cs, ∃ g, d.At f ob g) {c : Chan Λ} (hc : c ∈ cs) : c.Nd f := by
+  intro p hp
+  obtain ⟨d, h1, h2, h3⟩ := h.2 c hc p hp
+  obtain ⟨g, x, y, -, -, h4⟩ := hA d h1
+  rw [← h2]; exact h3 _ (d.ks _ _ _ _ h4)
 
 theorem mem_ends {cs : List (Chan Λ)} {u : Nat} : u ∈ ends cs ↔ ∃ c ∈ cs, u = c.a ∨ u = c.b := by
   unfold ends; simp only [List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false]
@@ -108,7 +158,7 @@ structure Lq (E : Env0) (K : Contracts) {G : Type} [Sy G] (φ : CW E.C G → sto
 
 /-- 바깥이 이 채널의 두 끝으로 하는 모든 일이 채널의 모습을 지킨다. `pr`: 건네는 중이라 바깥이 만지지 못하는 끝 -/
 def Chan.Ok (E : Env0) (K : Contracts) (G : Type) [Sy G] {Λ : Type} (sts : (Nat → Option Λ) → E.C.W) (pr : Nat → List Nat) (M : (Nat → List Val) → store → Prop) (c : Chan Λ) : Prop :=
-  c.a ≠ c.b → ∀ (φ : CW E.C G → store → Prop) (W : CW E.C G) s f got x y, W.w = sts f → W.V.pr = pr → (∀ f, W.nt < TMAX ∨ E.C.ok (sts f) .trap) → f c.a = none → W.V.ob c.a = some (.send x) → W.V.ob c.b = some (.send y) →
+  c.a ≠ c.b → ∀ (φ : CW E.C G → store → Prop) (W : CW E.C G) s f got x y, W.w = sts f → W.V.pr = pr → (∀ f, W.nt < TMAX ∨ E.C.ok (sts f) .trap) → f c.a = none → c.Nd f → W.V.ob c.a = some (.send x) → W.V.ob c.b = some (.send y) →
     c.S (f c.b) (got c.b) x y → M got s →
     (∀ l' g' x' y' s', c.S l' g' x' y' → M (upd got c.b g') s' → φ { W with w := sts (upd f c.b l'), V := two W.V c.a c.b x' y' } s') →
     (x.outside = true → (∀ u, c.a ∉ pr u) → Lq E K φ W s c.a x) ∧ (y.outside = true → (∀ u, c.b ∉ pr u) → Lq E K φ W s c.b y)
@@ -119,8 +169,8 @@ def OsOk (E : Env0) (K : Contracts) (G : Type) [Sy G] {Λ : Type} (sts : (Nat �
 
 /-- 바깥이 새로 만드는 것: 오류 문맥은 없고, 새 채널은 `Os`에 든다 -/
 def NwOk (E : Env0) {Λ : Type} (sts : (Nat → Option Λ) → E.C.W) (Os : Chan Λ → Prop) : Prop :=
-  ∀ f, (∀ v u, ¬ E.C.req (sts f) (.newErrorContext v u)) ∧ ∀ st t a, E.C.req (sts f) (.newEnds st t a (a + 1)) →
-    ∃ c l, Os c ∧ c.a = a ∧ c.b = a + 1 ∧ E.C.next (sts f) (.newEnds st t a (a + 1)) = sts (upd f (a + 1) (some l)) ∧
+  ∀ f, (∀ v u, ¬ E.C.req (sts f) (.newErrorContext v u)) ∧ ∀ st t a, f (a + 1) = none → E.C.req (sts f) (.newEnds st t a (a + 1)) →
+    ∃ c l, Os c ∧ c.nd = [] ∧ c.a = a ∧ c.b = a + 1 ∧ E.C.next (sts f) (.newEnds st t a (a + 1)) = sts (upd f (a + 1) (some l)) ∧
       c.S (some l) [] { t := t, stream := st, readable := true, other := some (a + 1) } { t := t, stream := st, readable := false, other := some a }
 
 /-- 채널 `cs`를 쥔 세상 -/
@@ -135,7 +185,7 @@ variable {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ : Type} {sts : (Nat �
 theorem Chs.perm {cs' : List (Chan Λ)} (hp : cs.Perm cs') (h : Chs sts Os cs Wb M W s) : Chs sts Os cs' Wb M W s := by
   obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
   have he : (ends (cs ++ os)).Perm (ends (cs' ++ os)) := (hp.append_right os).flatMap_right _
-  exact ⟨f, ob, got, os, he.nodup_iff.mp h1, h2, h3, fun c hc => h4 c (hp.mem_iff.mpr hc), h5, fun u x h => h6 u x fun h' => h (he.mem_iff.mp h'), hnl.sub fun c hc => ⟨c, (hp.append_right os).mem_iff.mp hc, rfl⟩, ⟨fun u h => h7.1 u fun c hc => h c (hp.mem_iff.mp hc), h7.2⟩, rfl⟩
+  exact ⟨f, ob, got, os, he.nodup_iff.mp h1, h2, h3, fun c hc => h4 c (hp.mem_iff.mpr hc), h5, fun u x h => h6 u x fun h' => h (he.mem_iff.mp h'), hnl.perm (hp.append_right os), ⟨fun u h => h7.1 u fun c hc => h c (hp.mem_iff.mp hc), h7.2⟩, rfl⟩
 
 theorem Chs.mono (h : Chs sts Os cs Wb M W s) (hM : ∀ got, M got s → M' got s') : Chs sts Os cs Wb M' W s' := by
   obtain ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩ := h
@@ -156,7 +206,7 @@ theorem sub_ok (hq : ∀ u x, Wb.V.ob u = some (.subtask x) → x.state.resolved
   · rw [hx] at h; cases h
 
 theorem Nl.a {f : Nat → Option Λ} {L : List (Chan Λ)} (h : Nl f L) (hd : Dj L) {c : Chan Λ} (hc : c ∈ L) (hne : c.a ≠ c.b) : f c.a = none := by
-  refine h _ fun d hd' => ?_
+  refine h.1 _ fun d hd' => ?_
   rcases hd.two hd' hc with rfl | h
   · exact hne
   · exact h.2.1
@@ -180,11 +230,12 @@ theorem chs_moves (hw : NwOk E sts Os) (ho : OsOk E K G sts Wb.V.pr Os) (hc : �
       have := this.2.1
       intro h
       simp [h] at this
+    have hat : ∀ d ∈ cs ++ os, ∃ g, d.At f ob g := fun d hd => (List.mem_append.mp hd).elim (fun h => ⟨_, h4 d h⟩) fun h => ⟨_, h5 d h⟩
     have fin : (∃ x y, ob c.a = some (.send x) ∧ ob c.b = some (.send y) ∧ ((x.outside = true → (∀ u, c.a ∉ Wb.V.pr u) → Lq E K (Chs sts Os cs Wb M) { Wb with w := sts f, V := { Wb.V with ob := ob } } s c.a x) ∧
         (y.outside = true → (∀ u, c.b ∉ Wb.V.pr u) → Lq E K (Chs sts Os cs Wb M) { Wb with w := sts f, V := { Wb.V with ob := ob } } s c.b y))) := by
       rcases List.mem_append.mp hcm with hm | hm
       · obtain ⟨x, y, a1, a2, a3⟩ := h4 c hm
-        refine ⟨x, y, a1, a2, hc c hm hne _ { Wb with w := sts f, V := { Wb.V with ob := ob } } s f got x y rfl rfl hn (hnl.a h1 hcm hne) a1 a2 a3 h7.2 fun l' g' x' y' s' b1 b2 => ?_⟩
+        refine ⟨x, y, a1, a2, hc c hm hne _ { Wb with w := sts f, V := { Wb.V with ob := ob } } s f got x y rfl rfl hn (hnl.a h1 hcm hne) (hnl.nd hat hcm) a1 a2 a3 h7.2 fun l' g' x' y' s' b1 b2 => ?_⟩
         refine ⟨upd f c.b l', upd (upd ob c.a (some (.send x'))) c.b (some (.send y')), upd got c.b g', os, h1, h2, (h3.set a1).set (x := y) (by simp [upd, Ne.symm hne, a2]), fun d hd => ?_, fun d hd => ?_, ends_upd hin h6, hnl.set hcm, ⟨fun u h => by simp only [upd, if_neg (h c hm)]; exact h7.1 u h, b2⟩, rfl⟩
         · rcases h1.two hcm (List.mem_append_left _ hd) with rfl | hn
           · exact ⟨x', y', by simp [upd, hne], by simp [upd], by simpa [upd] using b1⟩
@@ -196,7 +247,7 @@ theorem chs_moves (hw : NwOk E sts Os) (ho : OsOk E K G sts Wb.V.pr Os) (hc : �
             simpa [upd] using b1
           · exact (h5 d hd).set hn
       · obtain ⟨x, y, a1, a2, a3⟩ := h5 c hm
-        refine ⟨x, y, a1, a2, (ho c (h2 c hm)).2 (M got) hne _ { Wb with w := sts f, V := { Wb.V with ob := ob } } s f (fun _ => []) x y rfl rfl hn (hnl.a h1 hcm hne) a1 a2 a3 h7.2 fun l' g' x' y' s' b1 b2 => ?_⟩
+        refine ⟨x, y, a1, a2, (ho c (h2 c hm)).2 (M got) hne _ { Wb with w := sts f, V := { Wb.V with ob := ob } } s f (fun _ => []) x y rfl rfl hn (hnl.a h1 hcm hne) (hnl.nd hat hcm) a1 a2 a3 h7.2 fun l' g' x' y' s' b1 b2 => ?_⟩
         obtain rfl := (ho _ (h2 _ hm)).1 _ _ _ _ b1
         refine ⟨upd f c.b l', upd (upd ob c.a (some (.send x'))) c.b (some (.send y')), got, os, h1, h2, (h3.set a1).set (x := y) (by simp [upd, Ne.symm hne, a2]), fun d hd => ?_, fun d hd => ?_, ends_upd hin h6, hnl.set hcm, ⟨h7.1, b2⟩, rfl⟩
         · rcases h1.two hcm (List.mem_append_left _ hd) with rfl | hn
@@ -227,7 +278,11 @@ theorem chs_moves (hw : NwOk E sts Os) (ho : OsOk E K G sts Wb.V.pr Os) (hc : �
       new := fun W s st t a h1 h2 h8 h9 => by
         obtain ⟨f, ob, got, os, h1, h2', h3, h4, h5, h6, hnl, h7, rfl⟩ := h1
         dsimp only at h2 h8 h9 ⊢
-        obtain ⟨c, l, c1, c2, c3, c4, c5⟩ := (hw f).2 st t a h2
+        have hl : ∀ d ∈ cs ++ os, ∃ y, ob d.b = some (.send y) := fun d hd => by
+          rcases List.mem_append.mp hd with hd | hd
+          · obtain ⟨_, y, _, b, -⟩ := h4 d hd; exact ⟨y, b⟩
+          · obtain ⟨_, y, _, b, -⟩ := h5 d hd; exact ⟨y, b⟩
+        obtain ⟨c, l, c1, c0, c2, c3, c4, c5⟩ := (hw f).2 st t a (hnl.1 _ fun d hd e => by obtain ⟨y, e2⟩ := hl d hd; rw [← e, h9] at e2; cases e2) h2
         have hm : ∀ d ∈ cs ++ os, d.a ≠ c.a ∧ d.a ≠ c.b ∧ d.b ≠ c.a ∧ d.b ≠ c.b := by
           intro d hd
           have : ∃ x y, ob d.a = some (.send x) ∧ ob d.b = some (.send y) := by
@@ -283,10 +338,8 @@ theorem chs_moves (hw : NwOk E sts Os) (ho : OsOk E K G sts Wb.V.pr Os) (hc : �
           simp only [List.mem_cons, not_or, c2, c3] at hu'
           simp only [upd, if_neg hu'.1, if_neg hu'.2.1] at hx
           exact h6 u x hu'.2.2 hx
-        · intro u hu
-          have hu' : u ≠ a + 1 := c3 ▸ hu c (by simp)
-          simp only [upd, if_neg hu']
-          exact hnl u fun d hd => hu d (by rcases List.mem_append.mp hd with h | h <;> simp [h])
+        · have := ((hnl.add (by rw [c0]; intro _ h; cases h)).set (List.mem_cons_self ..) (l := some l)).perm List.perm_middle.symm
+          rw [c3] at this; exact this
         · rw [c4]
       copy := fun W s e x b ev h1 h2 h3 hz h4 h5 h6 => (key W s e x h1 h2 h3 hz).copy b ev h4 h5 h6
       cancel := fun W s e x h1 h2 h3 hz h4 h5 => (key W s e x h1 h2 h3 hz).cancel h4 h5
@@ -297,16 +350,17 @@ theorem chs_moves (hw : NwOk E sts Os) (ho : OsOk E K G sts Wb.V.pr Os) (hc : �
 
 /-- 성분이 맨 앞 채널 하나를 바꾼 뒤 -/
 theorem chs_set {f : Nat → Option Λ} {ob : Nat → Option Obj} {got : Nat → List Val} {os : List (Chan Λ)} (h1 : Dj (c :: cs ++ os)) (h2 : ∀ c ∈ os, Os c) (h3 : Frm Wb.V.ob ob) (h4 : ∀ d ∈ cs, d.At f ob (got d.b)) (h5 : ∀ c ∈ os, c.At f ob [])
-    (h6 : ∀ u x, u ∉ ends (c :: cs ++ os) → ob u = some (.send x) → x.outside = false) (hnl : Nl f (c :: cs ++ os)) {x0 y0 : End} (e1 : ob c.a = some (.send x0)) (e2 : ob c.b = some (.send y0)) (ha : c'.a = c.a) (hb : c'.b = c.b) {g' : List Val} {x y : End}
+    (h6 : ∀ u x, u ∉ ends (c :: cs ++ os) → ob u = some (.send x) → x.outside = false) (hnl : Nl f (c :: cs ++ os)) {x0 y0 : End} (e1 : ob c.a = some (.send x0)) (e2 : ob c.b = some (.send y0)) (ha : c'.a = c.a) (hbb : Cb c c') {g' : List Val} {x y : End}
     (hS : c'.S (f c.b) g' x y) (h7 : ∀ u, (∀ d ∈ c :: cs, u ≠ d.b) → got u = []) (hM : M' (upd got c.b g') s') (V : HV) (hV : V = two { Wb.V with ob := ob } c.a c.b x y) : Chs sts Os (c' :: cs) Wb M' { Wb with w := sts f, V := V } s' := by
   have hne := h1.head.1
+  have hb := hbb.b
   have hx : ∀ d ∈ cs ++ os, ∀ g, d.At f ob g → d.At f (upd (upd ob c.a (some (.send x))) c.b (some (.send y))) g := by
     intro d hd g h
     have := h.set (h1.ne hd) (l := f c.b) (x := some (.send x)) (y := some (.send y))
     rwa [upd_self rfl] at this
   have he : ends (c' :: cs ++ os) = ends (c :: cs ++ os) := by
     show c'.a :: c'.b :: ends (cs ++ os) = _; rw [ha, hb]; rfl
-  refine ⟨f, upd (upd ob c.a (some (.send x))) c.b (some (.send y)), upd got c.b g', os, by unfold Dj; rw [he]; exact h1, h2, (h3.set e1).set (x := y0) (by simp [upd, Ne.symm hne, e2]), fun d hd => ?_, fun d hd => hx d (List.mem_append_right _ hd) _ (h5 d hd), by rw [he]; exact ends_upd ⟨mem_ends.mpr ⟨c, List.mem_cons_self .., .inl rfl⟩, mem_ends.mpr ⟨c, List.mem_cons_self .., .inr rfl⟩⟩ h6, hnl.swap hb, ⟨fun u h => ?_, hM⟩, by rw [hV]; rfl⟩
+  refine ⟨f, upd (upd ob c.a (some (.send x))) c.b (some (.send y)), upd got c.b g', os, by unfold Dj; rw [he]; exact h1, h2, (h3.set e1).set (x := y0) (by simp [upd, Ne.symm hne, e2]), fun d hd => ?_, fun d hd => hx d (List.mem_append_right _ hd) _ (h5 d hd), by rw [he]; exact ends_upd ⟨mem_ends.mpr ⟨c, List.mem_cons_self .., .inl rfl⟩, mem_ends.mpr ⟨c, List.mem_cons_self .., .inr rfl⟩⟩ h6, hnl.swap hbb, ⟨fun u h => ?_, hM⟩, by rw [hV]; rfl⟩
   rotate_left
   · have h1' : u ≠ c.b := hb ▸ h c' (List.mem_cons_self ..)
     simp only [upd, if_neg h1']
@@ -321,17 +375,17 @@ end
 
 /-- 성분이 채널 `c`로 하는 앞부분 `p`: 두 끝만 바꾸어 `c'`가 된다 -/
 def Chan.Go (K : Contracts) (cn : Canon) {Λ β : Type} (c c' : Chan Λ) (M M' : (Nat → List Val) → store → Prop) (hd : Nat → Option Nat) (s : store) (R : β → Prop) (hd' : Nat → Option Nat) (n' : Nat → Nat) (p : Prog β) : Prop :=
-  c'.a = c.a ∧ c'.b = c.b ∧ ∀ (V : HV) (T : Prop) (tk : Nat → Prop) l got x y, c.a ≠ c.b → V.hd = hd → c.S l (got c.b) x y → M got s →
+  c'.a = c.a ∧ Cb c c' ∧ ∀ (V : HV) (T : Prop) (tk : Nat → Prop) l got x y, c.a ≠ c.b → V.hd = hd → c.S l (got c.b) x y → M got s →
     UWP K cn T tk (fun u V' s' => R u ∧ ∃ x' y' g', V' = two { V with hd := hd', n := n' V.n } c.a c.b x' y' ∧ c'.S l g' x' y' ∧ M' (upd got c.b g') s') p (two V c.a c.b x y) s
 
 /-- 성분 쪽 끝에 온 사건을 받으면 `Nx`에 적힌 답과 채널이 된다 -/
 def Chan.Tk {Λ : Type} (c : Chan Λ) (Nx : Option Λ → List Val → Nat × Nat × Nat → Chan Λ → Prop) : Prop :=
   ∀ (_ : store) (V : HV) (T : Prop) (tk : Nat → Prop) l got x y (Q : Nat × Nat × Nat → HV → Prop), c.a ≠ c.b → c.S l got x y → x.w.pending.isSome = true →
-    (∀ ev c' x' y', Nx l got ev c' → c'.a = c.a → c'.b = c.b → c'.S l [] x' y' → Q ev (two V c.a c.b x' y')) → TakeEv (two V c.a c.b x y) T tk c.a Q
+    (∀ ev c' x' y', Nx l got ev c' → c'.a = c.a → Cb c c' → c'.S l [] x' y' → Q ev (two V c.a c.b x' y')) → TakeEv (two V c.a c.b x y) T tk c.a Q
 
 /-- `cw`는 `c`에서 성분이 그 끝을 기다리며 자는 모습 -/
 def Chan.Slp {Λ : Type} (c cw : Chan Λ) : Prop :=
-  cw.a = c.a ∧ cw.b = c.b ∧ ∀ l g x y, (c.S l g x y → x.w.pending.isSome = false → cw.S l g { x with w := { x.w with hasSyncWaiter := true } } y) ∧ (cw.S l g x y → c.S l g { x with w := { x.w with hasSyncWaiter := false } } y)
+  cw.a = c.a ∧ (Cb c cw ∧ Cb cw c) ∧ ∀ l g x y, (c.S l g x y → x.w.pending.isSome = false → cw.S l g { x with w := { x.w with hasSyncWaiter := true } } y) ∧ (cw.S l g x y → c.S l g { x with w := { x.w with hasSyncWaiter := false } } y)
 
 section
 variable {E : Env0} {K : Contracts} {G : Type} {I : CW E.C (WT G) → store → Prop} {Λ : Type} {sts : (Nat → Option Λ) → E.C.W} {Os : Chan Λ → Prop} {cs : List (Chan Λ)} {c c1 cw : Chan Λ} {W Wb : CW E.C (WT G)} {s : store} {M M1 : (Nat → List Val) → store → Prop}
@@ -378,11 +432,12 @@ theorem chs_fin (hT : c.Tk Nx) {as : Bool} (hW : Chs sts Os (c :: cs) Wb M W s) 
   cases as with
   | true => exact hw _ _ h0
   | false =>
-    obtain ⟨⟨w1, w2, w3⟩, a4, gh, a5, a6⟩ := hw
+    obtain ⟨⟨w1, ⟨w0, w2'⟩, w3⟩, a4, gh, a5, a6⟩ := hw
     have hne := h1.head.1
+    have w2 := w0.b
     rw [if_neg (by decide)]
     refine ⟨a4, gh, a5 _ _ ?_, fun W' s' b1 b2 => ?_⟩
-    · refine chs_set (c := c) (c' := cw) (Wb := { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable c.a)⟩) }) (M' := M) h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 hnl a1 a2 w1 w2 ((w3 _ _ _ _).1 a3 (by simpa using hp)) h7.1 (by rw [upd_self rfl]; exact h7.2) _ ?_
+    · refine chs_set (c := c) (c' := cw) (Wb := { Wb with L := upd Wb.L r.a (some ⟨gh, r, .on (.waitable c.a)⟩) }) (M' := M) h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 hnl a1 a2 w1 w0 ((w3 _ _ _ _).1 a3 (by simpa using hp)) h7.1 (by rw [upd_self rfl]; exact h7.2) _ ?_
       unfold HV.setO
       rw [← two_so hne (rd := x), two_eq (V := { Wb.V with ob := ob }) a1 a2]
     · obtain ⟨sts', cs', Wb', M', ⟨f, ob, got, os, h1, h2, h3, h4, h5, h6, hnl, h7, rfl⟩, b4⟩ := a6 _ _ b1 b2
@@ -390,7 +445,7 @@ theorem chs_fin (hT : c.Tk Nx) {as : Bool} (hW : Chs sts Os (c :: cs) Wb M W s) 
       rw [w1] at a1
       refine ⟨x, a1, fun hp' => ?_⟩
       have hne : c.a ≠ c.b := by rw [← w1, ← w2]; exact h1.head.1
-      have hh := chs_set (sts := sts') (c := cw) (c' := c) (Wb := { Wb' with L := upd Wb'.L r.a none }) (M' := M') h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 hnl (by rw [w1]; exact a1) a2 w1.symm w2.symm ((w3 _ _ _ _).2 a3) h7.1 (by rw [upd_self rfl]; exact h7.2)
+      have hh := chs_set (sts := sts') (c := cw) (c' := c) (Wb := { Wb' with L := upd Wb'.L r.a none }) (M' := M') h1 h2 h3 (fun d hd => h4 d (List.mem_cons_of_mem _ hd)) h5 h6 hnl (by rw [w1]; exact a1) a2 w1.symm w2' ((w3 _ _ _ _).2 a3) h7.1 (by rw [upd_self rfl]; exact h7.2)
         (({ Wb'.V with ob := ob } : HV).setO c.a (some (.send { x with w := { x.w with hasSyncWaiter := false } }))) (by
           unfold HV.setO
           rw [w1, w2]
@@ -443,7 +498,7 @@ theorem chs_cancel {st rd as : Bool} {t : Option ValType} {xs : List (CoreValTyp
 theorem Chs.leave (h1 : Os c) (h2 : ∀ l g x y, c.S l g x y → g = []) (hW : Chs sts Os (c :: cs) Wb M W s) : Chs sts Os cs Wb M W s := by
   obtain ⟨f, ob, got, os, b1, b2, b3, b4, b5, b6, hnl, b7, rfl⟩ := hW
   have hP : (ends (c :: cs ++ os)).Perm (ends (cs ++ c :: os)) := (List.perm_middle.symm).flatMap_right _
-  refine ⟨f, ob, got, c :: os, hP.nodup_iff.mp b1, fun d hd => ?_, b3, fun d hd => b4 d (List.mem_cons_of_mem _ hd), fun d hd => ?_, fun u x h => b6 u x fun h' => h (hP.mem_iff.mp h'), hnl.sub fun c hc => ⟨c, List.perm_middle.symm.mem_iff.mp hc, rfl⟩, ⟨fun u h => ?_, b7.2⟩, rfl⟩
+  refine ⟨f, ob, got, c :: os, hP.nodup_iff.mp b1, fun d hd => ?_, b3, fun d hd => b4 d (List.mem_cons_of_mem _ hd), fun d hd => ?_, fun u x h => b6 u x fun h' => h (hP.mem_iff.mp h'), hnl.perm List.perm_middle.symm, ⟨fun u h => ?_, b7.2⟩, rfl⟩
   rotate_left 2
   · by_cases hu : u = c.b
     · subst hu; obtain ⟨x, y, a1, a2, a3⟩ := b4 c (List.mem_cons_self ..); exact h2 _ _ _ _ a3
