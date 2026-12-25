@@ -20,6 +20,8 @@ structure PR (A U : Type) where
   T : Tr (TX A U)
   t : Tr (TX A U)
   o : OwnR (GG A U)
+  /-- 지금 도는 인스턴스의 번호와 주소들 -/
+  w : Nat × moduleinst
 
 def PR.mea {A U : Type} (p : PR A U) : Mea (TX A U) := ⟨p.c.map (·.ι), p.r.hold, p.T, p.t⟩
 
@@ -39,6 +41,7 @@ structure Entered (p p' : PR S.A U) : Prop where
   r : p'.r = p.r
   S0 : p'.S0 = p.S0
   o : p'.o = p.o
+  w : p'.w = p.w
   ent : (p'.c = p.c ∧ p'.T = p.T ∧ p'.t = p.t) ∨ (p.c = none ∧ p'.T = p.t ∧ ∃ k, p'.c = some k)
 
 variable (S I K busy kp Φ) in
@@ -59,18 +62,18 @@ theorem gs_open {p : PR S.A U} {z : state} {l : List instr} (h : GS S I K busy k
   | node f =>
     rw [ht] at hg
     rcases hg with h1 | h1 | h1 | h1 | h1 | h1 | ⟨h1, k, h2, h3, h4⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inl h1⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inl h1)⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inl h1))⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inl h1)))⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr (.inl h1))))⟩
-    · exact ⟨p, ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr (.inr h1))))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inl h1⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inl h1)⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inl h1))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inl h1)))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr (.inl h1))))⟩
+    · exact ⟨p, ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩, h, f, ht, .inr (.inr (.inr (.inr (.inr h1))))⟩
     · obtain ⟨h7, a, h5⟩ := h4 _ z l h3
       replace h5 : Good S I K busy kp Φ (f a) (some k) p.r z l := h5
-      let p' : PR S.A U := ⟨p.r, p.S0, some k, p.t, f a, p.o⟩
+      let p' : PR S.A U := ⟨p.r, p.S0, some k, p.t, f a, p.o, p.w⟩
       have hG : GS S I K busy kp Φ p' z l :=
         ⟨h5, fun k' hk' => by cases hk'; exact ⟨h2, h7, f, ht, h4, .single ⟨f, a, ht, rfl⟩⟩⟩
-      refine ⟨p', ⟨rfl, rfl, rfl, .inr ⟨h1, rfl, k, rfl⟩⟩, hG, ?_⟩
+      refine ⟨p', ⟨rfl, rfl, rfl, rfl, .inr ⟨h1, rfl, k, rfl⟩⟩, hG, ?_⟩
       cases hf : f a with
       | leaf => rw [hf] at h5; exact h5.elim
       | node g =>

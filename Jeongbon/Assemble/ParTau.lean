@@ -48,7 +48,8 @@ theorem setR_own {t : Nat} {p' : PR S.A U} (ho : p'.o = (rs (some t)).o) : (fun 
 /-- 자원 해석이 그대로인 내부 스텝. 깨움 빚은 바뀔 수 있다. -/
 theorem step_sil {t : Nat} {a a' : Activation} {x : WAct} (h : PS M acts n c rs W) (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W)
     (ht : c.stacks t = [a]) (hev : x.ev = none) (hb : a'.boot = a.boot) (p' : PR S.A U) (d : List Nat) (hr : p'.r = (rs (some t)).r.owe d)
-    (hS : p'.S0 = (rs (some t)).S0) (ho : p'.o = (rs (some t)).o)
+    (hS : p'.S0 = (rs (some t)).S0) (ho : p'.o = (rs (some t)).o) (hw : p'.w = (rs (some t)).w)
+    (hown : ∀ mi, OwnA mi (rs (some t)).S0 a → OwnA mi (rs (some t)).S0 a')
     (hN : NoRaceAt (upd acts n (some (.thread t, x))) n)
     (H : ScAt (upd acts n (some (.thread t, x))) n → QueuesOk (upd acts n (some (.thread t, x))) (n + 1) →
       SIw (WSof M.K) (upd acts n (some (.thread t, x))) (n + 1) (fun u => (rs u).o) W ∧
@@ -60,7 +61,8 @@ theorem step_sil {t : Nat} {a a' : Activation} {x : WAct} (h : PS M acts n c rs 
   refine ⟨hN, fun hsc hqk => ?_⟩
   obtain ⟨h2, h3, h4, hkeep, hPO, hmea, hlw⟩ := H hsc hqk
   refine ⟨p', W, by rw [setR_own ho]; exact h2, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp, hmea⟩⟩
-  · refine ps_next h ht hev hb h.wf h3 h4 (fun _ => virt_refl _) (by rw [hS]; exact h.virt t (by rw [ht]; simp)) rfl (fun _ => rfl) h.wri ?_ (fun ι y cb g hr' hv hb => ?_) hlw
+  · refine ps_next h ht hev hb h.wf h3 h4 ?_ (Vw.act (ht ▸ h.virt t (by rw [ht]; simp)) hS hw (hown _)) hw rfl (fun _ => rfl) h.wri ?_ (fun ι y cb g hr' hv hb => ?_) hlw
+    · exact (Classical.em M.sep).elim (fun hs => .inr ⟨hs, .refl _ _, .refl _⟩) fun hs => .inl ⟨hs, fun _ => virt_refl _⟩
     · obtain ⟨σ, sts, g1, g2, g3, g4⟩ := h.lin
       refine ⟨σ, sts, g1, fun u => ?_, fun u b hu => ?_, g4⟩
       · rw [g2]; simp only [setR]; split
@@ -104,9 +106,10 @@ structure Live (M : ConcMod I m S U) (a : Activation) (p : PR S.A U) (kp : Prop)
   wf : store.wf p.S0
   π : ∀ b k q, p.r.π (b, k) = some q → Shr p.S0 b
   gp : GP M kp Φ p a
-  call : a.boot = none → kp
+  call : ¬ M.sep → a.boot = none → kp
+  idle : a.boot ≠ none → p.r.st = .idle
   vals : ∀ r z l, Φ r z l → ∃ us : List val, l = us.map val.to_instr
-  back : ∀ (a' : Activation) (p' : PR S.A U), a'.boot = a.boot → a'.wait = none → p'.o = p'.r.own p'.S0 → store.wf p'.S0 →
+  back : ∀ (a' : Activation) (p' : PR S.A U), a'.boot = a.boot → p'.w = p.w → a'.wait = none → p'.o = p'.r.own p'.S0 → store.wf p'.S0 →
     (∀ b k q, p'.r.π (b, k) = some q → Shr p'.S0 b) → (a.boot = none ∨ p'.r.st = p.r.st) → GP M kp Φ p' a' → ∀ t, PO M (some t) [a'] p'
 
 theorem Live.dep {a : Activation} {p : PR S.A U} (L : Live M a p kp Φ) (hw : a.waitx = none) : sdepth a.instrs ≤ S.depth ∨ Mt S p.r p.c := by
@@ -128,17 +131,23 @@ theorem live_of {u : Option Nat} {a : Activation} {p : PR S.A U} (h : PO M u [a]
   rcases h with ⟨h, -⟩ | ⟨a0, e, h1, h3, h4, h5, h7⟩
   · cases h
   · cases e
-    rcases h7 with ⟨b1, b2, b3⟩ | ⟨b1, b3⟩
-    · refine ⟨_, _, h1, h3, h4, h5, b3, fun hn => (by rw [b1] at hn; cases hn), fun r z l hl => ⟨[], hl.2.1⟩, ?_⟩
-      intro a' p' e1 e2 e4 e5 e6 e8 e9 t
+    rcases h7 with ⟨b1, b2, b3⟩ | ⟨b1, b3⟩ | ⟨b0, b1, b4, b2, b3⟩
+    · refine ⟨_, _, h1, h3, h4, h5, b3, fun _ hn => (by rw [b1] at hn; cases hn), fun _ => b2, fun r z l hl => ⟨[], hl.2.1⟩, ?_⟩
+      intro a' p' e1 _ e2 e4 e5 e6 e8 e9 t
       refine .inr ⟨a', rfl, e2, e4, e5, e6, .inl ⟨e1.trans b1, ?_, e9⟩⟩
       rcases e8 with e8 | e8
       · rw [b1] at e8; cases e8
       · exact e8.trans b2
-    · refine ⟨_, _, h1, h3, h4, h5, b3, fun _ => trivial, fun r z l hl => ?_, ?_⟩
-      · obtain ⟨-, -, -, vs, h, -⟩ := hl; exact ⟨vs, h⟩
-      · intro a' p' e1 e2 e4 e5 e6 e8 e9 t
-        exact .inr ⟨a', rfl, e2, e4, e5, e6, .inr ⟨e1.trans b1, e9⟩⟩
+    · refine ⟨_, _, h1, h3, h4, h5, b3, fun hs _ => hs, fun hn => absurd b1 hn, fun r z l hl => ?_, ?_⟩
+      · obtain ⟨⟨-, -, -, vs, h, -⟩, -⟩ := hl; exact ⟨vs, h⟩
+      · intro a' p' e1 ew e2 e4 e5 e6 e8 e9 t
+        exact .inr ⟨a', rfl, e2, e4, e5, e6, .inr (.inl ⟨e1.trans b1, by rw [ew]; exact e9⟩)⟩
+    · refine ⟨_, _, h1, h3, h4, h5, b3, fun _ hn => (by rw [b1] at hn; cases hn), fun _ => b2, fun r z l hl => ⟨[], hl.2.1⟩, ?_⟩
+      intro a' p' e1 ew e2 e4 e5 e6 e8 e9 t
+      refine .inr ⟨a', rfl, e2, e4, e5, e6, .inr (.inr ⟨b0, by rw [ew]; exact e1.trans b1, by rw [ew]; exact b4, ?_, by rw [ew]; exact e9⟩)⟩
+      rcases e8 with e8 | e8
+      · rw [b1] at e8; cases e8
+      · exact e8.trans b2
 
 theorem alive_one {t : Nat} {a : Activation} {p : PR S.A U} (hp : PO M (some t) (c.stacks t) p) (hh : (c.stacks t).head? = some a) : c.stacks t = [a] := by
   rcases hp with ⟨h, -⟩ | ⟨a0, e, -⟩
@@ -159,6 +168,7 @@ theorem res_tau {t : Nat} {a : Activation} {ρ : Snap} {s' f' is' g vs i k} {mac
   obtain ⟨kp, Φ, L⟩ := live_of hp
   obtain ⟨p1, hent, hG, f, hf, hsh⟩ := gs_open (L.gs hwx)
   have hV := h.virt t (by rw [ht]; simp)
+  rw [ht] at hV
   have real : Fp.wild ∉ fpF a.frame a.instrs → Real I c.st a.frame a.instrs s' f' is' macts := fun hw =>
     ⟨⟨ρ, g, vs, i, k, _, hst, hfoc, hm⟩, hw⟩
   rcases hsh with ⟨-, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1 | h1
@@ -168,18 +178,18 @@ theorem res_tau {t : Nat} {a : Activation} {ρ : Snap} {s' f' is' g vs i k} {mac
   · rw [h1] at hst; useI I, noHost
     exact (no_step_trap hst).elim
   · refine step_plain (kp := kp) (Φ := Φ) hs h ht hwx rfl (real fun hw => (h1.acc _ hw).elim) L.call hent hG L.o L.wf L.π hf h1 ?_
-    intro S' p' e1 e2 e3 e4 e5 e6 e7
+    intro S' p' e1 ew e2 e3 e4 e5 e6 e7
     subst e1
-    exact L.back { a with frame := f', instrs := is' } p' rfl L.w1 e4 e5 e6 (.inr (by rw [e2])) (.inl ⟨hwx, e7, e3⟩) t
-  · refine step_atom (kp := kp) (Φ := Φ) hs h ht hwx rfl (real fun hw => ?_) hent hG L.o L.wf L.π hf h1 ?_
+    exact L.back { a with frame := f', instrs := is' } p' rfl ew L.w1 e4 e5 e6 (.inr (by rw [e2])) (.inl ⟨hwx, e7, e3⟩) t
+  · refine step_atom (kp := kp) (Φ := Φ) hs h ht hwx rfl (real fun hw => ?_) L.idle hent hG L.o L.wf L.π hf h1 ?_
     · obtain ⟨_, _, _, _, _, -, -, -, -, -, h2, -⟩ := h1; exact h2 _ hw
-    intro S' p' e1 e3 e4 e5 e6 e7 e8
+    intro S' p' e1 ew e3 e4 e5 e6 e7 e8
     subst e1
-    exact L.back { a with frame := f', instrs := is' } p' rfl L.w1 e4 e5 e6 (.inl e8) (.inl ⟨hwx, e7, e3⟩) t
+    exact L.back { a with frame := f', instrs := is' } p' rfl ew L.w1 e4 e5 e6 e8 (.inl ⟨hwx, e7, e3⟩) t
   · obtain ⟨g1, vs1, vs0, x, ao, k1, aty, i1, kk, b, h2, h3, h4, h5, -⟩ := h1
-    exact (notify_no_step h2 h4 (shr_snap.2 ((shr_virt hV).1 h5)) hst).elim
+    exact (notify_no_step h2 h4 (shr_snap.2 (hV.shr.1 h5)) hst).elim
   · obtain ⟨g1, vs1, vs0, nt, x, ao, k1, aty, i1, cv, kt, y, cb, κ, h2, h3, h4, h5, -⟩ := h1
-    exact (queue_no_step h2 rfl h4 (shr_snap.2 ((shr_virt hV).1 h5)) hst).elim
+    exact (queue_no_step h2 rfl h4 (shr_snap.2 (hV.shr.1 h5)) hst).elim
 
 /-- 스택 고갈 -/
 theorem res_exhaust {t : Nat} {a : Activation} {s' f' is'}
@@ -193,7 +203,8 @@ theorem res_exhaust {t : Nat} {a : Activation} {s' f' is'}
   obtain ⟨kp, Φ, L⟩ := live_of hp
   obtain ⟨p1, hent, hG, f, hf, hsh⟩ := gs_open (L.gs hwx)
   have hV := h.virt t (by rw [ht]; simp)
-  obtain ⟨hfp, S', hst'⟩ := deep_step hV L.wf hst hlt
+  rw [ht] at hV
+  obtain ⟨hfp, S', hst'⟩ := vw_deep hV h.wf L.wf hst hlt
   rcases hsh with ⟨-, h2⟩ | ⟨-, h1⟩ | h1 | h1 | h1 | h1
   · obtain ⟨us, e⟩ := L.vals _ _ _ h2
     rw [e] at hst; useI I, noHost
@@ -211,11 +222,11 @@ theorem res_exhaust {t : Nat} {a : Activation} {s' f' is'}
       | leaf => rw [he] at hgood; exact hgood.elim
       | node g => exact ⟨g, rfl⟩
     obtain ⟨g, hg⟩ := hne
-    let p' : PR S.A U := ⟨(rs (some t)).r, (rs (some t)).S0, p1.c, p1.T, f a1, (rs (some t)).o⟩
+    let p' : PR S.A U := ⟨(rs (some t)).r, (rs (some t)).S0, p1.c, p1.T, f a1, (rs (some t)).o, (rs (some t)).w⟩
     have hM' : Mt S p'.r p'.c := by rw [hent.r] at hMt; exact hMt
     obtain ⟨q1, q2, q3, q4, q5⟩ := quiet_same (yy := (.thread t, ⟨none, some 0, pagesOf c.st, []⟩)) hs h rfl quiet_nil
-    refine step_sil (a' := { a with instrs := [.TRAP] }) h hs ht rfl rfl p' _ rfl rfl rfl q1 fun _ _ => ⟨q2, q3, q4, q5, ?_, ?_, lw_sil (a' := { a with instrs := [.TRAP] }) (p' := p') h hs ht hwx (fun _ h => h) q5 (fun l => ?_)⟩
-    · refine L.back { a with instrs := [.TRAP] } p' rfl L.w1 L.o L.wf L.π (.inr rfl) (.inl ⟨hwx, .inr hM', ?_, fun k hk => ?_⟩) t
+    refine step_sil (a' := { a with instrs := [.TRAP] }) h hs ht rfl rfl p' _ rfl rfl rfl rfl (fun mi ho => ⟨⟨ho.1.1, ho.1.2.1, by simp [ownI]⟩, ho.2⟩) q1 fun _ _ => ⟨q2, q3, q4, q5, ?_, ?_, lw_sil (a' := { a with instrs := [.TRAP] }) (p' := p') h hs ht hwx (fun _ h => h) q5 (fun l => ?_)⟩
+    · refine L.back { a with instrs := [.TRAP] } p' rfl rfl L.w1 L.o L.wf L.π (.inr rfl) (.inl ⟨hwx, .inr hM', ?_, fun k hk => ?_⟩) t
       · show Good S I M.K M.busy kp Φ (f a1) _ _ _ _
         rw [hg]; exact .inr (.inl ⟨hM', rfl⟩)
       · have := hM'.1; rw [hk] at this; cases this
@@ -317,11 +328,11 @@ theorem res_notify {t : Nat} {a : Activation} {g vs vs0 x ao k} {aty : numtype} 
     rcases h9 with rfl | ⟨-, _, _, _, -, -, -, rfl⟩
     · exact ⟨_, rfl, fun _ h => h⟩
     · exact ⟨_, rfl, fun i hi => (List.mem_filter.1 hi).1⟩
-  let p' : PR S.A U := ⟨r', (rs (some t)).S0, p1.c, p1.T, f a1, (rs (some t)).o⟩
+  let p' : PR S.A U := ⟨r', (rs (some t)).S0, p1.c, p1.T, f a1, (rs (some t)).o, (rs (some t)).w⟩
   obtain ⟨q1, q2, q3, q4, q5⟩ := quiet_same (yy := (.thread t, ⟨none, some 0, pagesOf c.st, [lenRd ma v, .NOTIFY (dataLoc ma (numNat aty i + uNval ao.OFFSET)) j (numNat .I32 kk)]⟩))
     hs h rfl (quiet_len2 rfl)
-  refine step_sil (a' := { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 j)]) }) h hs ht rfl rfl p' d hr' rfl rfl q1 fun _ hQ => ⟨q2, q3, q4, q5, ?_, ?_, ?_⟩
-  · refine L.back { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 j)]) } p' rfl L.w1 (by show (rs (some t)).o = _; rw [L.o]; show _ = r'.own _; rw [hr']; rfl) L.wf
+  refine step_sil (a' := { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 j)]) }) h hs ht rfl rfl p' d hr' rfl rfl rfl (fun mi ho => ⟨⟨ho.1.1, ho.1.2.1, focus_own hf ho.1.2.2 ho.1.2.1 hv (by simp [ownI])⟩, ho.2⟩) q1 fun _ hQ => ⟨q2, q3, q4, q5, ?_, ?_, ?_⟩
+  · refine L.back { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 j)]) } p' rfl rfl L.w1 (by show (rs (some t)).o = _; rw [L.o]; show _ = r'.own _; rw [hr']; rfl) L.wf
       (by intro b k q hq; exact L.π b k q (by have : r'.π (b, k) = some q := hq; rw [hr'] at this; exact this)) (.inr (by show r'.st = _; rw [hr']; rfl))
       (.inl ⟨hwx, hd, hgood, fun k hk => ?_⟩) t
     obtain ⟨s1, s1', g, s2, s3, s4⟩ := hG.spin k hk
@@ -379,7 +390,7 @@ theorem res_notifyTrap {t : Nat} {a : Activation} {g vs vs0 x ao k l'} {aty : nu
   rw [h9] at h4; cases h4
   have hl := len_is h hsc (ma := ma) (v := v) (q := []) rfl
   have h6' : _ ≤ (bytesOf (rs (some t)).S0 ma).length := h6
-  rw [← virt_len (h.virt t (by rw [ht]; simp)), ← hl] at h6'
+  rw [← (h.virt t (by rw [ht]; simp)).len, ← hl] at h6'
   rcases hbad with hb | hb
   · omega
   · exact hb h7
@@ -409,7 +420,7 @@ theorem res_waitTrap {t : Nat} {a : Activation} {g vs vs0 nt x ao k l'} {aty : n
   rw [h9] at h4; injection h4 with h4; subst h4
   have hl := len_is h hsc (ma := y.a) (v := v) (q := []) rfl
   have h6' : _ ≤ (bytesOf (rs (some t)).S0 y.a).length := h6b
-  rw [← virt_len (h.virt t (by rw [ht]; simp)), ← hl] at h6'
+  rw [← (h.virt t (by rw [ht]; simp)).len, ← hl] at h6'
   rw [h6l, h6] at h6' h7
   rcases hbad with hb | hb
   · omega
@@ -454,12 +465,12 @@ theorem res_waitNE {t : Nat} {a : Activation} {g vs vs0 nt x ao k} {aty : numtyp
   rw [ht] at hp
   obtain ⟨kp, Φ, L⟩ := live_of hp
   obtain ⟨p1, f, y, cb, κ, hent, hG, hf1, rfl, h6, h6l, h8, hreg, hkn, h9, h10, h11, h12, ⟨a1, h13⟩, -, -⟩ := wait_open hs L hwx hf hv hma
-  let p' : PR S.A U := ⟨(rs (some t)).r, (rs (some t)).S0, p1.c, p1.T, f a1, (rs (some t)).o⟩
+  let p' : PR S.A U := ⟨(rs (some t)).r, (rs (some t)).S0, p1.c, p1.T, f a1, (rs (some t)).o, (rs (some t)).w⟩
   obtain ⟨q1, q2, q3, q4, q5, -⟩ := read_step (yy := (.thread t, ⟨none, some 0, pagesOf c.st, [lenRd y.a v, .RD .SEQCST (dataLoc y.a (numNat aty i + uNval ao.OFFSET)) (bsv bs) false]⟩))
     (t := t) hs h.lenC h.datC rfl (y := y) (bs := bs) ⟨y.a, v, [], by rw [h6], fun _ h => by cases h⟩ (by rw [h6l, hl]) (by rw [h6l]; exact size_pos nt) hreg hkn
-  refine step_sil (a' := { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 1)]) }) h hs ht rfl rfl p' _ rfl rfl rfl q1 fun _ hQ =>
+  refine step_sil (a' := { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 1)]) }) h hs ht rfl rfl p' _ rfl rfl rfl rfl (fun mi ho => ⟨⟨ho.1.1, ho.1.2.1, focus_own hf ho.1.2.2 ho.1.2.1 hv (by simp [ownI])⟩, ho.2⟩) q1 fun _ hQ =>
     ⟨q2, q3, q4, q5, ?_, ?_, lw_sil (a' := { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 1)]) }) (p' := p') h hs ht hwx (fun _ h => h) q5 (fun l => qat_mem (by simp [lenRd]))⟩
-  · refine L.back { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 1)]) } p' rfl L.w1 L.o L.wf L.π (.inr rfl) (.inl ⟨hwx, .inl (h12 _), h13, fun k hk => ?_⟩) t
+  · refine L.back { a with instrs := k (vs0 ++ [.CONST .I32 (mkuN 32 1)]) } p' rfl rfl L.w1 L.o L.wf L.π (.inr rfl) (.inl ⟨hwx, .inl (h12 _), h13, fun k hk => ?_⟩) t
     obtain ⟨s1, s1', g, s2, s3, s4⟩ := hG.spin k hk
     rw [hent.r] at s1 s1' s3
     exact ⟨s1, s1', g, s2, s3, .trans (.single ⟨f, a1, hf1, rfl⟩) s4⟩
@@ -478,20 +489,20 @@ theorem res_waitSuspend {t : Nat} {a : Activation} {g vs vs0 nt x ao k} {aty : n
   rw [ht] at hp
   obtain ⟨kp, Φ, L⟩ := live_of hp
   obtain ⟨p1, f, y, cb, κ, hent, hG, hf1, rfl, h6, h6l, h8, hreg, hkn, h9, h10, h11, h12, -, h14, h15⟩ := wait_open hs L hwx hf hv hma
-  let p' : PR S.A U := ⟨(rs (some t)).r, (rs (some t)).S0, p1.c, p1.T, p1.t, (rs (some t)).o⟩
+  let p' : PR S.A U := ⟨(rs (some t)).r, (rs (some t)).S0, p1.c, p1.T, p1.t, (rs (some t)).o, (rs (some t)).w⟩
   have hpos : 0 < y.len := by rw [h6l]; exact size_pos nt
   obtain ⟨q1, q2, q3, q4, q5, q6⟩ := read_step (yy := (.thread t, ⟨none, some 0, pagesOf c.st, [lenRd y.a v, .RD .SEQCST (dataLoc y.a (numNat aty i + uNval ao.OFFSET))
         (bsv («$ibytes_» («$size» (Inn.to_numtype nt)) (uN.«%» (numNat _ cv)))) false,
         .WAIT (dataLoc y.a (numNat aty i + uNval ao.OFFSET)) ((«$signed_» 64 (numNat .I64 kt)).getD 0)]⟩))
     (t := t) hs h.lenC h.datC rfl (y := y) (bs := «$ibytes_» («$size» (Inn.to_numtype nt)) (uN.«%» (numNat _ cv)))
     ⟨y.a, v, _, by rw [h6], fun _ h => by rw [List.mem_singleton.1 h]; rfl⟩ (by rw [h6l]; exact ibytes_length _ _) hpos hreg hkn
-  refine step_sil (a' := { a with waitx := some (dataLoc y.a (numNat aty i + uNval ao.OFFSET), ((«$signed_» 64 (numNat .I64 kt)).getD 0), fun r => k (vs0 ++ r)) }) h hs ht rfl rfl p' _ rfl rfl rfl q1 fun hsc hQ => ?_
+  refine step_sil (a' := { a with waitx := some (dataLoc y.a (numNat aty i + uNval ao.OFFSET), ((«$signed_» 64 (numNat .I64 kt)).getD 0), fun r => k (vs0 ++ r)) }) h hs ht rfl rfl p' _ rfl rfl rfl rfl (fun mi ho => ⟨ho.1, fun w hw v => by cases hw; exact focus_own hf ho.1.2.2 ho.1.2.1 hv (by simp [ownI])⟩) q1 fun hsc hQ => ?_
   obtain ⟨f0, hv0, -, hbs⟩ := q6 hsc
   have hC := h11 f0 hbs
   obtain ⟨s1, s1', g', s2, s3, s4⟩ := hG.spin κ h8
   rw [hent.r] at s1 s1' s3
   refine ⟨q2, q3, q4, q5, ?_, ?_, ?_⟩
-  · exact L.back { a with waitx := some (dataLoc y.a (numNat aty i + uNval ao.OFFSET), ((«$signed_» 64 (numNat .I64 kt)).getD 0), fun r => k (vs0 ++ r)) } p' rfl L.w1 L.o L.wf L.π (.inr rfl)
+  · exact L.back { a with waitx := some (dataLoc y.a (numNat aty i + uNval ao.OFFSET), ((«$signed_» 64 (numNat .I64 kt)).getD 0), fun r => k (vs0 ++ r)) } p' rfl rfl L.w1 L.o L.wf L.π (.inr rfl)
       (.inr ⟨(dataLoc y.a (numNat aty i + uNval ao.OFFSET), ((«$signed_» 64 (numNat .I64 kt)).getD 0), fun r => k (vs0 ++ r)), rfl, κ, y, cb, f, h8, h9, hpos, by rw [h6], h10, ⟨s1, g', s2, s3, s4⟩, hf1, h12, h14, h15⟩) t
   · exact mea_back hent h8 rfl rfl (by show (rs (some t)).r.hold = _; rw [hent.r]) (h.bsy _ y cb f0 hreg hv0 (cont_busy hC))
   · refine lw_step h.lw hs (fun u hu => by rw [setTop_stk ht, ite_eq_right hu]) (fun b w hb hw' => ?_) (fun _ _ hp => hp) (fun ι y' cb' f0' f1 hr hyl hv0' hv1 hstk hor => ?_)
@@ -518,15 +529,15 @@ theorem res_wake {t : Nat} {a : Activation} {l tm k} {q : Act} {v : Nat} {d : Na
   obtain ⟨kp, Φ, L⟩ := live_of hp
   obtain ⟨κ, y, cb, f, w1, w2, w3, w4, w5, ⟨s1, g', s2, s3, s4⟩, w6, w7, w8, w9⟩ := L.pk hwx
   obtain ⟨a1, hgood⟩ := hG w1 w5 w8 w9
-  let p' : PR S.A U := ⟨(rs (some t)).r.owe (d κ.ι), (rs (some t)).S0, (rs (some t)).c, (rs (some t)).T, f a1, (rs (some t)).o⟩
+  let p' : PR S.A U := ⟨(rs (some t)).r.owe (d κ.ι), (rs (some t)).S0, (rs (some t)).c, (rs (some t)).T, f a1, (rs (some t)).o, (rs (some t)).w⟩
   obtain ⟨q1, q2, q3, q4, q5⟩ := quiet_same (yy := (.thread t, ⟨none, none, pagesOf c.st, [q]⟩)) hs h rfl (fun _ h => by rw [List.mem_singleton.1 h]; exact .inr hq)
   have hreg := (hs.know (some t) κ.ι (y, cb) (by show (rs (some t)).o.know _ = _; rw [L.o]; exact w2)).1
-  refine step_sil (a' := { a with instrs := k [.CONST .I32 (mkuN 32 v)], waitx := none }) h hs ht rfl rfl p' _ rfl rfl rfl q1 fun _ hQ => ⟨q2, q3, q4, q5, ?_, ?_, ?_⟩
-  · refine L.back { a with instrs := k [.CONST .I32 (mkuN 32 v)], waitx := none } p' rfl L.w1 L.o L.wf L.π (.inr rfl) (.inl ⟨rfl, .inl (w7 _), hgood, fun k' hk => ?_⟩) t
+  refine step_sil (a' := { a with instrs := k [.CONST .I32 (mkuN 32 v)], waitx := none }) h hs ht rfl rfl p' _ rfl rfl rfl rfl (fun mi ho => ⟨⟨ho.1.1, ho.1.2.1, ho.2 _ hwx _⟩, fun w hw => by cases hw⟩) q1 fun _ hQ => ⟨q2, q3, q4, q5, ?_, ?_, ?_⟩
+  · refine L.back { a with instrs := k [.CONST .I32 (mkuN 32 v)], waitx := none } p' rfl rfl L.w1 L.o L.wf L.π (.inr rfl) (.inl ⟨rfl, .inl (w7 _), hgood, fun k' hk => ?_⟩) t
     have hk' : (rs (some t)).c = some k' := hk
     rw [w1] at hk'; cases hk'
     exact ⟨s1, hd _, g', s2, s3, .trans (.single ⟨f, a1, w6, rfl⟩) s4⟩
-  · exact mea_child (p' := rs (some t)) ⟨rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩ rfl rfl rfl ⟨f, a1, w6, rfl⟩
+  · exact mea_child (p' := rs (some t)) ⟨rfl, rfl, rfl, rfl, .inl ⟨rfl, rfl, rfl⟩⟩ rfl rfl rfl ⟨f, a1, w6, rfl⟩
   · refine lw_step h.lw hs (fun u hu => by rw [setTop_stk ht, ite_eq_right hu]) (fun b w hb hw' => ?_) (fun _ _ hp => hp) (fun ι y' cb' f0' f1 hr hyl hv0' hv1 hstk hor => ?_)
       (fun ι y' cb' hr hy' hP => ?_)
     · rw [setTop_stk ht, ite_eq_left rfl] at hb; cases hb; cases hw'

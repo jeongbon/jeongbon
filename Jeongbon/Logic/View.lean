@@ -1,5 +1,6 @@
 import Jeongbon.Logic.SeesStep
 import Jeongbon.Logic.ThreadStep
+import Jeongbon.Logic.DeepStep
 
 /-!
 # 인스턴스마다의 시야 (무신뢰, design.md 8.12 스레드마다의 인스턴스)
@@ -183,5 +184,106 @@ theorem step_mv {I : Impl} {S S' : store} {f f' : frame} {l l' : List instr} (hs
   rcases hU with ⟨h, -⟩ | ⟨a, ea, bs, -, hb, -, h, -⟩
   · rw [h]; exact .refl _
   · rw [h]; exact wrM_mv hb
+
+/-! ## 자기 것과 redex -/
+
+theorem focusAt_own {mi : moduleinst} : ∀ (l : List instr) {F g : frame} {acc vs : List instr} {i : instr} {k : List instr → List instr},
+    focusAt F acc l = some (g, vs, i, k) → ownB mi acc → ownB mi l → OwnF mi F → ownB mi vs ∧ OwnF mi g ∧ ∀ r, ownB mi r → ownB mi (k r)
+  | [], F, g, acc, vs, i, k, h, _, _, _ => by rw [focusAt_allVal fun _ h => by cases h] at h; cases h
+  | j :: r, F, g, acc, vs, i, k, h, ha, hl, hF => by
+    have hl' := ownB_cons.1 hl
+    cases hj : instrVal? j with
+    | some v =>
+      unfold focusAt at h; rw [hj] at h
+      exact focusAt_own r h (by rw [ownB_append]; exact ⟨ha, by simp [hl'.1]⟩) hl'.2 hF
+    | none =>
+      have dflt : (some (F, acc, j, fun x => x ++ r) : Option (frame × List instr × instr × (List instr → List instr))) = some (g, vs, i, k) →
+          ownB mi vs ∧ OwnF mi g ∧ ∀ r, ownB mi r → ownB mi (k r) := by
+        intro h; cases h
+        exact ⟨ha, hF, fun x hx => by rw [ownB_append]; exact ⟨hx, hl'.2⟩⟩
+      unfold focusAt at h; rw [hj] at h
+      cases j
+      case «LABEL_%{%}%» n c b =>
+        dsimp only at h
+        cases hb : focusAt F [] b with
+        | none => rw [hb] at h; exact dflt h
+        | some q =>
+          obtain ⟨g1, vs1, i1, k1⟩ := q
+          rw [hb] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+          have h1 : ownB mi c ∧ ownB mi b := by have := hl'.1; simpa [ownI] using this
+          obtain ⟨h2, h3, h4⟩ := focusAt_own b hb (by simp) h1.2 hF
+          exact ⟨h2, h3, fun x hx => by simp [ha, ownI, h1.1, h4 x hx, hl'.2]⟩
+      case «HANDLER_%{%}%» n c b =>
+        dsimp only at h
+        cases hb : focusAt F [] b with
+        | none => rw [hb] at h; exact dflt h
+        | some q =>
+          obtain ⟨g1, vs1, i1, k1⟩ := q
+          rw [hb] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+          have h1 : ownB mi b := by have := hl'.1; simpa [ownI] using this
+          obtain ⟨h2, h3, h4⟩ := focusAt_own b hb (by simp) h1 hF
+          exact ⟨h2, h3, fun x hx => by simp [ha, ownI, h4 x hx, hl'.2]⟩
+      case «FRAME_%{%}%» n F' b =>
+        dsimp only at h
+        cases hb : focusAt F' [] b with
+        | none => rw [hb] at h; exact dflt h
+        | some q =>
+          obtain ⟨g1, vs1, i1, k1⟩ := q
+          rw [hb] at h; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+          have h1 : OwnF mi F' ∧ ownB mi b := by have := hl'.1; simpa [ownI] using this
+          obtain ⟨h2, h3, h4⟩ := focusAt_own b hb (by simp) h1.2 h1.1
+          exact ⟨h2, h3, fun x hx => by simp [ha, ownI, h1.1, h4 x hx, hl'.2]⟩
+      all_goals exact dflt h
+
+theorem focus_own {mi : moduleinst} {l : List instr} {F g : frame} {vs vs0 us : List instr} {i : instr} {k : List instr → List instr}
+    (h : focus F l = some (g, vs, i, k)) (hl : ownB mi l) (hF : OwnF mi F) (hv : vs = vs0 ++ us) {r : List instr} (hr : ownB mi r) : ownB mi (k (vs0 ++ r)) := by
+  obtain ⟨h1, -, h3⟩ := focusAt_own l h (by simp) hl hF
+  subst hv
+  exact h3 _ (by rw [ownB_append] at h1 ⊢; exact ⟨h1.1, hr⟩)
+
+/-! ## 시야에서 실제로 (나아갈 수 있음) -/
+
+theorem snap_mems {B S : store} (hV : Virt B S) : (withSnap B (bytesOf S)).MEMS = S.MEMS := by
+  apply List.ext_getElem?
+  intro a
+  rw [snap_get]
+  rcases virt_get hV a with ⟨h1, h2⟩ | ⟨mb, ms, h1, h2⟩
+  · rw [h1, h2]; rfl
+  · obtain ⟨e1, e2, e3⟩ := hV.ty a mb ms h1 h2
+    rw [h1, h2]; simp only [Option.map_some, Option.some.injEq]
+    split
+    · have : bytesOf S a = ms.BYTES := bytes_get h2
+      cases mb; cases ms; simp_all
+    · exact e3 (by simp_all)
+
+theorem Vs.snap {mi : moduleinst} {A V : store} (h : Vs mi A V) : Sees mi V (withSnap A (bytesOf V)) := by
+  have hS := h.sees.symm
+  exact ⟨hS.funcs, hS.globals, hS.tables, hS.elems, hS.datas, hS.tags, snap_mems (B := pm A.MEMS V) h.virt, hS.structs, hS.arrays, hS.exns⟩
+
+theorem vs_prog {I : Impl} {mi : moduleinst} {A V V' : store} {f f' : frame} {l l' : List instr} (hV : Vs mi A V) (hwA : store.wf A) (hwV : store.wf V)
+    (ho : OwnC mi (mkConfig V f l)) (h : IStep I noHost (mkConfig V f l) (mkConfig V' f' l')) :
+    ∃ s', IStep I noHost (mkConfig (withSnap A (bytesOf V)) f l) (mkConfig s' f' l') := by
+  useI I, noHost
+  have hwf : frame.wf f := by have := step_src_wf h _ _ rfl; cases this; assumption
+  have hw : store.wf (withSnap A (bytesOf V)) := wf_pm (M := (withSnap A (bytesOf V)).MEMS) hwA (by rw [hV.snap.mems]; exact wf_mems hwV)
+  obtain ⟨s', h1, -⟩ := step_sees noHost_nil h _ _ _ _ _ _ rfl rfl _ ho.1 ho.2.1 ho.2.2 hV.snap hwV hw hwf
+  exact ⟨s', h1⟩
+
+theorem vs_deep {I : Impl} {mi : moduleinst} {A V s' : store} {f f' : frame} {l l' : List instr} (hV : Vs mi A V) (hwA : store.wf A) (hwV : store.wf V)
+    (ho : OwnC mi (mkConfig V f l)) (h : IStep I noHost (mkConfig A f l) (mkConfig s' f' l')) (hd : depth l < depth l') :
+    fpF f l = [] ∧ ∃ S', IStep I noHost (mkConfig V f l) (mkConfig S' f' l') := by
+  have : ∃ B', IStep I noHost (mkConfig (pm A.MEMS V) f l) (mkConfig B' f' l') := by
+    useI I, noHost
+    have hwf : frame.wf f := by have := step_src_wf h _ _ rfl; cases this; assumption
+    obtain ⟨s', h1, -⟩ := step_sees noHost_nil h _ _ _ _ _ _ rfl rfl _ (hV.sees.symm.own (hV.virt.own ho.1)) ho.2.1 ho.2.2 hV.sees hwA (wf_pm hwV (wf_mems hwA)) hwf
+    exact ⟨s', h1⟩
+  obtain ⟨B', h1⟩ := this
+  exact deep_step hV.virt hwV h1 hd
+
+theorem Vs.shr {mi : moduleinst} {A V : store} (h : Vs mi A V) {a : Nat} : Shr V a ↔ Shr A a := shr_virt h.virt
+theorem Vs.len {mi : moduleinst} {A V : store} (h : Vs mi A V) (a : Nat) : (bytesOf A a).length = (bytesOf V a).length := virt_len h.virt a
 
 end Jeongbon.Logic.Conc

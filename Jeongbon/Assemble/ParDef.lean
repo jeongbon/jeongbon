@@ -1,4 +1,5 @@
 import Jeongbon.Logic.Open
+import Jeongbon.Logic.View
 import Jeongbon.Logic.Queue
 import Jeongbon.Logic.ReadStep
 
@@ -173,6 +174,68 @@ def CPost (r : TR S.A U) (z : state) (l : List instr) : Prop :=
   state.wf z ∧ r.hold = [] ∧ r.debt = [] ∧ ∃ vs : List val, l = vs.map val.to_instr ∧
     (r.st = .done vs ∨ ∃ nm args, r.st = .pend nm args ∧ ∀ a, S.ok a nm args vs ∧ S.next a nm args vs = a)
 
+/-- 새 인스턴스는 저장소 뒤에 덧붙는다 -/
+structure App (A A' : store) : Prop where
+  mems : A'.MEMS = A.MEMS
+  funcs : ∃ e, A'.FUNCS = A.FUNCS ++ e
+  globals : ∃ e, A'.GLOBALS = A.GLOBALS ++ e
+  tables : ∃ e, A'.TABLES = A.TABLES ++ e
+  elems : ∃ e, A'.ELEMS = A.ELEMS ++ e
+  datas : ∃ e, A'.DATAS = A.DATAS ++ e
+  tags : ∃ e, A'.TAGS = A.TAGS ++ e
+  structs : A'.STRUCTS = A.STRUCTS
+  arrays : A'.ARRAYS = A.ARRAYS
+  exns : A'.EXNS = A.EXNS
+
+/-- `mi`의 주소가 모두 저장소 안에 있다 -/
+structure InR (mi : moduleinst) (A : store) : Prop where
+  funcs : ∀ a ∈ mi.FUNCS, a < A.FUNCS.length
+  globals : ∀ a ∈ mi.GLOBALS, a < A.GLOBALS.length
+  tables : ∀ a ∈ mi.TABLES, a < A.TABLES.length
+  elems : ∀ a ∈ mi.ELEMS, a < A.ELEMS.length
+  datas : ∀ a ∈ mi.DATAS, a < A.DATAS.length
+  tags : ∀ a ∈ mi.TAGS, a < A.TAGS.length
+
+/-- `mi`의 바뀌는 것이 모두 `A` 뒤에 새로 만들어졌다 -/
+structure NewI (mi : moduleinst) (A : store) : Prop where
+  globals : ∀ a ∈ mi.GLOBALS, A.GLOBALS.length ≤ a
+  tables : ∀ a ∈ mi.TABLES, A.TABLES.length ≤ a
+  elems : ∀ a ∈ mi.ELEMS, A.ELEMS.length ≤ a
+  datas : ∀ a ∈ mi.DATAS, A.DATAS.length ≤ a
+
+theorem app_get {α : Type} {l l' : List α} (h : ∃ e, l' = l ++ e) {a : Nat} (ha : a < l.length) : l'[a]? = l[a]? := by
+  obtain ⟨e, rfl⟩ := h; exact List.getElem?_append_left ha
+
+theorem app_len {α : Type} {l l' : List α} (h : ∃ e, l' = l ++ e) : l.length ≤ l'.length := by
+  obtain ⟨e, rfl⟩ := h; simp
+
+theorem InR.app {mi : moduleinst} {A A' : store} (h : InR mi A) (ha : App A A') : InR mi A' :=
+  ⟨fun a m => Nat.lt_of_lt_of_le (h.funcs a m) (app_len ha.funcs), fun a m => Nat.lt_of_lt_of_le (h.globals a m) (app_len ha.globals),
+   fun a m => Nat.lt_of_lt_of_le (h.tables a m) (app_len ha.tables), fun a m => Nat.lt_of_lt_of_le (h.elems a m) (app_len ha.elems),
+   fun a m => Nat.lt_of_lt_of_le (h.datas a m) (app_len ha.datas), fun a m => Nat.lt_of_lt_of_le (h.tags a m) (app_len ha.tags)⟩
+
+theorem InR.frm {mi mi' : moduleinst} {A A' : store} (h : InR mi A) (hF : Frm mi' A A') : InR mi A' :=
+  ⟨by rw [hF.funcs]; exact h.funcs, by rw [hF.globals.1]; exact h.globals, by rw [hF.tables.1]; exact h.tables, by rw [hF.elems.1]; exact h.elems,
+   by rw [hF.datas.1]; exact h.datas, by rw [hF.tags]; exact h.tags⟩
+
+theorem NewI.dj {mi mi' : moduleinst} {A : store} (h : NewI mi A) (h' : InR mi' A) : Dj mi' mi :=
+  ⟨fun a h1 h2 => absurd (h.globals a h2) (Nat.not_le.2 (h'.globals a h1)), fun a h1 h2 => absurd (h.tables a h2) (Nat.not_le.2 (h'.tables a h1)),
+   fun a h1 h2 => absurd (h.elems a h2) (Nat.not_le.2 (h'.elems a h1)), fun a h1 h2 => absurd (h.datas a h2) (Nat.not_le.2 (h'.datas a h1))⟩
+
+/-- 새 인스턴스가 생겨도 시야는 그대로다 -/
+theorem vs_app {mi : moduleinst} {A A' V : store} (h : Vs mi A V) (hr : InR mi A) (ha : App A A') : Vs mi A' V := by
+  have hS := h.sees
+  exact ⟨⟨fun a m => by rw [app_get ha.funcs (hr.funcs a m)]; exact hS.funcs a m, fun a m => by rw [app_get ha.globals (hr.globals a m)]; exact hS.globals a m,
+    fun a m => by rw [app_get ha.tables (hr.tables a m)]; exact hS.tables a m, fun a m => by rw [app_get ha.elems (hr.elems a m)]; exact hS.elems a m,
+    fun a m => by rw [app_get ha.datas (hr.datas a m)]; exact hS.datas a m, fun a m => by rw [app_get ha.tags (hr.tags a m)]; exact hS.tags a m, rfl,
+    hS.structs.trans ha.structs.symm, hS.arrays.trans ha.arrays.symm, hS.exns.trans ha.exns.symm⟩, by rw [ha.mems]; exact h.mv, by rw [ha.mems]; exact h.sh⟩
+
+/-- 나중에 만드는 인스턴스의 import: 처음 만든 메모리 -/
+def xs1 : List HostExtern := [.addr (.MEM 0)]
+
+/-- 나중에 만드는 인스턴스의 시작 자원 -/
+def instR (Ys : List (Nat × ILoc)) (cb : Nat) : TR S.A U := ⟨fun _ => none, kn0 Ys cb, none, RA.unit, .idle, [], []⟩
+
 structure ConcMod where
   /-- 불변식 이름마다의 뜻 -/
   K : Nat → Meaning (GG S.A U)
@@ -185,24 +248,40 @@ structure ConcMod where
   /-- 처음 고스트 -/
   g0 : U
   g0v : RA.valid g0
-  /-- 준비된 인스턴스의 저장소: 공유되지 않은 부분에만 기댄다 -/
-  Base : store → Prop
-  baseV : ∀ s s', Base s → Virt s s' → Base s'
+  /-- 인스턴스를 스레드마다 따로 둔다. 아니면 하나를 모두가 함께 쓰고 호출은 공유되지 않은 상태를 바꾸지 않는다. -/
+  sep : Prop
+  /-- trap한 인스턴스는 상태를 알 수 없다. 따로 둘 때는 trap을 허락하지 않는다. -/
+  noTrap : sep → ∀ nm args, ¬ S.mayTrap nm args
+  /-- 쉬는 인스턴스의 저장소: 공유되지 않은 부분에만 기댄다 -/
+  Base : moduleinst → store → Prop
+  baseV : ∀ mi s s', Base mi s → Virt s s' → Base mi s'
+  xs0 : List HostExtern
+  s1 : store
+  as0 : List externaddr
+  alloc0 : allocExterns emptyStore (fun _ => none) (resolve m xs0) = some (s1, fun _ => none, as0)
   s0 : store
   f0 : frame
   is0 : List instr
-  link : IInstantiate I emptyStore m [] = some (mkConfig s0 f0 is0)
+  link : IInstantiate I s1 m as0 = some (mkConfig s0 f0 is0)
   s0wf : store.wf s0
   bootD : sdepth is0 ≤ S.depth
   /-- 시작 함수: 공유 메모리 전부와 추상 상태의 열쇠를 갖고 시작해, 불변식들을 세울 자원을 남긴다 -/
-  boot : TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧
+  boot : TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base f0.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧
       Splits K busy Ys (hp r.π («$sof» z)) (tokG r.tok, r.g))
     none ⟨πall s0, fun _ => none, some S.init, g0, .idle, [], []⟩ (.«%;%» s0 f0) is0
-  /-- export 호출 -/
-  call : ∀ s nm args e fa s' f is, Base s → store.wf s → nm ∈ S.names → S.req nm args → e ∈ f0.MODULE.EXPORTS →
-    e.NAME = ilName nm → e.ADDR = .FUNC fa → «$invoke» s fa args = some (mkConfig s' f is) →
-    store.wf s' ∧ Virt s s' ∧ sdepth is ≤ S.depth ∧
-      ∀ cb, TW S I K busy True (CPost S U) none (callR S U Ys cb nm args) (.«%;%» s' f) is
+  sh0 : sep → AllSh s0.MEMS
+  own0 : sep → OwnC f0.MODULE (mkConfig s0 f0 is0)
+  rng0 : sep → InR f0.MODULE s0
+  /-- 나중에 만드는 인스턴스: 언제 만들어도 되고, 시작 함수는 불변식들을 알고 시작한다 -/
+  boot1 : sep → ∀ A, store.wf A → MV s0.MEMS A.MEMS → ∃ as A' f is, allocExterns A (fun _ => none) (resolve m xs1) = some (A, fun _ => none, as) ∧
+    IInstantiate I A m as = some (mkConfig A' f is) ∧ store.wf A' ∧ App A A' ∧ NewI f.MODULE A ∧ InR f.MODULE A' ∧ OwnC f.MODULE (mkConfig A' f is) ∧
+    sdepth is ≤ S.depth ∧ ∀ cb, TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base f.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [])
+      none (instR S U Ys cb) (.«%;%» A' f) is
+  /-- export 호출. `A`는 실제 저장소, `V`는 인스턴스의 시야다. -/
+  call : ∀ mi A V nm args e fa s' f is, ((¬ sep ∧ A = V ∧ mi = f0.MODULE) ∨ (sep ∧ Vs mi A V ∧ OwnS mi V)) → Base mi V → store.wf A → store.wf V →
+    nm ∈ S.names → S.req nm args → e ∈ mi.EXPORTS → e.NAME = ilName nm → e.ADDR = .FUNC fa → «$invoke» A fa args = some (mkConfig s' f is) →
+    s' = A ∧ sdepth is ≤ S.depth ∧ (sep → OwnF mi f ∧ ownB mi is) ∧
+      ∀ cb, TW S I K busy (¬ sep) (fun r z l => CPost S U r z l ∧ (sep → Base mi («$sof» z))) none (callR S U Ys cb nm args) (.«%;%» V f) is
 
 end
 
@@ -212,7 +291,15 @@ section
 variable {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (M : ConcMod I m S U)
 
 abbrev BPost (r : TR S.A U) (z : state) (l : List instr) : Prop :=
-  state.wf z ∧ l = [] ∧ M.Base («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧ Splits M.K M.busy M.Ys (hp r.π («$sof» z)) (tokG r.tok, r.g)
+  state.wf z ∧ l = [] ∧ M.Base M.f0.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧ Splits M.K M.busy M.Ys (hp r.π («$sof» z)) (tokG r.tok, r.g)
+
+/-- 나중에 만든 인스턴스의 시작 함수가 끝난 모양 -/
+abbrev IPost (mi : moduleinst) (r : TR S.A U) (z : state) (l : List instr) : Prop :=
+  state.wf z ∧ l = [] ∧ M.Base mi («$sof» z) ∧ r.hold = [] ∧ r.debt = []
+
+/-- 호출이 끝난 모양 -/
+abbrev RPost (mi : moduleinst) (r : TR S.A U) (z : state) (l : List instr) : Prop :=
+  CPost S U r z l ∧ (M.sep → M.Base mi («$sof» z))
 
 /-- 멈춘 자리: 위치, 제한 시간, 결과를 끼울 자리 -/
 abbrev Wx := Relaxed.Loc × Int × (List instr → List instr)
@@ -236,7 +323,36 @@ def PO (_u : Option Nat) (ws : List Activation) (p : PR S.A U) : Prop :=
   (ws = [] ∧ p.r.st = .idle ∧ p.r.hold = []) ∨
   ∃ a, ws = [a] ∧ a.wait = none ∧ p.o = p.r.own p.S0 ∧ store.wf p.S0 ∧
     (∀ a k q, p.r.π (a, k) = some q → Shr p.S0 a) ∧
-    ((a.boot = some 0 ∧ p.r.st = .idle ∧ GP M False (BPost M) p a) ∨ (a.boot = none ∧ GP M True (CPost S U) p a))
+    ((a.boot = some 0 ∧ p.r.st = .idle ∧ GP M False (BPost M) p a) ∨ (a.boot = none ∧ GP M (¬ M.sep) (RPost M p.w.2) p a) ∨
+      (M.sep ∧ a.boot = some p.w.1 ∧ p.w.1 ≠ 0 ∧ p.r.st = .idle ∧ GP M False (IPost M p.w.2) p a))
+
+/-- 활성 기록이 자기 것만 본다 -/
+def OwnA (mi : moduleinst) (V : store) (a : Activation) : Prop :=
+  OwnC mi (mkConfig V a.frame a.instrs) ∧ ∀ w, a.waitx = some w → ∀ v, ownB mi (w.2.2 [.CONST .I32 v])
+
+/-- 스레드의 가상 저장소와 실제 저장소의 관계 -/
+def Vw (p : PR S.A U) (A : store) (ws : List Activation) : Prop :=
+  (¬ M.sep ∧ Virt A p.S0) ∨ (M.sep ∧ Vs p.w.2 A p.S0 ∧ ∀ a, ws = [a] → OwnA p.w.2 p.S0 a)
+
+/-- 인스턴스가 여럿일 때의 준비된 상태 -/
+structure Sp (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop where
+  ph : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → is.phase = .ready ∨ is.phase = .booting
+  act : ∀ t a, c.stacks t = [a] → ∃ is : InstSt, c.insts[(rs (some t)).w.1]? = some is ∧ is.inst = (rs (some t)).w.2 ∧
+    ((a.boot = none ∧ is.phase = .ready ∧ ∃ nm args, Event.call t (rs (some t)).w.1 nm args ∈ h) ∨
+      (a.boot = some (rs (some t)).w.1 ∧ (rs (some t)).w.1 ≠ 0 ∧ is.phase = .booting))
+  uni : ∀ t u, c.stacks t ≠ [] → c.stacks u ≠ [] → (rs (some t)).w.1 = (rs (some u)).w.1 → t = u
+  idl : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → is.phase = .ready → (∀ t, c.stacks t ≠ [] → (rs (some t)).w.1 ≠ i) →
+    ∃ V, Vs is.inst c.st V ∧ store.wf V ∧ OwnS is.inst V ∧ M.Base is.inst V
+  dj : ∀ (i j : Nat) (is js : InstSt), i ≠ j → c.insts[i]? = some is → c.insts[j]? = some js → Dj is.inst js.inst
+  rng : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → InR is.inst c.st
+  mv : MV M.s0.MEMS c.st.MEMS
+  ne : c.insts ≠ []
+  one : ∀ t, c.stacks t ≠ [] → ∃ a, c.stacks t = [a]
+
+/-- 준비된 상태: 인스턴스 하나를 함께 쓰거나 여럿이다 -/
+def Rdy (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop :=
+  (¬ M.sep ∧ (∃ is, c.insts = [is] ∧ is.phase = .ready ∧ is.inst = M.f0.MODULE) ∧ (∀ t a, c.stacks t = [a] → a.boot = none) ∧ M.Base M.f0.MODULE c.st) ∨
+  (M.sep ∧ Sp M h c rs)
 
 def EmptyW (W : World (GG S.A U)) : Prop := ∀ ι, W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit ∧ ∀ ι', W.ki ι ι' = none
 
@@ -244,12 +360,12 @@ def EmptyW (W : World (GG S.A U)) : Prop := ∀ ι, W.reg ι = none ∧ W.ri ι 
 inductive Phz (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : Option Nat → PR S.A U) (W : World (GG S.A U)) : Prop
   | pre : c.insts = [] → c.st = emptyStore → (∀ t, c.stacks t = []) → (∀ xs, Event.instantiate xs ∉ history acts n) → EmptyW W →
       (∀ j ej, j < n → trace acts j = some ej → ej.acts = []) → (∀ u, (rs u).o.heap = RA.unit ∧ (rs u).o.ghost = RA.unit) →
-      LinRun S (history acts n) S.init (fun _ => .idle) → Phz acts n c rs W
+      LinRun S (history acts n) S.init (fun _ => .idle) → Event.instantiated ∉ history acts n → Phz acts n c rs W
   | boot (t0 : Nat) (a : Activation) : c.stacks t0 = [a] → a.boot = some 0 → c.insts = [⟨t0, .booting, M.f0.MODULE⟩] →
-      (∃ xs, Event.instantiate xs ∈ history acts n) → (∀ t, t ≠ t0 → c.stacks t = []) → EmptyW W → Phz acts n c rs W
-  | ready (is : InstSt) (cb : Nat) : c.insts = [is] → is.phase = .ready → is.inst = M.f0.MODULE →
-      (∃ xs, Event.instantiate xs ∈ history acts n) → (∀ t a, c.stacks t = [a] → a.boot = none) → cb < n →
-      (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → M.Base c.st →
+      (∃ xs, Event.instantiate xs ∈ history acts n) → (∀ t, t ≠ t0 → c.stacks t = []) → EmptyW W → Event.instantiated ∉ history acts n →
+      (rs (some t0)).w = (0, M.f0.MODULE) → (M.sep → MV M.s0.MEMS c.st.MEMS ∧ InR M.f0.MODULE c.st) → Phz acts n c rs W
+  | ready (cb : Nat) : (∃ xs, Event.instantiate xs ∈ history acts n) → cb < n →
+      (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → Rdy M (history acts n) c rs →
       Phz acts n c rs W
 
 /-- **잃어버린 깨움이 없다**: 잠든 스레드가 있으면 다툼 표시가 서 있거나, 깨움 빚을 진 이가 살아 있거나, 이미 보낸 깨움이 오는 중이다 -/
@@ -263,7 +379,7 @@ structure PS (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : O
   wf : store.wf c.st
   lenC : LenC acts n c.st
   datC : DatC acts n c.st
-  virt : ∀ t, c.stacks t ≠ [] → Virt c.st (rs (some t)).S0
+  virt : ∀ t, c.stacks t ≠ [] → Vw M (rs (some t)) c.st (c.stacks t)
   wri : ∀ ι a k q v, W.ri ι (a, k) = .own q v → Shr c.st a ∧ v < 256
   lin : ∃ σ sts, LinRun S (history acts n) σ sts ∧ (∀ t, sts t = (rs (some t)).r.st) ∧ (∀ u b, (rs u).o.ghost.1 = .some b → b = σ) ∧
     ∀ ι b, (W.gi ι).1 = .some b → b = σ
