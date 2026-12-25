@@ -87,6 +87,14 @@ theorem len_smemSet' {S : store} {mi : moduleinst} {x y : idx} {ea : Nat} {bs : 
           rw [hb]; simpa [this] using splice_len' ..
         · simp [e]
 
+/-- 데이터 세그먼트는 메모리와 전역 변수에 쓰는 것과 상관없다 -/
+theorem sdbytes_datas {S S' : store} {m : moduleinst} {y : idx} (h : S'.DATAS = S.DATAS) : sdbytes S' m y = sdbytes S m y := by unfold sdbytes; rw [h]
+theorem smemSet_datas {S : store} {mi : moduleinst} {x : idx} {ea : Nat} {bs : List byte} : (smemSet S mi x ea bs).DATAS = S.DATAS := by
+  unfold smemSet; split <;> (try split) <;> rfl
+theorem sgSet_datas {S : store} {m : moduleinst} {x : idx} {v : val} : (sgSet S m x v).DATAS = S.DATAS := by unfold sgSet; split <;> (try split) <;> rfl
+theorem sdbytes_smemSet {S : store} {mi m : moduleinst} {x y : idx} {ea : Nat} {bs : List byte} : sdbytes (smemSet S mi x ea bs) m y = sdbytes S m y := sdbytes_datas smemSet_datas
+theorem sdbytes_sgSet {S : store} {mi m : moduleinst} {x y : idx} {v : val} : sdbytes (sgSet S mi x v) m y = sdbytes S m y := sdbytes_datas sgSet_datas
+
 theorem virt_smemSet {S : store} {mi : moduleinst} {x : idx} {ea a : Nat} {bs : List byte} (hx : mi.MEMS[uval x]? = some a) (hsh : Shr S a) :
     Virt S (smemSet S mi x ea bs) := by
   unfold smemSet
@@ -258,8 +266,9 @@ macro_rules
       | (with_reducible refine shr_of ?_; (try simp only [shr_smemSet, shr_sgSet]); assumption)
       | (intro _i _hi; refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done))
 
+/-- 스레드가 자기 칸에 하는 `memory.init`: 문맥에 세그먼트의 길이 `(sdbytes S m y).length = n`이 있어야 한다 -/
 macro_rules
-  | `(tactic| wpe_ext «MEMORY.INIT») => `(tactic| (refine wp_minit_e (i := ?i) (j := ?j) (n := ?n) ?hops (by wpe_hook) ?hP ?hA ?_ ?_ ?_ ?_ ?_ ?_ ?h0 ?h1 ?_ ?h3 ?hk; (case hops => wpe_ops); (case hP => (try dsimp only); wpe_hook); (case hA => wpe_hook); (case h0 => wpe_trng); (case h1 => wpe_trng); (case h3 => first | assumption | wpe_trng); (case' hk => wpe_tin)))
+  | `(tactic| wpe_ext «MEMORY.INIT») => `(tactic| (refine wp_minit_e (i := ?i) (j := ?j) (n := ?n) ?hops (by wpe_hook) ?hP ?hA ?_ ?_ ?_ ?_ ?_ ?_ ?h0 ?h1 ?_ ?h3 ?hk; (case hops => wpe_ops); (case hP => (try dsimp only); wpe_hook); (case hA => wpe_hook); (case h0 => wpe_trng); (case h1 => wpe_trng); (case h3 => first | assumption | ((try simp only [sdbytes_smemSet, sdbytes_sgSet]); omega) | wpe_trng); (case' hk => wpe_tin)))
 
 /-! ## 원자 명령의 규칙을 고르는 전술 -/
 
@@ -590,7 +599,7 @@ macro_rules
   | `(tactic| tw_funcs) => `(tactic| first
       | assumption
       | exact Ev.fs (by assumption)
-      | (simp only [smemSet_FUNCS]; tw_funcs)
+      | (simp only [smemSet_FUNCS, sgSet_FUNCS]; tw_funcs)
       | (refine (virt_fs (by assumption)).trans ?_; tw_funcs))
 
 /-- 부른 함수가 돌아온 뒤의 상태 -/

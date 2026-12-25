@@ -105,6 +105,13 @@ end
 
 /-! ## 갓 만든 것에 대한 사실 -/
 
+/-- 새 인스턴스의 데이터 세그먼트 `j` (커널 계산으로 닫는다) -/
+theorem IShape.data' {m : module} {A : store} (h : IShape m A) (j : Nat) {bs : List byte} (hv : (datasOf m)[j]?.map dbytes = some bs) :
+    sdbytes (iS A m) (iM A m) (.«%» j) = bs := by
+  cases hd : (datasOf m)[j]? with
+  | none => rw [hd] at hv; cases hv
+  | some d => rw [hd] at hv; cases hv; exact h.data j d hd
+
 /-- 새 인스턴스의 전역 `j`의 처음 값 (커널 계산으로 닫는다) -/
 theorem IShape.glob' {m : module} {A : store} (h : IShape m A) (j : Nat) {v : val} (hv : ((globalsOf m)[j]?.bind fun g => cval [] (gexpr g)) = some v) :
     sgval (iS A m) (iM A m) (.«%» j) = some v := by

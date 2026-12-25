@@ -149,5 +149,15 @@ theorem wp_minit_e {R : Foot} {Φ : state → List instr → Prop} {S : store} {
     refine memSet_wf hz (fun b hb => data_bytes_lt hz b (List.mem_of_mem_drop (List.mem_of_mem_take hb))) (by simp; omega)
   exact wp_minit_run hR hx hy n hP hA hz hvals hrest hi hj (by simpa [mbytes_mk] using h1) h2 (by rw [memSet_mk] at hz' ⊢; exact hk hz')
 
+theorem filB_zero (n : Nat) : filB 0 n = leb n 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [filB, List.replicate_succ]; simp only [filB] at ih; rw [ih]; rfl
+
+/-- 0으로 채운 곳을 읽으면 0 -/
+theorem sld_fill {S : store} {m : moduleinst} {x : idx} {ea n e : Nat} (k : Nat) (h1 : ea ≤ e) (h2 : e + k ≤ ea + n)
+    (h : ea + n ≤ (smbytes S m x).length) : sld k (smemSet S m x ea (filB 0 n)) m x e = 0 := by
+  rw [filB_zero, sld_set_in k n (e - ea) (by omega) (by omega) h]; simp
+
 end
 end Jeongbon.Rules

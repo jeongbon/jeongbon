@@ -21,11 +21,11 @@ abbrev TCont (S : ConcSpec) (U : Type) [RA U] := Option Cls → TR S.A U → sto
 /-- 스레드 함수의 계약: 인자, 갈래, 자원, 저장소에서 `k`로 이어질 수 있는가 -/
 abbrev TCon (S : ConcSpec) (U : Type) [RA U] := List val → Option Cls → TR S.A U → store → TCont S U → Prop
 
-/-- 함수 표 `Fs`의 주소 `a`에 있는 함수(인자 `k`개, 쌓는 깊이 `d`)가 계약 `P`를 지킨다 -/
-def ThrFn (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Bz) (Fs : List funcinst) (a : addr) (k d : Nat) (P : TCon S U) : Prop :=
+/-- 함수 표 `Fs`의 주소 `a`에 있는 함수(인자 `k`개, 쌓는 깊이 `d`)가 계약 `P`를 지킨다. `gl`이면 전역 변수(섀도 스택 포인터 따위)를 고치는 함수다: 전역 변수가 인스턴스마다의 것일 때(`kp = False`)만 부를 수 있다. -/
+def ThrFn (S : ConcSpec) {U : Type} [RA U] (I : Impl) (K : Nat → Meaning (GG S.A U)) (busy : Bz) (Fs : List funcinst) (a : addr) (k d : Nat) (P : TCon S U) (gl : Bool := false) : Prop :=
   ∃ fi x ts body t1 t2 ds, Fs[a]? = some fi ∧ FnFacts fi x ts body t1 t2 ds ∧ t1.length = k ∧ 1 ≤ d ∧
     ∀ (kp : Prop) (Φ : TR S.A U → state → List instr → Prop) (c : Option Cls) (r : TR S.A U) (S0 : store) (f0 : frame) (E : Cx) (args : List val),
-      Fits E d S.depth → frame.wf f0 → S0.FUNCS = Fs → state.wf (.«%;%» S0 (callFrame fi args ds)) → args.length = k →
+      (gl = true → kp = False) → Fits E d S.depth → frame.wf f0 → S0.FUNCS = Fs → state.wf (.«%;%» S0 (callFrame fi args ds)) → args.length = k →
       P args c r S0 (fun c' r' S' vs => TW S I K busy kp Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) →
       TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])
 
@@ -38,29 +38,31 @@ variable {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.
 theorem tw_top {z : state} {l : List instr} (h : TW S I K busy kp Φ c r z (plug .nil l)) : TW S I K busy kp Φ c r z l := by rwa [plug_nil] at h
 
 /-- **스레드 함수 부르기** -/
-theorem tw_callT {Fs : List funcinst} {a : addr} {y : idx} {k dq : Nat} {P : TCon S U} (hT : ThrFn S I K busy Fs a k dq P)
+theorem tw_callT {Fs : List funcinst} {a : addr} {y : idx} {k dq : Nat} {P : TCon S U} {gl : Bool} (hT : ThrFn S I K busy Fs a k dq P gl)
     (E' : List Lay) (V R : List instr) (args : List val) (hE : Fits E dp S.depth) (hz : state.wf (.«%;%» S0 f)) (hf0 : frame.wf f0)
     (hE' : FitsL (.fr n f [] [] :: E') dq dp) (hV : AllVal V) (wV : WfL V) (wR : WfL R) (dR : sdepth R ≤ dq)
     (hb : b = plugL E' (V ++ (args.map val.to_instr ++ [.CALL y]) ++ R)) (hfs : S0.FUNCS = Fs) (hy : idx.wf y)
     (hx : (inFrL f E').MODULE.FUNCS[uval y]? = some a) (hargs : ∀ v ∈ args, val.wf v) (hl : args.length = k)
-    (h : P args c r S0 fun c' r' S' vs => TW S I K busy kp Φ c' r' (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (plugL E' (V ++ vs.map val.to_instr ++ R))])) :
+    (h : P args c r S0 fun c' r' S' vs => TW S I K busy kp Φ c' r' (.«%;%» S' f0) (plug E [.«FRAME_%{%}%» n f (plugL E' (V ++ vs.map val.to_instr ++ R))]))
+    (hg : gl = true → kp = False := by first | exact fun _ => rfl | assumption | (intro h; cases h)) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» n f b]) := by
   obtain ⟨fi, x, ts, body, t1, t2, ds, h1, hF, h2, h3, h4⟩ := hT
   have hS : store.wf S0 := by cases hz; assumption
   refine tw_call E' V R args dq hE hE' hV wV wR dR hb hF hS hf0 hy hx (by rw [hfs]; exact h1) hargs (hl.trans h2.symm) h3 fun hE2 hz2 => ?_
-  refine h4 kp Φ c r S0 f0 _ args hE2 hf0 hfs hz2 hl ?_
+  refine h4 kp Φ c r S0 f0 _ args hg hE2 hf0 hfs hz2 hl ?_
   simp only [plug_push]
   exact h
 
 /-- 바깥에서 들어온 호출 (`REF.FUNC_ADDR; CALL_REF`) -/
-theorem tw_enterT {Fs : List funcinst} {a : addr} {k dq : Nat} {P : TCon S U} {yy : typeuse} {args : List val} (hT : ThrFn S I K busy Fs a k dq P)
+theorem tw_enterT {Fs : List funcinst} {a : addr} {k dq : Nat} {P : TCon S U} {yy : typeuse} {args : List val} {gl : Bool} (hT : ThrFn S I K busy Fs a k dq P gl)
     (hd : dq ≤ S.depth) (hS : store.wf S0) (hf0 : frame.wf f0) (hyy : typeuse.wf yy) (hfs : S0.FUNCS = Fs) (hargs : ∀ v ∈ args, val.wf v) (hl : args.length = k)
-    (h : P args c r S0 fun c' r' S' vs => TW S I K busy kp Φ c' r' (.«%;%» S' f0) (vs.map val.to_instr)) :
+    (h : P args c r S0 fun c' r' S' vs => TW S I K busy kp Φ c' r' (.«%;%» S' f0) (vs.map val.to_instr))
+    (hg : gl = true → kp = False := by first | exact fun _ => rfl | assumption | (intro h; cases h)) :
     TW S I K busy kp Φ c r (.«%;%» S0 f0) (args.map val.to_instr ++ [.«REF.FUNC_ADDR» a, .CALL_REF yy]) := by
   obtain ⟨fi, x, ts, body, t1, t2, ds, h1, hF, h2, h3, h4⟩ := hT
   have hE : Fits .nil dq S.depth := .nil hd
   have := tw_enter_fn (args := args) (I := I) (K := K) (busy := busy) (kp := kp) (Φ := Φ) (c := c) (r := r) hE hF hS hf0 (by rw [hfs]; exact h1) hyy hargs (hl.trans h2.symm) h3 fun hz2 => by
-    refine h4 kp Φ c r S0 f0 _ args hE hf0 hfs hz2 hl ?_
+    refine h4 kp Φ c r S0 f0 _ args hg hE hf0 hfs hz2 hl ?_
     simpa only [plug_nil] using h
   simpa only [plug_nil] using this
 
@@ -71,7 +73,16 @@ theorem ThrFn.mk' {Fs : List funcinst} {a : addr} {k d : Nat} {P : TCon S U} {fi
       Fits E d S.depth → frame.wf f0 → S0.FUNCS = Fs → state.wf (.«%;%» S0 (callFrame fi args ds)) → args.length = k →
       P args c r S0 (fun c' r' S' vs => TW S I K busy kp Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) →
       TW S I K busy kp Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
-    ThrFn S I K busy Fs a k d P := ⟨fi, x, ts, body, t1, t2, ds, h1, hF, hk, hd, h⟩
+    ThrFn S I K busy Fs a k d P := ⟨fi, x, ts, body, t1, t2, ds, h1, hF, hk, hd, fun kp Φ c r S0 f0 E args _ => h kp Φ c r S0 f0 E args⟩
+
+/-- 전역 변수를 고치는 함수 -/
+theorem ThrFn.mkG {Fs : List funcinst} {a : addr} {k d : Nat} {P : TCon S U} {fi : funcinst} {x : idx} {ts : List valtype} {body : List instr} {t1 t2 : List valtype}
+    {ds : List (Option val)} (h1 : Fs[a]? = some fi) (hF : FnFacts fi x ts body t1 t2 ds) (hk : t1.length = k) (hd : 1 ≤ d)
+    (h : ∀ (Φ : TR S.A U → state → List instr → Prop) (c : Option Cls) (r : TR S.A U) (S0 : store) (f0 : frame) (E : Cx) (args : List val),
+      Fits E d S.depth → frame.wf f0 → S0.FUNCS = Fs → state.wf (.«%;%» S0 (callFrame fi args ds)) → args.length = k →
+      P args c r S0 (fun c' r' S' vs => TW S I K busy False Φ c' r' (.«%;%» S' f0) (plug E (vs.map val.to_instr))) →
+      TW S I K busy False Φ c r (.«%;%» S0 f0) (plug E [.«FRAME_%{%}%» t2.length (callFrame fi args ds) [.«LABEL_%{%}%» t2.length [] body]])) :
+    ThrFn S I K busy Fs a k d P true := ⟨fi, x, ts, body, t1, t2, ds, h1, hF, hk, hd, fun _ Φ c r S0 f0 E args hg => by rw [hg rfl]; exact h Φ c r S0 f0 E args⟩
 
 end
 
