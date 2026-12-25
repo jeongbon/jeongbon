@@ -406,7 +406,7 @@ theorem chs_ret {c0 : Canon} {i : Nat} {a : CoreValType} {st : Bool} {t : Option
 theorem enter_chs {e : Export} {cb : String} (h1 : e.ft.async_ = true) (h2 : e.canon.cx.async_ = true) (h3 : e.canon.callback = some cb) (h4 : e.ft.params.length ≤ 16)
     {args : List Val} {cl : List (InCh Λ)} (hA : ArgsC e.ft.params args cl) (hx : ∀ x ∈ cl, x.Ok) (hr : r.ex = e) (hr1 : Room E W)
     (hw : NwOk E sts Os) (ho : OsOk E K (WT G) sts Wb.V.pr Os) (hc : ∀ c ∈ cl.map (·.c) ++ cs, c.Ok E K (WT G) sts Wb.V.pr M) (hn : ∀ f, Wb.nt < TMAX ∨ E.C.ok (sts f) .trap) (hq : ∀ u x, Wb.V.ob u = some (.subtask x) → x.state.resolved = true)
-    (hT : Wb.V.n + cl.length ≤ TMAX) (hW : Chs sts Os (cl.map (·.c) ++ cs) Wb M { W with nt := W.nt + 1, ex := some (r.task + 2) } s)
+    (hT : (∀ f, E.C.ok (sts f) .trap) ∨ Wb.V.n + cl.length ≤ TMAX) (hW : Chs sts Os (cl.map (·.c) ++ cs) Wb M { W with nt := W.nt + 1, ex := some (r.task + 2) } s)
     (hk : ∀ is W' s', FrC cl is Wb.V.hd → Chs sts Os (insC cl is cs) { Wb with V := ({ Wb.V with hd := hdC cl is Wb.V.hd, n := Wb.V.n + cl.length } : HV).clr r.task (cl.map (·.c.a)) } M W' s' →
       CoreC E K I e.core (coreA e.ft.params args is) r W' s' (Back1 E K I)) : EnterOk E K I r args W s := by
   useI E.I, noHost
@@ -424,7 +424,7 @@ theorem enter_chs {e : Export} {cb : String} (h1 : e.ft.async_ = true) (h2 : e.c
     exact if_neg (by rw [show Opts.reverseDirection { r.ex.canon.cx with direction := .lift, scope := r.task } = { r.ex.canon.cx with direction := .lower, scope := r.task } from rfl, args_len hA]; exact Nat.not_lt.mpr h4)
   rw [e1, args_ends hA]
   have hl : (flattenTypes { r.ex.canon.cx with direction := .lower, scope := r.task } r.ex.ft.params).length ≤ MAX_FLAT_PARAMS := by rw [args_len hA]; exact h4
-  refine (lower_argv (cx := { r.ex.canon.cx with direction := .lower, scope := r.task }) hl hA hx hp1 (.inr hT)).mono ?_
+  refine (lower_argv (cx := { r.ex.canon.cx with direction := .lower, scope := r.task }) hl hA hx hp1 (hT.imp (fun h => by obtain ⟨f, _, _, _, -, -, -, -, -, -, -, rfl⟩ := hp1; exact h f) id)).mono ?_
   rintro flat V2 s2 ⟨rfl, is, k1, k2, k3⟩ vs hv
   rw [k1 vs hv]
   refine (hk is _ _ k2 (k3.clr r.task (cl.map (·.c.a)))).mono fun _ _ _ _ _ _ _ h rs hrs => ?_
