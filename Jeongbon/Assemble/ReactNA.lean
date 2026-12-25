@@ -342,8 +342,8 @@ theorem _root_.Jeongbon.Assemble.React.FS.ws {t : Option ValType} {rd : Bool} {F
   | over => exact ⟨rfl, rfl, .over⟩
 
 theorem fIn_ws {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} {l got x y} (h : (fIn mk ft R pa rcv o e).S l got x y) : x.w.wset = R.ws ∧ x.w.hasSyncWaiter = R.sw ∧ (fIn mk ft { R with ws := w } pa rcv o e).S l got (End.toSet x w) y := by
-  obtain ⟨l0, z, h1, h2, h3, h4, h5⟩ := h
-  exact ⟨h4.ws (w := w) |>.1, h4.ws (w := w) |>.2.1, l0, z, h1, h2, h3, h4.ws.2.2, h5⟩
+  obtain ⟨l0, z, h1, h0, h2, h3, h4, h5⟩ := h
+  exact ⟨h4.ws (w := w) |>.1, h4.ws (w := w) |>.2.1, l0, z, h1, h0, h2, h3, h4.ws.2.2, h5⟩
 
 theorem fOut_ws {mk : HF P → Λ} {p : P} {mi : Option Nat} {pa : Ph} {snt : Option Val} {nd : List (Nat × (Option Λ → Prop))} {l got x y} (hS : (fOut mk ft R p mi pa snt g h nd).S l got x y) :
     x.w.wset = R.ws ∧ x.w.hasSyncWaiter = R.sw ∧ (fOut mk ft { R with ws := w } p mi pa snt g h nd).S l got (End.toSet x w) y := by

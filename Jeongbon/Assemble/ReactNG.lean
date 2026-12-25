@@ -81,8 +81,9 @@ variable {Λ P : Type}
 /-- 성분이 아직 받지 않은 읽는 끝이 하는 일은 장부가 정한다 -/
 def phI (F : Rd) (pa : Ph) (l : FLed) : Ph := if F.own || F.pm then pa else if l.seen then .fin else .idle
 
-/-- 받은 값은 바깥이 쓴 값이다 -/
-def fInK (mk : FLed → Λ) (rcv : Option Val) (l : Option Λ) : Prop := ∃ l0, l = some (mk l0) ∧ ∀ v, rcv = some v → l0.done = some v ∨ l0.cur = some v
+/-- 받은 값은 바깥이 쓴 값이다. `cl`: 바깥이 값 없이 닫은 것을 보았다 -/
+def fInK (mk : FLed → Λ) (rcv : Option Val) (cl : Prop) (l : Option Λ) : Prop :=
+  ∃ l0, l = some (mk l0) ∧ (∀ v, rcv = some v → l0.done = some v ∨ l0.cur = some v) ∧ (cl → l0.closed = true ∧ l0.done = none ∧ l0.cur = none)
 theorem PbL.kn {pb : Ph} {l : FLed} {v : Val} (h : PbL pb l (some v)) : l.done = some v ∨ l.cur = some v := by
   unfold PbL at h
   split at h
@@ -93,12 +94,23 @@ theorem PbL.kn {pb : Ph} {l : FLed} {v : Val} (h : PbL pb l (some v)) : l.done =
 
 /-- 바깥이 쓰고 성분이 읽는 퓨처. `pa`: 읽는 끝이 하는 일. `rcv`: 이미 받은 값 -/
 def fIn (mk : FLed → Λ) (t : Option ValType) (F : Rd) (pa : Ph) (rcv : Option Val) (o e : Nat) : Chan Λ :=
-  { a := o, b := e, S := fun l got x y => ∃ l0 z, l = some (mk l0) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
+  { a := o, b := e, S := fun l got x y => ∃ l0 z, l = some (mk l0) ∧ (pa = .fin → rcv = z) ∧ ((rcv = none ∧ got = z.toList) ∨ (rcv = z ∧ got = [])) ∧ (∀ v, l0.cur = some v ∨ z = some v → FitO t v) ∧ FS t true F e (phI F pa l0) l0.closed z x ∧
     ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb false z y ∧ PbL pb l0 z))
-    kn := fInK mk rcv
+    kn := fInK mk rcv (F.own = true ∧ pa = .fin ∧ rcv = none)
     ks := by
-      rintro l got x y ⟨l0, z, h1, h2, -, -, h3⟩
-      refine ⟨l0, h1, ?_⟩
+      rintro l got x y ⟨l0, z, h1, hz, h2, -, h4, h3⟩
+      refine ⟨l0, h1, ?_, ?_⟩
+      rotate_left
+      · rintro ⟨ho, rfl, rfl⟩
+        obtain rfl := hz rfl
+        have hcl : l0.closed = true := by
+          unfold phI at h4
+          rw [ho, Bool.true_or, if_pos rfl] at h4
+          generalize l0.closed = c at h4 ⊢
+          cases h4; rfl
+        rcases h3 with ⟨-, -, a, b⟩ | ⟨h, -⟩
+        · exact ⟨hcl, b.symm, a⟩
+        · rw [hcl] at h; cases h
       rintro v rfl
       rcases h2 with ⟨h, -⟩ | ⟨rfl, -⟩
       · cases h
@@ -106,13 +118,18 @@ def fIn (mk : FLed → Λ) (t : Option ValType) (F : Rd) (pa : Ph) (rcv : Option
         · exact .inl h.symm
         · exact h.kn }
 
-/-- 성분이 읽는 끝을 버린 퓨처. `rcv`: 버리기 전에 받은 값 -/
-def fInD (mk : FLed → Λ) (t : Option ValType) (o e : Nat) (rcv : Option Val := none) : Chan Λ :=
-  { a := o, b := e, S := fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0 z, l = some (mk l0) ∧ (∀ v, rcv = some v → z = some v) ∧ ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb true z y ∧ PbL pb l0 z))
-    kn := fInK mk rcv
+/-- 성분이 읽는 끝을 버린 퓨처. `rcv`: 버리기 전에 받은 값. `cl`: 버리기 전에 바깥이 값 없이 닫은 것을 보았다 -/
+def fInD (mk : FLed → Λ) (t : Option ValType) (o e : Nat) (rcv : Option Val := none) (cl : Prop := False) : Chan Λ :=
+  { a := o, b := e, S := fun l got x y => got = [] ∧ x.outside = false ∧ ∃ l0 z, l = some (mk l0) ∧ ((∀ v, rcv = some v → z = some v) ∧ (cl → l0.closed = true ∧ z = none)) ∧ ((l0.closed = true ∧ y.outside = false ∧ l0.cur = none ∧ z = l0.done) ∨ (l0.closed = false ∧ ∃ pb, FS t false hR o pb true z y ∧ PbL pb l0 z))
+    kn := fInK mk rcv cl
     ks := by
-      rintro l got x y ⟨-, -, l0, z, h1, h2, h3⟩
-      refine ⟨l0, h1, fun v hv => ?_⟩
+      rintro l got x y ⟨-, -, l0, z, h1, ⟨h2, h4⟩, h3⟩
+      refine ⟨l0, h1, fun v hv => ?_, fun hc => ?_⟩
+      rotate_left
+      · obtain ⟨hcl, rfl⟩ := h4 hc
+        rcases h3 with ⟨-, -, a, b⟩ | ⟨h, -⟩
+        · exact ⟨hcl, b.symm, a⟩
+        · rw [hcl] at h; cases h
       obtain rfl := h2 v hv
       rcases h3 with ⟨-, -, -, h⟩ | ⟨-, pb, -, h⟩
       · exact .inl h.symm
@@ -221,7 +238,7 @@ theorem two_two {V : HV} {a b : Nat} {x y x' y' : End} : two (two V a b x y) a b
 theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts mk o e) (ht : ∀ t', t = some t' → PlainTs [t'] = true) (hpm : F.pm = true → ∃ u, o ∈ pr u)
     (hD : ∀ bb c, pa = .busy bb c → ∀ got v, FitO t v → Xf K (.host [v] 0 1) bb v (fun s => M (upd got e []) s) (fun s => M (upd got e [v]) s)) :
     (fIn mk t F pa rcv o e).Ok E K G sts pr M := by
-  rintro hne φ W s f got rd wr hw hp hn hoo hnd a1 a2 ⟨l, z, hl, hg, hfit, hr, hwr⟩ hM hφ
+  rintro hne φ W s f got rd wr hw hp hn hoo hnd a1 a2 ⟨l, z, hl, hfz, hg, hfit, hr, hwr⟩ hM hφ
   dsimp only [fIn] at hne a1 a2 hl hg hr hwr hφ ⊢
   have eV := two_eq (V := W.V) a1 a2
   have eV' : two W.V e o wr rd = W.V := (two_comm hne).symm.trans eV
@@ -279,7 +296,7 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
         · subst_vars; exact a2
         · rfl
     rw [this]
-    exact back _ (got e) x' wr s ⟨_, none, rfl, hg, fun v h => by simp at h, by rw [hph]; exact e2, .inl ⟨rfl, k1, rfl, rfl⟩⟩ (hMg _ hM)
+    exact back _ (got e) x' wr s ⟨_, none, rfl, hfz, hg, fun v h => by simp at h, by rw [hph]; exact e2, .inl ⟨rfl, k1, rfl, rfl⟩⟩ (hMg _ hM)
   all_goals
     obtain ⟨k0, k1, k2, k3⟩ | ⟨hcl, pb, hwr, hpb⟩ := hwr
     · rw [k1] at h2; cases h2
@@ -327,7 +344,14 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
         rcases hg with ⟨h, -⟩ | ⟨h, -⟩
         · exact .inl h
         · exact .inl h
-      refine back ⟨none, some v, false, sn⟩ z.toList x' y' s' ⟨_, z, rfl, .inl ⟨hr'.elim id fun h => by rcases hg with ⟨h, -⟩ | ⟨h, -⟩ <;> exact h, rfl⟩, ?_, g2, .inr ⟨rfl, _, g1, rfl, ⟨_, rfl⟩, hz.imp id And.left⟩⟩ hM'
+      refine back ⟨none, some v, false, sn⟩ z.toList x' y' s' ⟨_, z, rfl, ?_, .inl ⟨hr'.elim id fun h => by rcases hg with ⟨h, -⟩ | ⟨h, -⟩ <;> exact h, rfl⟩, ?_, g2, .inr ⟨rfl, _, g1, rfl, ⟨_, rfl⟩, hz.imp id And.left⟩⟩ hM'
+      · rintro rfl
+        rcases hz with rfl | ⟨-, bb, c, hb⟩
+        · exact hfz rfl
+        · unfold phI at hb
+          split at hb
+          · cases hb
+          · split at hb <;> cases hb
       rintro v' (h | h)
       · cases h; exact hfv
       · rcases hz with rfl | ⟨rfl, -⟩
@@ -347,7 +371,7 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
       refine (f_cancel (K := K) (r := false) (Ne.symm hne) hwr).mono ?_
       rintro _ _ s' ⟨rfl, y', g1, rfl⟩
       first | rw [← two_comm hne] | rw [eV', ← two_comm hne]
-      have := back _ (got e) rd y' _ ⟨_, z, rfl, hg, hfit, hr, .inr ⟨rfl, _, g1, rfl, ⟨true, by cases hc; rfl⟩, hzv⟩⟩ (hMg _ hM)
+      have := back _ (got e) rd y' _ ⟨_, z, rfl, hfz, hg, hfit, hr, .inr ⟨rfl, _, g1, rfl, ⟨true, by cases hc; rfl⟩, hzv⟩⟩ (hMg _ hM)
       rw [upd_self hl] at this; exact this
   · have hph := hwr.st_no h3 h4
     cases cu with
@@ -364,7 +388,7 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
       rw [if_neg (by decide)] at g3
       refine u_tail (t_modO (Ne.symm hne) (.ret ?_))
       first | rw [← two_comm hne] | rw [eV', ← two_comm hne]
-      exact back ⟨d, none, true, sn⟩ (got e) x' _ _ ⟨_, z, rfl, hg, hfit, g3, .inl ⟨rfl, by simp [End.outside], rfl, hzd⟩⟩ (hMg _ hM)
+      exact back ⟨d, none, true, sn⟩ (got e) x' _ _ ⟨_, z, rfl, hfz, hg, hfit, g3, .inl ⟨rfl, by simp [End.outside], rfl, hzd⟩⟩ (hMg _ hM)
   · obtain ⟨q, y', pa', e1, e2, e3⟩ := f_taken hwr h3
     have fin : ∀ l' : FLed, l'.closed = false → l'.seen = sn → (∀ v, l'.cur = some v ∨ z = some v → FitO t v) → PbL pa' l' z → wr.got = [] → E.C.ok (sts f) (.copied e (fcode false) q []) ∧ E.C.next (sts f) (.copied e (fcode false) q []) = sts (upd f e (some (mk l'))) →
         UWP K defaultCanon (E.C.ok W.w .trap) (fun _ => False) (fun r V' s' => let ev := .copied e r.1 r.2.1 r.2.2; E.C.ok W.w ev ∧ φ { W with w := E.C.next W.w ev, V := V' } s') (outTake e) W.V s := by
@@ -376,7 +400,7 @@ theorem fIn_ok {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : FiL E.C sts
       rw [hw, h5]
       refine ⟨j1, ?_⟩
       rw [j2, ← two_one (y := y') hne a1]
-      exact back _ (got e) rd y' s ⟨_, z, rfl, hg, h3', hr, .inr ⟨rfl, _, e2, h4⟩⟩ (hMg _ hM)
+      exact back _ (got e) rd y' s ⟨_, z, rfl, hfz, hg, h3', hr, .inr ⟨rfl, _, e2, h4⟩⟩ (hMg _ hM)
     rcases e3 with ⟨rfl, rfl, v, bb, c, rfl, rfl, hgt⟩ | ⟨-, -, h, -⟩ | ⟨rfl, rfl, -, rfl, hgt, bb, rfl⟩
     · cases cu with
       | none => obtain ⟨-, h | ⟨h, -⟩⟩ := hpb <;> cases h

@@ -99,7 +99,7 @@ theorem good_sOutD {mk : Hst P → Λ} {nd : List (Nat × (Option Λ → Prop))}
 theorem good_fIn {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : ∀ calls, FiL E.C (cf.sts d calls) mk o e) (ht : ∀ t', ft = some t' → PlainTs [t'] = true) (hpm : (R.own = true ∧ R.pm = false) ∨ o ∈ rs.pr)
     (hD : ∀ bb c, pa = .busy bb c → ∀ got v, FitO ft v → Xf K (.host [v] 0 1) bb v (fun s => m (upd got e []) s) (fun s => m (upd got e [v]) s)) : Good K cf d m rs (fIn mk ft R pa rcv o e) := by
   refine ⟨?_, fun calls pr hp => fIn_ok (hS calls) ht (fun h => hpm.elim (fun h' => by rw [h'.2] at h; cases h) (hp o)) hD⟩
-  rintro l got x y ⟨l0, z, -, -, -, h2, h3⟩
+  rintro l got x y ⟨l0, z, -, -, -, -, h2, h3⟩
   refine ⟨fun hx => hpm.elim (fun h' => ?_) id, fun hy hr => ?_⟩
   · obtain ⟨_, _, _, _, _, rfl⟩ := h2.fe
     simp [End.outside, fE, h'.1] at hx
@@ -107,7 +107,7 @@ theorem good_fIn {mk : FLed → Λ} {pa : Ph} {rcv : Option Val} (hS : ∀ calls
     · rw [h3] at hy; cases hy
     · obtain ⟨_, _, _, _, _, rfl⟩ := h3.fe; cases hr
 
-theorem good_fInD {mk : FLed → Λ} {v0 : Option Val} (hS : ∀ calls, FiL E.C (cf.sts d calls) mk o e) (hG : ∀ calls, FiG E.C (cf.sts d calls) mk e) : Good K cf d m rs (fInD mk ft o e v0) := by
+theorem good_fInD {mk : FLed → Λ} {v0 : Option Val} {cl : Prop} (hS : ∀ calls, FiL E.C (cf.sts d calls) mk o e) (hG : ∀ calls, FiG E.C (cf.sts d calls) mk e) : Good K cf d m rs (fInD mk ft o e v0 cl) := by
   refine ⟨?_, fun calls pr hp => ok_any (fun _ _ _ _ h => h.1) (fInD_ok (hS calls) (hG calls))⟩
   rintro l got x y ⟨-, h1, l0, z, -, -, h3⟩
   refine ⟨fun hx => (by rw [h1] at hx; cases hx), fun hy hr => ?_⟩
@@ -252,14 +252,14 @@ theorem fut_read [Inhabited U] (ho : CfOk K cf) {ft : Option ValType} {mk : FLed
     · exact hk' W s h
     · cases h0
 
-/-- **`future.drop-readable`**. 받은 값 `rcv`는 버린 뒤에도 바깥이 쓴 값임을 안다 -/
+/-- **`future.drop-readable`**. 받은 값 `rcv`가 바깥이 쓴 값임을, 또는 바깥이 값 없이 닫았음을 버린 뒤에도 안다 -/
 theorem fut_closeR (ho : CfOk K cf) {ft : Option ValType} {mk : FLed → Λ} {R : Rd} {pa : Ph} {rcv : Option Val} {o e : Nat} {hs : List (Nat × Nat)} (hW : Run K cf d m t { rs with hs := (j, o) :: hs, cs := fIn mk ft R pa rcv o e :: rest } W s)
-    (hg : Good K cf d m rs (fInD mk ft o e rcv)) (hbq : ValType.beqOpt ft ft = true) (hR : R.own = true ∧ R.ws = none) (hpa : pa = .idle ∨ pa = .fin) (hI : ∀ got s, m got s → m (upd got e []) s)
-    (hk : ∀ W s, Run K cf d m t { rs with hs := hs, cs := fInD mk ft o e rcv :: rest } W s → Q0 [] r W s) : DropEndOk E K cn false true ft [(a1, j)] r W s Q0 :=
+    (hg : Good K cf d m rs (fInD mk ft o e rcv (pa = .fin ∧ rcv = none))) (hbq : ValType.beqOpt ft ft = true) (hR : R.own = true ∧ R.ws = none) (hpa : pa = .idle ∨ pa = .fin) (hI : ∀ got s, m got s → m (upd got e []) s)
+    (hk : ∀ W s, Run K cf d m t { rs with hs := hs, cs := fInD mk ft o e rcv (pa = .fin ∧ rcv = none) :: rest } W s → Q0 [] r W s) : DropEndOk E K cn false true ft [(a1, j)] r W s Q0 :=
   run_drop ho hW (fun hd hh => fIn_drop hbq hR.1 hR.2 hpa hh fun got h => hI got _ h) hg hk
 
 /-- 버린 퓨처를 손에서 놓는다 -/
-theorem fut_leaveR (ho : CfOk K cf) {ft : Option ValType} {mk : FLed → Λ} {rcv : Option Val} {o e : Nat} (hW : Run K cf d m t { rs with cs := fInD mk ft o e rcv :: rest } W s) (hO : cf.Os (fInD mk ft o e rcv)) : Run K cf d m t { rs with cs := rest } W s :=
+theorem fut_leaveR (ho : CfOk K cf) {ft : Option ValType} {mk : FLed → Λ} {rcv : Option Val} {cl : Prop} {o e : Nat} (hW : Run K cf d m t { rs with cs := fInD mk ft o e rcv cl :: rest } W s) (hO : cf.Os (fInD mk ft o e rcv cl)) : Run K cf d m t { rs with cs := rest } W s :=
   Run.leave ho hW hO rfl .id fun _ _ _ _ h => h
 
 /-- **`future.write`를 부르고 기다린다** -/
