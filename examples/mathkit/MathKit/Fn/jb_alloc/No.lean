@@ -2,4 +2,4 @@
 import Jeongbon.Tool.FnExt
 
 /-- `jb_alloc`의 함수 번호: 이 함수를 표나 참조로 부르는 쪽만 import한다 (번호가 바뀌면 그쪽만 다시 검증한다) -/
-@[reducible] def MathKit.Fn.jb_alloc.no : Nat := 1
+@[reducible] def MathKit.Fn.jb_alloc.no : Nat := 2

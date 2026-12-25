@@ -5,9 +5,9 @@ namespace MathKit
 open Jeongbon.Wasm Jeongbon.Lib
 
 /-- 할당자의 정적 자리 -/
-def H : HL := ⟨1048912, 1048908, 1049040, by decide, by decide⟩
+def H : HL := ⟨1048580, 1048576, 1048708, by decide, by decide⟩
 
-/-- 스택 포인터의 처음 값 -/
-abbrev G : Option val := some (i32c 1048576)
+/-- 스택 포인터가 없는 모듈 -/
+abbrev G : Option val := none
 
 end MathKit
