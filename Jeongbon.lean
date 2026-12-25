@@ -309,3 +309,6 @@ import Jeongbon.Assemble.ReactQ
 import Jeongbon.Assemble.ReactR
 import Jeongbon.Lib.AbiScalar
 import Jeongbon.Tool.Co
+import Jeongbon.Logic.Pool
+import Jeongbon.Rules.Room
+import Jeongbon.Rules.InitMem
