@@ -23,6 +23,39 @@ theorem ok_any {E : Env0} {K : Contracts} {G : Type} [Sy G] {Λ : Type} {sts : (
   have a : got c.b = [] := h1 _ _ _ _ e6
   rw [h1 _ _ _ _ e9, upd_self a]; exact e10
 
+theorem Gds.cons {E : Env0} {K : Contracts} {Λ X D U : Type} {cf : Cf E Λ X D U} {d : D} {m : Mp} {pr : List Nat} {c : Chan Λ} {cs : List (Chan Λ)} (h : ∀ rs : Rs Λ X, rs.pr = pr → Good K cf d m rs c) (hs : Gds K cf d m pr cs) : Gds K cf d m pr (c :: cs) :=
+  ⟨fun c' hc => by
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact h _ rfl
+    · exact hs.1 c' hc, hs.2⟩
+
+/-- `stream.new`의 답: 아래 32비트가 읽는 끝, 위 32비트가 쓰는 끝 -/
+theorem ends_eq {i j : Nat} (hi : i < 2 ^ 28) (hj : j < 2 ^ 28) : ∃ e, i ||| j <<< 32 = e ∧ e < 2 ^ 64 ∧ e % 2 ^ 32 = i ∧ e / 2 ^ 32 = j := by
+  refine ⟨_, rfl, ?_⟩
+  rw [Nat.or_comm, Nat.shiftLeft_eq, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt (i := 32) (by omega)]
+  omega
+
+theorem carr64 {x : Nat} {vs : List val} (h : CarriesAll [(.i64, x)] vs) : vs = [.CONST .I64 (.«%» x)] := by
+  obtain ⟨h1, h2⟩ := h
+  match vs, h1 with
+  | [v], _ => exact congrArg (fun v => [v]) (carries_i64 (h2 ((.i64, x), v) (by simp)))
+
+section
+variable [«$ND.Impl»] [«$R_fmadd.Impl»] [«$R_fmin.Impl»] [«$R_fmax.Impl»] [«$R_idot.Impl»]
+    [«$R_idot_add.Impl»] [«$R_iq15mulr.Impl»] [«$R_trunc_u.Impl»] [«$R_trunc_s.Impl»] [«$R_swizzle.Impl»] [«$R_laneselect.Impl»]
+    [«$relaxed_trunc_R».Impl] [«$hostcall.Impl»]
+/-- 버퍼에 놓인 값들의 뒷부분 -/
+theorem Words.drop {m : moduleinst} {p : Nat} {xs : List Val} {s : store} (h : Words m p xs s) {i : Nat} (hi : i ≤ xs.length) : Words m (p + 4 * i) (xs.drop i) s := by
+  unfold Words at h ⊢
+  conv => lhs; rw [h]
+  rw [← List.map_drop, List.length_drop]
+  refine congrArg _ (List.ext_getElem? fun j => ?_)
+  rw [List.getElem?_drop]
+  rcases Nat.lt_or_ge j (xs.length - i) with hj | hj
+  · rw [wds_get (by omega), wds_get hj, show p + 4 * i + 4 * j = p + 4 * (i + j) by omega]
+  · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
+end
+
 section
 variable {E : Env0} {K : Contracts} {Λ X D U P : Type} {cf : Cf E Λ X D U} {d : D} {m m1 : Mp} {rs : Rs Λ X} {t : ValType} {ft : Option ValType} {R : Rd} {o e g h : Nat}
 
@@ -175,6 +208,14 @@ theorem str_dropR (ho : CfOk K cf) {mk : Led → Λ} {rcv : List Val} {R : Rd} {
     (hO : cf.Os (sInD mk ty o e rcv)) (hg : Good K cf d m rs (sInD mk ty o e rcv)) (hbq : ValType.beqOpt (some ty) (some ty) = true) (hR : R.own = true ∧ R.fin = false ∧ R.ws = none) (hI : ∀ got s, m got s → m (upd got e []) s)
     (hk : ∀ W s, Run K cf d m t { rs with hs := hs, cs := rest } W s → Q0 [] r W s) : DropEndOk E K cn true true (some ty) [(a1, j)] r W s Q0 :=
   run_drop ho hW (fun hd hh => sIn_drop hbq hR.1 hR.2.1 hR.2.2 hh fun got h => hI got _ h) hg fun W s h => hk W s (Run.leave (rs := { rs with hs := hs }) ho h hO rfl .id fun _ _ _ _ h => h)
+
+/-- **`stream.drop-readable`**, 닫힌 것을 보았든 아니든 채널을 놓는다 -/
+theorem str_endR (ho : CfOk K cf) {mk : Led → Λ} {rcv : List Val} {o e : Nat} {fin : Bool} {hs : List (Nat × Nat)} (hW : Run K cf d m t { rs with hs := (j, o) :: hs, cs := sIn mk ty { ix := some j, fin := fin } none rcv o e :: rest } W s)
+    (hO : cf.Os (sInD mk ty o e rcv)) (hO' : ∀ φ, cf.Os (cGone o e φ)) (hg : Good K cf d m rs (sInD mk ty o e rcv)) (hbq : ValType.beqOpt (some ty) (some ty) = true) (hI : ∀ got s, m got s → m (upd got e []) s)
+    (hk : ∀ W s, Run K cf d m t { rs with hs := hs, cs := rest } W s → Q0 [] r W s) : DropEndOk E K cn true true (some ty) [(a1, j)] r W s Q0 := by
+  cases fin with
+  | false => exact str_dropR ho hW hO hg hbq ⟨rfl, rfl, rfl⟩ hI hk
+  | true => exact str_closeR ho hW hbq hI fun W s h => hk W s (Run.leave (rs := { rs with hs := hs }) ho h (hO' _) rfl .id fun _ _ _ _ h => h)
 
 /-- **`future.read`를 부르고 기다린다**. 값이 오거나, 바깥이 값 없이 닫았다 -/
 theorem fut_read [Inhabited U] (ho : CfOk K cf) {ft : Option ValType} {mk : FLed → Λ} {o e : Nat} {m2 : List Val → Mp} (hW : Run K cf d m t { rs with cs := fIn mk ft { ix := some j } .idle none o e :: rest } W s) (ht : r.task = t) (hr : r.me = none) (hso : r.solo = true) (has : r.ex.ft.async_ = true)

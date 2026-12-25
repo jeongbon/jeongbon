@@ -106,15 +106,4 @@ theorem ch_ok {mm : Mp} {rs : Rs (Hst Nat) Nat} {j n mi sent g h} : Good K (cf I
   good_sOut (al := al) (fi := cl) (fun _ _ => trivial) (fun calls => sol calls) (fun _ h => by cases h) (by rintro _ _ ⟨⟩) (by rintro _ _ ⟨⟩)
 end
 
-/-- `stream.new`의 답: 아래 32비트가 읽는 끝, 위 32비트가 쓰는 끝 -/
-theorem ends_eq {i j : Nat} (hi : i < 2 ^ 28) (hj : j < 2 ^ 28) : ∃ e, i ||| j <<< 32 = e ∧ e < 2 ^ 64 ∧ e % 2 ^ 32 = i ∧ e / 2 ^ 32 = j := by
-  refine ⟨_, rfl, ?_⟩
-  rw [Nat.or_comm, Nat.shiftLeft_eq, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt (i := 32) (by omega)]
-  omega
-
-theorem carr64 {x : Nat} {vs : List val} (h : CarriesAll [(.i64, x)] vs) : vs = [.CONST .I64 (.«%» x)] := by
-  obtain ⟨h1, h2⟩ := h
-  match vs, h1 with
-  | [v], _ => exact congrArg (fun v => [v]) (carries_i64 (h2 ((.i64, x), v) (by simp)))
-
 end CountEx
