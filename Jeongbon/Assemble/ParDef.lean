@@ -244,11 +244,11 @@ def xs1 : List HostExtern := [.addr (.MEM 0)]
 def instR (Ys : List (Nat × ILoc)) (cb : Nat) : TR S.A U := ⟨fun _ => none, kn0 Ys cb, none, RA.unit, .idle, [], []⟩
 
 /-- 여러 자원을 하나로 -/
-def RA.all {A : Type} [RA A] (L : List A) : A := RA.big L
+def allR {A : Type} [RA A] (L : List A) : A := RA.big L
 
 /-- 시작이 끝난 자원을 첫 인스턴스의 구역, 나중 인스턴스의 표, 불변식들의 처음 내용으로 나눈다 -/
 def Parts (K : Nat → Meaning (GG S.A U)) (busy : Bz) (Ys : List (Nat × ILoc)) (tick : List U) (Rest : Perm → U → Prop) (r : TR S.A U) (V : store) : Prop :=
-  ∃ π0 π1 g0 g1, Rest π0 g0 ∧ (∀ c, (π0 c = none ∧ π1 c = r.π c) ∨ (π0 c = r.π c ∧ π1 c = none)) ∧ Upd r.g ((g1 ⊙ RA.all tick) ⊙ g0) ∧
+  ∃ π0 π1 g0 g1, Rest π0 g0 ∧ (∀ c, (π0 c = none ∧ π1 c = r.π c) ∨ (π0 c = r.π c ∧ π1 c = none)) ∧ Upd r.g ((g1 ⊙ allR tick) ⊙ g0) ∧
     Splits K busy Ys (hp π1 V) (tokG r.tok, g1)
 
 /-- 자기 구역을 가진 호출의 시작 자원 -/

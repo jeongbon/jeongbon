@@ -17,16 +17,16 @@ variable {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (M : ConcMod I
 def P0 (_ : ConcMod I m S U) : PR S.A U := ⟨⟨fun _ => none, fun _ => none, none, RA.unit, .idle, [], []⟩, emptyStore, none, .leaf, .leaf, ⟨RA.unit, fun _ => none, RA.unit⟩, (0, emptyInst)⟩
 
 theorem si_init {cfg : Nat → Cfg} (h0 : cfg 0 = Cfg.init m) : SI M (fun _ => none) cfg 0 (fun _ => P0 M) := by
-  refine ⟨⟨fun _ => none, fun _ => RA.unit, fun _ _ => none, fun _ => RA.unit⟩, ?_, ?_, ⟨fun q _ _ hq => by omega, fun t a w h => by rw [h0] at h; cases h⟩⟩
+  refine ⟨⟨fun _ => none, fun _ => RA.unit, fun _ _ => none, fun _ => RA.unit, fun _ => none⟩, ?_, ?_, ⟨fun q _ _ hq => by omega, fun t a w h => by rw [h0] at h; cases h⟩⟩
   · refine ⟨fun _ _ => rfl, fun j _ hj => by omega, fun L Ms _ _ => ⟨?_, ?_⟩, ?_, fun _ _ _ h => (by cases h), fun _ _ _ h => (by cases h), fun _ _ _ h => (by cases h),
-      fun _ _ _ _ _ _ h => (by cases h), fun _ _ _ h => (by cases h), fun _ _ _ _ _ h => (by cases h), fun _ _ _ _ _ h => (by cases h), fun j _ _ _ _ hj => by omega, fun _ _ _ h => (by cases h)⟩
+      fun _ _ _ _ _ _ h => (by cases h), fun _ _ _ h => (by cases h), fun _ _ _ _ _ h => (by cases h), fun _ _ _ _ _ h => (by cases h), fun j _ _ _ _ hj => by omega, fun _ _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
     · rw [big_unit (f := fun u => ((fun _ => P0 M) u).o.heap) fun _ => rfl, big_unit (f := fun _ => (RA.unit : SHeap)) fun _ => rfl, op_unit]; exact RA.valid_unit
     · rw [big_unit (f := fun u => ((fun _ => P0 M) u).o.ghost) fun _ => rfl, big_unit (f := fun _ => (RA.unit : GG S.A U)) fun _ => rfl, op_unit]; exact RA.valid_unit
     · intro t a k q v hh; cases hh
   · rw [h0]
     refine ⟨rfl, rfl, ?_, fun j _ _ _ hj => by omega, fun j _ _ _ hj => by omega, fun t ht => absurd rfl ht, fun _ _ _ _ _ h => (by cases h),
       ⟨S.init, fun _ => .idle, .nil, fun _ => rfl, fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩, fun _ _ _ _ h => (by cases h), fun _ _ _ h => (by cases h), ⟨[], fun t ht => absurd rfl ht⟩,
-      .pre rfl rfl (fun _ => rfl) (fun _ h => by cases h) (fun _ => ⟨rfl, rfl, rfl, fun _ => rfl⟩) (fun j _ hj => by omega) (fun _ => ⟨rfl, rfl⟩) .nil (fun h => by cases h)⟩
+      .pre rfl rfl (fun _ => rfl) (fun _ h => by cases h) (fun _ => ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩) (fun j _ hj => by omega) (fun _ => ⟨rfl, rfl⟩) .nil (fun h => by cases h), rfl, fun _ _ h => (by cases h)⟩
     constructor <;> intro _ h <;> cases h
 
 theorem po_init (u : Option Nat) : PO M u (stk u (Cfg.init m)) (P0 M) := by

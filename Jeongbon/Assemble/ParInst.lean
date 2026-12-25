@@ -12,28 +12,6 @@ import Jeongbon.Assemble.ParMod
 
 set_option linter.unusedSectionVars false
 
-namespace Jeongbon.Logic.Conc
-open Jeongbon.Wasm
-theorem Good.imp {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz} {kp : Prop}
-    {Φ Φ' : TR S.A U → state → List instr → Prop} (h : ∀ r z l, Φ r z l → Φ' r z l) :
-    ∀ (t : Tr (TX S.A U)) {c r z l}, Good S I K busy kp Φ t c r z l → Good S I K busy kp Φ' t c r z l
-  | .leaf, _, _, _, _, hg => hg
-  | .node f, c, r, z, l, hg => by
-    rcases hg with ⟨h1, h2⟩ | h1 | h1 | h1 | h1 | h1 | ⟨h1, k, h2, h3, h4⟩
-    · exact .inl ⟨h1, h _ _ _ h2⟩
-    · exact .inr (.inl h1)
-    · exact .inr (.inr (.inl (h1.mono fun _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩)))
-    · exact .inr (.inr (.inr (.inl (h1.mono fun _ _ _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩))))
-    · exact .inr (.inr (.inr (.inr (.inl (h1.mono fun _ _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩)))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inl (h1.mono fun _ _ _ ⟨a, ha⟩ => ⟨a, Good.imp h (f a) ha⟩))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr ⟨h1, k, h2, h3, fun d z' l' hj => ⟨(h4 d z' l' hj).1, let ⟨a, ha⟩ := (h4 d z' l' hj).2; ⟨a, Good.imp h (f a) ha⟩⟩⟩)))))
-
-/-- 끝의 조건은 약하게 할 수 있다 -/
-theorem TW.imp {S : ConcSpec} {U : Type} [RA U] {I : Impl} {K : Nat → Meaning (GG S.A U)} {busy : Bz} {kp : Prop}
-    {Φ Φ' : TR S.A U → state → List instr → Prop} (h : ∀ r z l, Φ r z l → Φ' r z l) {c r z l} (ht : TW S I K busy kp Φ c r z l) :
-    TW S I K busy kp Φ' c r z l := let ⟨t, ht⟩ := ht; ⟨t, ht.imp h t⟩
-end Jeongbon.Logic.Conc
-
 namespace Jeongbon.Assemble
 open Jeongbon.Wasm Jeongbon.Logic Jeongbon.Rules Jeongbon.Valid Jeongbon.Logic.Conc Jeongbon.Decode Jeongbon.Lib
 
@@ -49,7 +27,6 @@ structure InstProof where
   Yd : ∀ ι ι' y y', (ι, y) ∈ Ys → (ι', y') ∈ Ys → y'.a = y.a → (∃ k, inY y k ∧ inY y' k) → ι' = ι
   g0 : U
   g0v : RA.valid g0
-  noTrap : ∀ nm args, ¬ S.mayTrap nm args
   /-- 쉬는 인스턴스: 그 전역과 표, 공유 메모리의 모양 (함수 표는 따로 지켜진다) -/
   Base : moduleinst → store → Prop
   baseV : ∀ mi s s', IsI m mi s → Base mi s → Virt s s' → Base mi s'
@@ -77,6 +54,51 @@ structure InstProof where
     ∀ mi A s args cb f0 yy fa, IsI m mi s → Base mi s → store.wf s → S.req nm args → ArgsOk A args t1 → mi.FUNCS[k]? = some fa → frame.wf f0 → typeuse.wf yy →
       (∀ v ∈ args, ownV mi v) ∧
       TW S I K busy False (fun (r : TR S.A U) z l => CPost S U r z l ∧ («$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z)) none (callR S U Ys cb nm args) (.«%;%» s f0)
+        (args.map val.to_instr ++ [.«REF.FUNC_ADDR» fa, .CALL_REF yy])
+
+
+/-- `InstProof`에 인스턴스마다의 구역을 더한 것: 쉬는 인스턴스가 공유 메모리의 구역과 고스트(`Rest`)를 호출 사이에 계속 갖는다.
+섀도 스택과 TLS 구역이 여기 든다. 나중 인스턴스는 만들어질 때 표(`tick`)를 하나씩 받고, `cap`이 인스턴스의 수를 막는다. -/
+structure RegionProof where
+  tys : List (List valtype × List valtype)
+  K : Nat → Meaning (GG S.A U)
+  busy : Bz
+  Ys : List (Nat × ILoc)
+  Yn : (Ys.map (·.1)).Nodup
+  Yd : ∀ ι ι' y y', (ι, y) ∈ Ys → (ι', y') ∈ Ys → y'.a = y.a → (∃ k, inY y k ∧ inY y' k) → ι' = ι
+  g0 : U
+  g0v : RA.valid g0
+  /-- 쉬는 인스턴스: 그 전역과 표, 공유 메모리의 모양 (함수 표는 따로 지켜진다) -/
+  Base : moduleinst → store → Prop
+  baseV : ∀ mi s s', IsI m mi s → Base mi s → Virt s s' → Base mi s'
+  /-- 쉬는 인스턴스가 갖는 구역과 고스트 -/
+  Rest : moduleinst → store → Perm → U → Prop
+  cap : Option Nat
+  tick : List U
+  imps : importsLen m = 1 := by kernel_rfl
+  shr : isShared (memInit mt) = true := by rfl
+  inst : ∀ A, (cinst A ix1 m).isSome = true
+  sep : sepB m = true
+  /-- 인스턴스화가 도는 코드 -/
+  is0 : List instr
+  code : ∀ A, iI A m = is0
+  own0 : srcB is0 = true
+  dep0 : sdepth is0 ≤ S.depth
+  tysOk : tysI m tys = true
+  depth : 1 ≤ S.depth
+  /-- 첫 인스턴스 -/
+  start : ∀ s mi, s = iS (B0 mt) m → mi = iM (B0 mt) m → IsI m mi s → store.wf s → frame.wf ⟨[], mi⟩ → s.MEMS = [memInit mt] →
+    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z)) ∧ r.hold = [] ∧ r.debt = [] ∧
+      Parts S U K busy Ys tick (Rest mi («$sof» z)) r («$sof» z))
+    none ⟨πall s, fun _ => none, some S.init, g0, .idle, [], []⟩ (.«%;%» s ⟨[], mi⟩) is0
+  /-- 나중 인스턴스: 전역은 처음 값이고(`IShape.glob`) 메모리는 지금 것이다 -/
+  start1 : ∀ A s mi cb i, 0 < i → (∀ n, cap = some n → i < n) → IShape m A → s = iS A m → mi = iM A m → IsI m mi s → store.wf s → frame.wf ⟨[], mi⟩ → MV [memInit mt] s.MEMS → AllSh s.MEMS →
+    TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ ((«$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z)) ∧ r.hold = [] ∧ r.debt = [] ∧ Keeps S U (Rest mi) r («$sof» z))
+      none (instP S U Ys cb (tick[i - 1]?.getD RA.unit)) (.«%;%» s ⟨[], mi⟩) is0
+  exports : ∀ nm ∈ S.names, ∃ k t1 t2, expM m nm k = true ∧ tys[k]? = some (t1, t2) ∧
+    ∀ mi A s args cb f0 yy fa, IsI m mi s → Base mi s → store.wf s → S.req nm args → ArgsOk A args t1 → mi.FUNCS[k]? = some fa → frame.wf f0 → typeuse.wf yy →
+      (∀ v ∈ args, ownV mi v) ∧ ∀ π g, Rest mi s π g →
+      TW S I K busy False (fun (r : TR S.A U) z l => CPost S U r z l ∧ («$sof» z).FUNCS = s.FUNCS ∧ Base mi («$sof» z) ∧ Keeps S U (Rest mi) r («$sof» z)) none (callP S U Ys cb nm args π g) (.«%;%» s f0)
         (args.map val.to_instr ++ [.«REF.FUNC_ADDR» fa, .CALL_REF yy])
 
 end
@@ -117,8 +139,23 @@ theorem B0_wf {mt : memtype} (h : wfB_externtype (.MEM mt) = true) : store.wf (B
   refine .mk ?_ ?_ (fun x hx => ?_) ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> try (simp [B0, emptyStore]; done)
   rw [List.mem_singleton.1 hx]; exact memInit_wf hm
 
-def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : Type} [RA U] (P : InstProof I m S mt U) {mty : moduletype}
-    (hok : Module_ok m mty) (hl : ∀ A, linkI mt mty m A = true) : { M : ConcMod I m S U // M.xs0 = [.mem mt] ∧ M.sep } := by
+/-- 구역이 없는 모듈 -/
+def InstProof.toRegion {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : Type} [RA U] (P : InstProof I m S mt U) : RegionProof I m S mt U :=
+  { P with
+    Rest := fun _ _ => NoRest, cap := none, tick := []
+    start := fun s mi h1 h2 h3 h4 h5 h6 => (P.start s mi h1 h2 h3 h4 h5 h6).imp fun r z l ⟨k1, k2, k3, k4, k5, k6⟩ => ⟨k1, k2, k3, k4, k5, parts0 k6⟩
+    start1 := fun A s mi cb i _ _ h1 h2 h3 h4 h5 h6 h7 h8 => (P.start1 A s mi cb h1 h2 h3 h4 h5 h6 h7 h8).imp fun r z l ⟨k1, k2, k3, k4, k5⟩ => ⟨k1, k2, k3, k4, k5, keeps0⟩
+    exports := fun nm h => by
+      obtain ⟨k, t1, t2, h1, h2, h3⟩ := P.exports nm h
+      refine ⟨k, t1, t2, h1, h2, ?_⟩
+      intro mi A s args cb f0 yy fa k1 k2 k3 k4 k5 k6 k7 k8
+      obtain ⟨j1, j2⟩ := h3 mi A s args cb f0 yy fa k1 k2 k3 k4 k5 k6 k7 k8
+      refine ⟨j1, ?_⟩
+      rintro π g ⟨rfl, rfl⟩
+      exact j2.imp fun r z l ⟨i1, i2, i3⟩ => ⟨i1, i2, i3, keeps0⟩ }
+
+def RegionProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : Type} [RA U] (P : RegionProof I m S mt U) {mty : moduletype}
+    (hok : Module_ok m mty) (hl : ∀ A, linkI mt mty m A = true) : { M : ConcMod I m S U // M.xs0 = [.mem mt] ∧ M.sep ∧ M.cap = P.cap } := by
   have sh : ∀ A, IShape m A := fun A => ishape (P.inst A) P.sep
   have hmw : wfB_externtype (.MEM mt) = true := by
     have := hl (B0 mt)
@@ -136,9 +173,9 @@ def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : T
   refine ⟨{
     K := P.K, busy := P.busy, Ys := P.Ys, Yn := P.Yn, Yd := P.Yd, g0 := P.g0, g0v := P.g0v
     sep := True
-    noTrap := fun _ => P.noTrap
     Base := fun mi s => IsI m mi s ∧ P.Base mi s
     baseV := fun mi s s' h hv => ⟨h.1.keep (virt_FUNCS hv), P.baseV mi s s' h.1 h.2 hv⟩
+    Rest := P.Rest, rest0 := fun h => absurd trivial h, cap := P.cap, tick := P.tick
     xs0 := [.mem mt], s1 := B0 mt, as0 := [.MEM 0]
     alloc0 := by rw [(resolve_mem P.imps mt).1]; exact alloc_mem mt
     s0 := iS (B0 mt) m, f0 := ⟨[], iM (B0 mt) m⟩, is0 := P.is0
@@ -150,7 +187,7 @@ def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : T
     own0 := fun _ => ow _
     rng0 := fun _ => (sh _).rng
     boot1 := ?_
-    call := ?_ }, rfl, trivial⟩
+    call := ?_ }, rfl, trivial, rfl⟩
   · refine (P.start _ _ rfl rfl (.mk0 (sh _)) k0.2.1 k0.2.2 m0).imp fun r z l ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, ⟨(IsI.mk0 (sh _)).keep h3.1, h3.2⟩, h4⟩
   · intro _ A hA hmv
     rw [m0] at hmv
@@ -159,9 +196,9 @@ def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : T
       exact ⟨_, List.getElem?_eq_getElem hlen, ((hmv.2 0 _ _ rfl (List.getElem?_eq_getElem hlen)).1.symm.trans (memInit_ty mt))⟩
     have k1 := key A hA hA0
     have hs0 : AllSh [memInit mt] := fun x hx => by rw [List.mem_singleton.1 hx]; exact P.shr
-    refine ⟨[.MEM 0], iS A m, ⟨[], iM A m⟩, P.is0, by rw [(resolve_mem P.imps mt).2]; rfl, k1.1, k1.2.1, (sh A).app, (sh A).new, (sh A).rng, ow A, P.dep0, fun cb => ?_⟩
+    refine ⟨[.MEM 0], iS A m, ⟨[], iM A m⟩, P.is0, by rw [(resolve_mem P.imps mt).2]; rfl, k1.1, k1.2.1, (sh A).app, (sh A).new, (sh A).rng, ow A, P.dep0, fun cb i hi hc => ?_⟩
     have hmv' : MV [memInit mt] (iS A m).MEMS := by rw [(sh A).app.mems]; exact hmv
-    exact (P.start1 A _ _ cb (sh A) rfl rfl (.mk0 (sh A)) k1.2.1 k1.2.2 hmv' (hs0.mv hmv')).imp fun r z l ⟨h1, h2, h3, h4⟩ =>
+    exact (P.start1 A _ _ cb i hi hc (sh A) rfl rfl (.mk0 (sh A)) k1.2.1 k1.2.2 hmv' (hs0.mv hmv')).imp fun r z l ⟨h1, h2, h3, h4⟩ =>
       ⟨h1, h2, ⟨(IsI.mk0 (sh _)).keep h3.1, h3.2⟩, h4⟩
   · rintro mi A V nm args e fa s' f is hor ⟨hI, hB⟩ hA hV hnm hrq he hn ha h
     obtain ⟨-, hvs, -⟩ : True ∧ Vs mi A V ∧ OwnS mi V := hor.resolve_left fun h => h.1 trivial
@@ -193,14 +230,20 @@ def InstProof.toMod {I : Impl} {m : module} {S : ConcSpec} {mt : memtype} {U : T
       exact typeuse_wf_of (store_func_wf hV h2)
     have hE' := fun cb => hE mi _ V args cb _ _ _ hI hB hV hrq (argsOk_of hlen hty') h1 frame0_wf hyy
     refine ⟨rfl, by rw [sdepth_append, sdepth_flat (l := args.map val.to_instr) (by simp)]; simp [sdepth],
-      fun _ => ⟨⟨emptyInst_sub mi, by simp⟩, ownB_append.2 ⟨ownB_vals.2 (hE' 0).1, by simp [ownI]; exact List.mem_of_getElem? h1⟩⟩, fun cb => ?_⟩
+      fun _ => ⟨⟨emptyInst_sub mi, by simp⟩, ownB_append.2 ⟨ownB_vals.2 (hE' 0).1, by simp [ownI]; exact List.mem_of_getElem? h1⟩⟩, fun cb π g hR => ?_⟩
     rw [not_true_eq_false]
-    exact (hE' cb).2.imp fun r z l ⟨g1, g2, g3⟩ => ⟨g1, fun _ => ⟨hI.keep g2, g3⟩⟩
+    exact ((hE' cb).2 π g hR).imp fun r z l ⟨g1, g2, g3, g4⟩ => ⟨g1, fun _ => ⟨⟨hI.keep g2, g3⟩, g4⟩⟩
+
+/-- **구역을 갖는 모듈의 최종 정리** -/
+theorem regionVerified {b : Bytes} {bl : List Nat} {m : module} {mty : moduletype} {S : ConcSpec} {mt : memtype} {build : Build} {cap : Option Nat} {U : Type} [RA U]
+    (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mty) (hl : ∀ A, linkI mt mty m A = true)
+    (hM : ∀ I, ∃ P : RegionProof I m S mt U, P.cap = cap) : Wasm.Verified b (instSpec S mt build cap) :=
+  verified_inst he hv fun I => let ⟨P, hc⟩ := hM I; let M := P.toMod hv.2 hl; ⟨M.1, M.2.1, M.2.2.1, M.2.2.2.trans hc⟩
 
 /-- **스레드마다 인스턴스를 만드는 모듈의 최종 정리** -/
 theorem instVerified {b : Bytes} {bl : List Nat} {m : module} {mty : moduletype} {S : ConcSpec} {mt : memtype} {build : Build} {U : Type} [RA U]
     (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mty) (hl : ∀ A, linkI mt mty m A = true)
     (hM : ∀ I, Nonempty (InstProof I m S mt U)) : Wasm.Verified b (instSpec S mt build) :=
-  verified_inst he hv fun I => let ⟨P⟩ := hM I; ⟨(P.toMod hv.2 hl).1, (P.toMod hv.2 hl).2⟩
+  regionVerified he hv hl fun I => let ⟨P⟩ := hM I; ⟨P.toRegion, rfl⟩
 
 end Jeongbon.Assemble

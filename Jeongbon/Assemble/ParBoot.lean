@@ -317,7 +317,7 @@ theorem res_booted2 {t i : Nat} {f : frame} {x : WAct} (hs : SIw (WSof M.K) acts
 
 /-- 나중 인스턴스들의 표를 맡긴다 -/
 theorem put_tick {t p : Nat} (hL : LastOf acts n (some t) p) : ∀ (L : List U) (k : Nat) {rs : Option Nat → OwnR (GG S.A U)} {W : Conc.World (GG S.A U)} {x : ExR S.A} {g : U},
-    SIw (WSof M.K) acts n rs W → (rs (some t)).ghost = (x, g ⊙ RA.all L) → (∀ j, W.reg (M.pl (k + j)) = none ∧ W.ri (M.pl (k + j)) = RA.unit ∧ W.gi (M.pl (k + j)) = RA.unit) →
+    SIw (WSof M.K) acts n rs W → (rs (some t)).ghost = (x, g ⊙ allR L) → (∀ j, W.reg (M.pl (k + j)) = none ∧ W.ri (M.pl (k + j)) = RA.unit ∧ W.gi (M.pl (k + j)) = RA.unit) →
     ∃ W', SIw (WSof M.K) acts n (setR rs (some t) ⟨(rs (some t)).heap, (rs (some t)).know, (x, g)⟩) W' ∧ W'.reg = W.reg ∧ W'.ri = W.ri ∧ W'.anc = W.anc ∧
       (∀ ι, (∀ j, ι ≠ M.pl (k + j)) → W'.gi ι = W.gi ι) ∧ ∀ j, W'.gi (M.pl (k + j)) = (.none, L[j]?.getD RA.unit)
   | [], k, rs, W, x, g, hs, hg, hW => by
@@ -329,11 +329,11 @@ theorem put_tick {t p : Nat} (hL : LastOf acts n (some t) p) : ∀ (L : List U) 
     exact hs
   | a :: L, k, rs, W, x, g, hs, hg, hW => by
     obtain ⟨w1, w2, w3⟩ := hW 0
-    have h1 := siw_pool hs hL w1 (h' := (rs (some t)).heap) (ri := RA.unit) (g' := (x, g ⊙ RA.all L)) (gi := (.none, a)) (e' := W.anc (M.pl (k + 0)))
+    have h1 := siw_pool hs hL w1 (h' := (rs (some t)).heap) (ri := RA.unit) (g' := (x, g ⊙ allR L)) (gi := (.none, a)) (e' := W.anc (M.pl (k + 0)))
       (by rw [w2]; exact .refl _) (by
         rw [w3, RA.op_unit, hg]
-        have e : ((x, g ⊙ RA.all (a :: L)) : GG S.A U) = (x, g ⊙ RA.all L) ⊙ ((.none, a) : GG S.A U) := by
-          show (x, g ⊙ (a ⊙ RA.all L)) = (x ⊙ (RA.unit : ExR S.A), (g ⊙ RA.all L) ⊙ a)
+        have e : ((x, g ⊙ allR (a :: L)) : GG S.A U) = (x, g ⊙ allR L) ⊙ ((.none, a) : GG S.A U) := by
+          show (x, g ⊙ (a ⊙ allR L)) = (x ⊙ (RA.unit : ExR S.A), (g ⊙ allR L) ⊙ a)
           rw [RA.op_unit, RA.op_assoc, RA.op_comm a]
         rw [e]; exact .refl _)
       (fun _ _ q _ h => ⟨q, .inl h⟩) (fun _ _ _ _ h => by cases h) (.inl w2) (.inl rfl) (wsOf_put hs.ws w1)
@@ -385,7 +385,7 @@ theorem res_booted {t i : Nat} {f : frame} {x : WAct} (hs : SIw (WSof M.K) acts 
       · exact .inr ⟨rfl, rfl⟩
       · exact .inl ⟨rfl, rfl⟩
     -- 첫 인스턴스의 구역을 맡긴다
-    let p1 : PR S.A U := { rs (some t) with o := ⟨hp π1 (rs (some t)).S0, (rs (some t)).o.know, (tokG (rs (some t)).r.tok, gB ⊙ RA.all M.tick)⟩ }
+    let p1 : PR S.A U := { rs (some t) with o := ⟨hp π1 (rs (some t)).S0, (rs (some t)).o.know, (tokG (rs (some t)).r.tok, gB ⊙ allR M.tick)⟩ }
     have s1 := siw_give (yy := (.thread t, x)) (p' := p1) (ι := M.pl 0) (ri := hp π0 (rs (some t)).S0) (gi := (.none, gA)) rfl (hE _).1 h2 (hE _).2.1 (hE _).2.2.1 (by
         have e : (rs (some t)).o.heap = hp π1 (rs (some t)).S0 ⊙ hp π0 (rs (some t)).S0 := by
           funext c; show _ = hp π1 (rs (some t)).S0 c ⊙ hp π0 (rs (some t)).S0 c

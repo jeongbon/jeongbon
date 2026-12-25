@@ -29,7 +29,6 @@ noncomputable def proof (I : Impl) : InstProof I M memo shared Unit where
     rcases h1 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases h2 with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> first | rfl | (simp only [inY] at h3 h4; omega)
   g0 := ()
   g0v := trivial
-  noTrap _ _ h := h
   Base := Base
   baseV _ _ _ hI h hV := h.virt hI.mem0 hV
   imps := by kernel_rfl
