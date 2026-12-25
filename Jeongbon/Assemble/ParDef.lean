@@ -85,16 +85,17 @@ theorem busy_uniq {busy : Bz} {ι : Nat} {y : ILoc} {f f' : Nat → Nat} (h : �
 variable {K : Nat → Meaning (GG A U)} {busy : Bz} {acts : Nat → Option (Actor × WAct)} {n t : Nat}
 
 theorem create_all (hL : LastOf acts (n + 1) (some t) n) : ∀ (L : List (Nat × ILoc)) {rs : Option Nat → OwnR (GG A U)} {W : World (GG A U)},
-    SIw (WSof K) acts (n + 1) rs W → (L.map (·.1)).Nodup → (∀ ι ∈ L.map (·.1), W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit) →
+    SIw (WSof K) acts (n + 1) rs W → (L.map (·.1)).Nodup → (∀ ι ∈ L.map (·.1), W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit ∧ W.anc ι = none) →
     Splits K busy L (rs (some t)).heap (rs (some t)).ghost →
     ∃ o' W', SIw (WSof K) acts (n + 1) (setR rs (some t) o') W' ∧
       (∀ ι p, W'.reg ι = some p ↔ W.reg ι = some p ∨ ∃ y, (ι, y) ∈ L ∧ p = (y, n)) ∧
       (∀ ι a k q v, W'.ri ι (a, k) = .own q v → W.ri ι (a, k) = .own q v ∨ ∃ q0, (rs (some t)).heap (a, k) = .own q0 v) ∧
       (∀ b, o'.ghost.1 = .some b → (rs (some t)).ghost.1 = .some b) ∧
       (∀ ι b, (W'.gi ι).1 = .some b → (W.gi ι).1 = .some b ∨ (rs (some t)).ghost.1 = .some b) ∧
-      (∀ ι y f, (ι, y) ∈ L → ValY acts (n + 1) y f → ¬ Busy busy ι y f)
+      (∀ ι y f, (ι, y) ∈ L → ValY acts (n + 1) y f → ¬ Busy busy ι y f) ∧
+      W'.anc = W.anc ∧ ∀ ι, ι ∉ L.map (·.1) → W'.ri ι = W.ri ι ∧ W'.gi ι = W.gi ι
   | [], rs, W, hs, _, _, _ => by
-    refine ⟨rs (some t), W, ?_, fun ι p => ⟨.inl, fun h => ?_⟩, fun _ _ _ _ _ h => .inl h, fun _ h => h, fun _ _ h => .inl h, fun _ _ _ h => by cases h⟩
+    refine ⟨rs (some t), W, ?_, fun ι p => ⟨.inl, fun h => ?_⟩, fun _ _ _ _ _ h => .inl h, fun _ h => h, fun _ _ h => .inl h, fun _ _ _ h => (by cases h), rfl, fun _ _ => ⟨rfl, rfl⟩⟩
     · rwa [show setR rs (some t) (rs (some t)) = rs from funext fun v => by simp only [setR]; split <;> simp_all]
     · rcases h with h | ⟨_, h, -⟩
       · exact h
@@ -102,9 +103,9 @@ theorem create_all (hL : LastOf acts (n + 1) (some t) n) : ∀ (L : List (Nat ×
   | (ι, y) :: L, rs, W, hs, hnd, hem, hsp => by
     obtain ⟨f, h', ri, g', gi, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := hsp
     simp only [List.map_cons, List.nodup_cons] at hnd
-    obtain ⟨e1, e2, e3⟩ := hem ι (.head _)
+    obtain ⟨e1, e2, e3, e4⟩ := hem ι (.head _)
     have hval : ValY acts (n + 1) y f := fun k hk => hs.agree (some t) y.a k 1 (f k) (h1 k hk)
-    have hs' := siw_create hs hL (y := y) (ki := fun _ => none) e1 e2 e3 (fun k hk => ⟨f k, h1 k hk⟩) h2 h3 h4 h5
+    have hs' := siw_create hs hL (y := y) (ki := fun _ => none) e1 e4 e2 e3 (fun k hk => ⟨f k, h1 k hk⟩) h2 h3 h4 h5
       (fun k hk => (h6 k hk).1) (fun k hk => (h6 k hk).2) (fun _ _ h => by cases h) (fun j _ _ hj hj' => by omega) (by
         intro ι' y' c' hr
         by_cases hι : ι' = ι
@@ -112,13 +113,13 @@ theorem create_all (hL : LastOf acts (n + 1) (some t) n) : ∀ (L : List (Nat ×
           simp only [World.add, upd, ite_true, Option.some.injEq, Prod.mk.injEq] at hr ⊢
           obtain ⟨rfl, -⟩ := hr; exact ⟨f, hval, h7⟩
         · simp only [World.add, upd, hι, ite_false] at hr ⊢; exact hs.ws ι' y' c' hr)
-    obtain ⟨o', W', a1, a2, a3, a4, a5, a6⟩ := create_all hL L hs' hnd.2 (fun ι' hι' => by
+    obtain ⟨o', W', a1, a2, a3, a4, a5, a6, a7, a8⟩ := create_all hL L hs' hnd.2 (fun ι' hι' => by
       have hne : ι' ≠ ι := fun e => hnd.1 (e ▸ hι')
-      obtain ⟨b1, b2, b3⟩ := hem ι' (.tail _ hι')
-      simp only [World.add, upd, hne, ite_false]; exact ⟨b1, b2, b3⟩) (by simpa only [setR, ite_true] using h10)
+      obtain ⟨b1, b2, b3, b4⟩ := hem ι' (.tail _ hι')
+      simp only [World.add, upd, hne, ite_false]; exact ⟨b1, b2, b3, b4⟩) (by simpa only [setR, ite_true] using h10)
     rw [setR_setR] at a1
     simp only [setR, ite_true] at a3 a4 a5
-    refine ⟨o', W', a1, fun ι' p => ?_, fun ι' a k q v h => ?_, fun b h => h9 b (.inl (a4 b h)), fun ι' b h => ?_, fun ι' y' f' hm hv => ?_⟩
+    refine ⟨o', W', a1, fun ι' p => ?_, fun ι' a k q v h => ?_, fun b h => h9 b (.inl (a4 b h)), fun ι' b h => ?_, fun ι' y' f' hm hv => ?_, a7, fun ι' hι' => ?_⟩
     · rw [a2]
       by_cases hι : ι' = ι
       · subst hι
@@ -154,6 +155,9 @@ theorem create_all (hL : LastOf acts (n + 1) (some t) n) : ∀ (L : List (Nat ×
     · rcases List.mem_cons.1 hm with hm | hm
       · cases hm; exact fun hb => h8 (busy_uniq (valY_uniq hval hv) hb)
       · exact a6 ι' y' f' hm hv
+    · simp only [List.map_cons, List.mem_cons, not_or] at hι'
+      obtain ⟨c1, c2⟩ := a8 ι' hι'.2
+      rw [c1, c2]; simp only [World.add, upd, hι'.1, ite_false, and_self]
 
 end create
 
@@ -239,6 +243,24 @@ def xs1 : List HostExtern := [.addr (.MEM 0)]
 /-- 나중에 만드는 인스턴스의 시작 자원 -/
 def instR (Ys : List (Nat × ILoc)) (cb : Nat) : TR S.A U := ⟨fun _ => none, kn0 Ys cb, none, RA.unit, .idle, [], []⟩
 
+/-- 여러 자원을 하나로 -/
+def RA.all {A : Type} [RA A] (L : List A) : A := RA.big L
+
+/-- 시작이 끝난 자원을 첫 인스턴스의 구역, 나중 인스턴스의 표, 불변식들의 처음 내용으로 나눈다 -/
+def Parts (K : Nat → Meaning (GG S.A U)) (busy : Bz) (Ys : List (Nat × ILoc)) (tick : List U) (Rest : Perm → U → Prop) (r : TR S.A U) (V : store) : Prop :=
+  ∃ π0 π1 g0 g1, Rest π0 g0 ∧ (∀ c, (π0 c = none ∧ π1 c = r.π c) ∨ (π0 c = r.π c ∧ π1 c = none)) ∧ Upd r.g ((g1 ⊙ RA.all tick) ⊙ g0) ∧
+    Splits K busy Ys (hp π1 V) (tokG r.tok, g1)
+
+/-- 자기 구역을 가진 호출의 시작 자원 -/
+def callP (Ys : List (Nat × ILoc)) (cb : Nat) (nm : String) (args : List val) (π : Perm) (g : U) : TR S.A U := { callR S U Ys cb nm args with π := π, g := g }
+
+/-- 표를 받고 만들어지는 인스턴스의 시작 자원 -/
+def instP (Ys : List (Nat × ILoc)) (cb : Nat) (g : U) : TR S.A U := { instR S U Ys cb with g := g }
+
+/-- 끝난 자원 `r`에서 쉬는 인스턴스의 몫을 떼어 낼 수 있다 -/
+def Keeps (Rest : store → Perm → U → Prop) (r : TR S.A U) (V : store) : Prop :=
+  ∃ π g, Rest V π g ∧ (∀ c q, π c = some q → r.π c = some q) ∧ Upd r.g g
+
 structure ConcMod where
   /-- 불변식 이름마다의 뜻 -/
   K : Nat → Meaning (GG S.A U)
@@ -253,11 +275,16 @@ structure ConcMod where
   g0v : RA.valid g0
   /-- 인스턴스를 스레드마다 따로 둔다. 아니면 하나를 모두가 함께 쓰고 호출은 공유되지 않은 상태를 바꾸지 않는다. -/
   sep : Prop
-  /-- trap한 인스턴스는 상태를 알 수 없다. 따로 둘 때는 trap을 허락하지 않는다. -/
-  noTrap : sep → ∀ nm args, ¬ S.mayTrap nm args
   /-- 쉬는 인스턴스의 저장소: 공유되지 않은 부분에만 기댄다 -/
   Base : moduleinst → store → Prop
   baseV : ∀ mi s s', Base mi s → Virt s s' → Base mi s'
+  /-- 쉬는 인스턴스가 갖는 공유 메모리의 구역과 고스트 (섀도 스택, TLS 구역) -/
+  Rest : moduleinst → store → Perm → U → Prop
+  rest0 : ¬ sep → ∀ mi V, Rest mi V (fun _ => none) RA.unit
+  /-- 만들 수 있는 인스턴스의 수 -/
+  cap : Option Nat
+  /-- 나중에 만드는 인스턴스가 하나씩 받는 표 (1번부터) -/
+  tick : List U
   xs0 : List HostExtern
   s1 : store
   as0 : List externaddr
@@ -268,9 +295,10 @@ structure ConcMod where
   link : IInstantiate I s1 m as0 = some (mkConfig s0 f0 is0)
   s0wf : store.wf s0
   bootD : sdepth is0 ≤ S.depth
-  /-- 시작 함수: 공유 메모리 전부와 추상 상태의 열쇠를 갖고 시작해, 불변식들을 세울 자원을 남긴다 -/
+  /-- 시작 함수: 공유 메모리 전부와 추상 상태의 열쇠를 갖고 시작해, 첫 인스턴스의 구역과 나중 인스턴스의 표와 불변식들을 세울
+  자원을 남긴다 -/
   boot : TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base f0.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧
-      Splits K busy Ys (hp r.π («$sof» z)) (tokG r.tok, r.g))
+      Parts S U K busy Ys tick (Rest f0.MODULE («$sof» z)) r («$sof» z))
     none ⟨πall s0, fun _ => none, some S.init, g0, .idle, [], []⟩ (.«%;%» s0 f0) is0
   sh0 : sep → AllSh s0.MEMS
   own0 : sep → OwnC f0.MODULE (mkConfig s0 f0 is0)
@@ -278,13 +306,15 @@ structure ConcMod where
   /-- 나중에 만드는 인스턴스: 언제 만들어도 되고, 시작 함수는 불변식들을 알고 시작한다 -/
   boot1 : sep → ∀ A, store.wf A → MV s0.MEMS A.MEMS → ∃ as A' f is, allocExterns A (fun _ => none) (resolve m xs1) = some (A, fun _ => none, as) ∧
     IInstantiate I A m as = some (mkConfig A' f is) ∧ store.wf A' ∧ App A A' ∧ NewI f.MODULE A ∧ InR f.MODULE A' ∧ OwnC f.MODULE (mkConfig A' f is) ∧
-    sdepth is ≤ S.depth ∧ ∀ cb, TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base f.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [])
-      none (instR S U Ys cb) (.«%;%» A' f) is
+    sdepth is ≤ S.depth ∧ ∀ cb i, 0 < i → (∀ n, cap = some n → i < n) →
+      TW S I K busy False (fun (r : TR S.A U) z l => state.wf z ∧ l = [] ∧ Base f.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧ Keeps S U (Rest f.MODULE) r («$sof» z))
+      none (instP S U Ys cb (tick[i - 1]?.getD RA.unit)) (.«%;%» A' f) is
   /-- export 호출. `A`는 실제 저장소, `V`는 인스턴스의 시야다. -/
   call : ∀ mi A V nm args e fa s' f is, ((¬ sep ∧ A = V ∧ mi = f0.MODULE) ∨ (sep ∧ Vs mi A V ∧ OwnS mi V)) → Base mi V → store.wf A → store.wf V →
     nm ∈ S.names → S.req nm args → e ∈ mi.EXPORTS → e.NAME = ilName nm → e.ADDR = .FUNC fa → «$invoke» A fa args = some (mkConfig s' f is) →
     s' = A ∧ sdepth is ≤ S.depth ∧ (sep → OwnF mi f ∧ ownB mi is) ∧
-      ∀ cb, TW S I K busy (¬ sep) (fun r z l => CPost S U r z l ∧ (sep → Base mi («$sof» z))) none (callR S U Ys cb nm args) (.«%;%» V f) is
+      ∀ cb π g, Rest mi V π g → TW S I K busy (¬ sep) (fun r z l => CPost S U r z l ∧ (sep → Base mi («$sof» z) ∧ Keeps S U (Rest mi) r («$sof» z)))
+        none (callP S U Ys cb nm args π g) (.«%;%» V f) is
 
 end
 
@@ -294,15 +324,16 @@ section
 variable {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (M : ConcMod I m S U)
 
 abbrev BPost (r : TR S.A U) (z : state) (l : List instr) : Prop :=
-  state.wf z ∧ l = [] ∧ M.Base M.f0.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧ Splits M.K M.busy M.Ys (hp r.π («$sof» z)) (tokG r.tok, r.g)
+  state.wf z ∧ l = [] ∧ M.Base M.f0.MODULE («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧
+    Parts S U M.K M.busy M.Ys M.tick (M.Rest M.f0.MODULE («$sof» z)) r («$sof» z)
 
 /-- 나중에 만든 인스턴스의 시작 함수가 끝난 모양 -/
 abbrev IPost (mi : moduleinst) (r : TR S.A U) (z : state) (l : List instr) : Prop :=
-  state.wf z ∧ l = [] ∧ M.Base mi («$sof» z) ∧ r.hold = [] ∧ r.debt = []
+  state.wf z ∧ l = [] ∧ M.Base mi («$sof» z) ∧ r.hold = [] ∧ r.debt = [] ∧ Keeps S U (M.Rest mi) r («$sof» z)
 
 /-- 호출이 끝난 모양 -/
 abbrev RPost (mi : moduleinst) (r : TR S.A U) (z : state) (l : List instr) : Prop :=
-  CPost S U r z l ∧ (M.sep → M.Base mi («$sof» z))
+  CPost S U r z l ∧ (M.sep → M.Base mi («$sof» z) ∧ Keeps S U (M.Rest mi) r («$sof» z))
 
 /-- 멈춘 자리: 위치, 제한 시간, 결과를 끼울 자리 -/
 abbrev Wx := Relaxed.Loc × Int × (List instr → List instr)
@@ -337,15 +368,33 @@ def OwnA (mi : moduleinst) (V : store) (a : Activation) : Prop :=
 def Vw (p : PR S.A U) (A : store) (ws : List Activation) : Prop :=
   (¬ M.sep ∧ Virt A p.S0) ∨ (M.sep ∧ Vs p.w.2 A p.S0 ∧ ∀ a, ws = [a] → OwnA p.w.2 p.S0 a)
 
+/-- 인스턴스 `i`의 몫을 맡겨 두는 이름: 불변식의 이름들 뒤에 있다 -/
+def ConcMod.pl (i : Nat) : Nat := (M.Ys.map (·.1)).foldr max 0 + 1 + i
+
+/-- 나중에 만들 인스턴스 `i`의 표 -/
+def ConcMod.tk (i : Nat) : U := M.tick[i - 1]?.getD RA.unit
+
+/-- `t`의 마지막 호출은 `i`번 인스턴스를 불렀다 -/
+def LastCall (h : List Ev) (t i : Nat) : Prop := ∃ a nm args b, h = a ++ .call t i nm args :: b ∧ ∀ j nm' args', Event.call t j nm' args' ∉ b
+
+/-- 쉬는 인스턴스 `i`의 몫이 맡겨져 있다 -/
+def Kept (W : World (GG S.A U)) (i : Nat) (mi : moduleinst) (V : store) : Prop :=
+  M.Base mi V ∧ ∃ π g, M.Rest mi V π g ∧ (∀ a k q, π (a, k) = some q → Shr V a) ∧ W.ri (M.pl i) = hp π V ∧ W.gi (M.pl i) = (.none, g) ∧
+    (W.ri (M.pl i) = RA.unit ∨ ∃ e, W.anc (M.pl i) = some e)
+
 /-- 인스턴스가 여럿일 때의 준비된 상태 -/
-structure Sp (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop where
+structure Sp (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) (W : World (GG S.A U)) : Prop where
   ph : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → is.phase = .ready ∨ is.phase = .booting
   act : ∀ t a, c.stacks t = [a] → ∃ is : InstSt, c.insts[(rs (some t)).w.1]? = some is ∧ is.inst = (rs (some t)).w.2 ∧
-    ((a.boot = none ∧ is.phase = .ready ∧ ∃ nm args, Event.call t (rs (some t)).w.1 nm args ∈ h) ∨
+    ((a.boot = none ∧ is.phase = .ready ∧ LastCall h t (rs (some t)).w.1) ∨
       (a.boot = some (rs (some t)).w.1 ∧ (rs (some t)).w.1 ≠ 0 ∧ is.phase = .booting))
   uni : ∀ t u, c.stacks t ≠ [] → c.stacks u ≠ [] → (rs (some t)).w.1 = (rs (some u)).w.1 → t = u
-  idl : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → is.phase = .ready → (∀ t, c.stacks t ≠ [] → (rs (some t)).w.1 ≠ i) →
-    ∃ V, Vs is.inst c.st V ∧ store.wf V ∧ OwnS is.inst V ∧ M.Base is.inst V
+  idl : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → is.phase = .ready → (∀ t, c.stacks t ≠ [] → (rs (some t)).w.1 ≠ i) → ¬ Crashed h i →
+    ∃ V, Vs is.inst c.st V ∧ store.wf V ∧ OwnS is.inst V ∧ Kept M W i is.inst V
+  /-- 도는 인스턴스의 자리는 비어 있다 -/
+  emp : ∀ t, c.stacks t ≠ [] → W.ri (M.pl (rs (some t)).w.1) = RA.unit ∧ W.gi (M.pl (rs (some t)).w.1) = RA.unit
+  /-- 아직 만들지 않은 인스턴스의 자리에는 표가 있다 -/
+  pol : ∀ i, c.insts.length ≤ i → W.ri (M.pl i) = RA.unit ∧ W.gi (M.pl i) = (.none, M.tk i)
   dj : ∀ (i j : Nat) (is js : InstSt), i ≠ j → c.insts[i]? = some is → c.insts[j]? = some js → Dj is.inst js.inst
   rng : ∀ (i : Nat) (is : InstSt), c.insts[i]? = some is → InR is.inst c.st
   mv : MV M.s0.MEMS c.st.MEMS
@@ -353,11 +402,11 @@ structure Sp (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop where
   one : ∀ t, c.stacks t ≠ [] → ∃ a, c.stacks t = [a]
 
 /-- 준비된 상태: 인스턴스 하나를 함께 쓰거나 여럿이다 -/
-def RdyC (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop :=
+def RdyC (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) (W : World (GG S.A U)) : Prop :=
   (¬ M.sep ∧ (∃ is, c.insts = [is] ∧ is.phase = .ready ∧ is.inst = M.f0.MODULE) ∧ (∀ t a, c.stacks t = [a] → a.boot = none) ∧ M.Base M.f0.MODULE c.st) ∨
-  (M.sep ∧ Sp M h c rs)
+  (M.sep ∧ Sp M h c rs W)
 
-def EmptyW (W : World (GG S.A U)) : Prop := ∀ ι, W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit ∧ ∀ ι', W.ki ι ι' = none
+def EmptyW (W : World (GG S.A U)) : Prop := ∀ ι, W.reg ι = none ∧ W.ri ι = RA.unit ∧ W.gi ι = RA.unit ∧ (∀ ι', W.ki ι ι' = none) ∧ W.anc ι = none
 
 /-- 실행의 단계 -/
 inductive Phz (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : Option Nat → PR S.A U) (W : World (GG S.A U)) : Prop
@@ -368,7 +417,7 @@ inductive Phz (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : 
       (∃ xs, Event.instantiate xs ∈ history acts n) → (∀ t, t ≠ t0 → c.stacks t = []) → EmptyW W → Event.instantiated ∉ history acts n →
       (rs (some t0)).w = (0, M.f0.MODULE) → (M.sep → MV M.s0.MEMS c.st.MEMS ∧ InR M.f0.MODULE c.st) → Phz acts n c rs W
   | ready (cb : Nat) : (∃ xs, Event.instantiate xs ∈ history acts n) → cb < n →
-      (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → RdyC M (history acts n) c rs →
+      (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → RdyC M (history acts n) c rs W →
       Phz acts n c rs W
 
 /-- **잃어버린 깨움이 없다**: 잠든 스레드가 있으면 다툼 표시가 서 있거나, 깨움 빚을 진 이가 살아 있거나, 이미 보낸 깨움이 오는 중이다 -/
@@ -390,6 +439,8 @@ structure PS (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : O
   lw : Lw M acts n c rs W
   fin : ∃ L : List Nat, ∀ t, c.stacks t ≠ [] → t ∈ L
   ph : Phz M acts n c rs W
+  cnt : instCount (history acts n) = c.insts.length
+  anc : ∀ ι e, W.anc ι = some e → e < n ∧ ∃ x, acts e = some x ∧ x.2.ev.isSome
 
 def SI (acts : Nat → Option (Actor × WAct)) (cfg : Nat → Cfg) (n : Nat) (rs : Option Nat → PR S.A U) : Prop :=
   ∃ W, SIw (WSof M.K) acts n (fun u => (rs u).o) W ∧ PS M acts n (cfg n) rs W ∧ Hst acts n (cfg n)

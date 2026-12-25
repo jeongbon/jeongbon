@@ -61,7 +61,7 @@ theorem step_sil {t : Nat} {a a' : Activation} {x : WAct} (h : PS M acts n c rs 
   refine ⟨hN, fun hsc hqk => ?_⟩
   obtain ⟨h2, h3, h4, hkeep, hPO, hmea, hlw⟩ := H hsc hqk
   refine ⟨p', W, by rw [setR_own ho]; exact h2, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp, hmea⟩⟩
-  · refine ps_next h ht hev hb h.wf h3 h4 ?_ (Vw.act (ht ▸ h.virt t (by rw [ht]; simp)) hS hw (hown _)) hw rfl (fun _ => rfl) h.wri ?_ (fun ι y cb g hr' hv hb => ?_) hlw
+  · refine ps_next h ht hev hb h.wf h3 h4 ?_ (Vw.act (ht ▸ h.virt t (by rw [ht]; simp)) hS hw (hown _)) hw rfl ⟨rfl, fun _ _ => ⟨rfl, rfl⟩⟩ (fun _ => rfl) h.wri ?_ (fun ι y cb g hr' hv hb => ?_) hlw
     · exact (Classical.em M.sep).elim (fun hs => .inr ⟨hs, .refl _ _, .refl _⟩) fun hs => .inl ⟨hs, fun _ => virt_refl _⟩
     · obtain ⟨σ, sts, g1, g2, g3, g4⟩ := h.lin
       refine ⟨σ, sts, g1, fun u => ?_, fun u b hu => ?_, g4⟩

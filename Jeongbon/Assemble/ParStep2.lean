@@ -159,7 +159,7 @@ theorem step_atom {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : frame
       jA.nw jA.nr (by rw [eo]; have := jA.uh; rwa [← hhp'] at this) (by rw [eo]; have := jA.ug; rwa [← hgh'] at this) jA.mean
     have hS := (siw_step hs hW).2
     refine ⟨p', W.swap ι ri' gi' ki', by rw [own_setR]; exact hS, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp, hmea⟩⟩
-    · refine ps_next h ht hev rfl hwC (lenC_mems eC hLC) (datC_mems eC hDC) hOC (hVC p' ew eS) ew rfl (fun hn => absurd hn hb) (fun ι' b k q v hq => ?_)
+    · refine ps_next h ht hev rfl hwC (lenC_mems eC hLC) (datC_mems eC hDC) hOC (hVC p' ew eS) ew rfl ⟨rfl, fun ι' hn => by have hι : ι' ≠ ι := (fun e => by rw [e, hreg] at hn; cases hn); simp only [Conc.World.swap, upd, hι, ite_false, and_self]⟩ (fun hn => absurd hn hb) (fun ι' b k q v hq => ?_)
         (lin_next hs h hgh (by rw [eo, er]; rfl) (by rw [er]; exact jA.lin)) (fun ι' y' cb' g hr hv hbz => ?_) ?_
       · have old : ∀ ι0 q0, W.ri ι0 (b, k) = .own q0 v → Shr (commit c.st s' x.mem) b ∧ v < 256 := fun ι0 q0 h0 => by
           obtain ⟨h1, h2⟩ := h.wri ι0 b k q0 v h0

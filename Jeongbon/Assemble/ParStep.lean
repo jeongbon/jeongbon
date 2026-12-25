@@ -127,11 +127,18 @@ theorem ps_reg_uniq (h : PS M acts n c rs W) {ι ι' : Nat} {y y' : ILoc} {cb cb
 theorem hist_silent {yy : Actor × WAct} (h : yy.2.ev = none) : history (upd acts n (some yy)) (n + 1) = history acts n := by
   rw [history_upd, h]; simp
 
+/-- 맡긴 몫의 닻은 스텝이 늘어도 그대로다 -/
+theorem anc_step {f : Nat → Option Nat} (h : ∀ ι e, f ι = some e → e < n ∧ ∃ x, acts e = some x ∧ x.2.ev.isSome) {y : Option (Actor × WAct)} :
+    ∀ ι e, f ι = some e → e < n + 1 ∧ ∃ x, upd acts n y e = some x ∧ x.2.ev.isSome := fun ι e he => by
+  obtain ⟨h1, x, h2, h3⟩ := h ι e he
+  exact ⟨by omega, x, by simp only [upd, show e ≠ n by omega, ite_false]; exact h2, h3⟩
+
 /-- 내부 스텝 뒤의 상태 해석 -/
 theorem ps_next {yy : Actor × WAct} {t : Nat} {a a' : Activation} {B' : store} {p' : PR S.A U} {W' : Conc.World (GG S.A U)}
     (h : PS M acts n c rs W) (ht : c.stacks t = [a]) (hev : yy.2.ev = none) (hb : a'.boot = a.boot) (hwf : store.wf B')
     (hLC : LenC (upd acts n (some yy)) (n + 1) B') (hDC : DatC (upd acts n (some yy)) (n + 1) B')
-    (hO : Ot M (rs (some t)).w.2 c.st B' (a.boot = none)) (hV : Vw M p' B' [a']) (hw : p'.w = (rs (some t)).w) (hreg : W'.reg = W.reg) (hW : a.boot = some 0 → W' = W)
+    (hO : Ot M (rs (some t)).w.2 c.st B' (a.boot = none)) (hV : Vw M p' B' [a']) (hw : p'.w = (rs (some t)).w) (hreg : W'.reg = W.reg)
+    (hpl : W'.anc = W.anc ∧ ∀ ι, W.reg ι = none → W'.ri ι = W.ri ι ∧ W'.gi ι = W.gi ι) (hW : a.boot = some 0 → W' = W)
     (hwri : ∀ ι b k q v, W'.ri ι (b, k) = .own q v → Shr B' b ∧ v < 256)
     (hlin : ∃ σ sts, LinRun S (history acts n) σ sts ∧ (∀ u, sts u = (setR rs (some t) p' (some u)).r.st) ∧
       (∀ u b, (setR rs (some t) p' u).o.ghost.1 = .some b → b = σ) ∧ ∀ ι b, (W'.gi ι).1 = .some b → b = σ)
@@ -144,7 +151,7 @@ theorem ps_next {yy : Actor × WAct} {t : Nat} {a a' : Activation} {B' : store} 
     · subst u; simp [ht]
     · rfl
   have hh := hist_silent (acts := acts) (n := n) hev
-  refine ⟨h.mdl, h.hn, hwf, hLC, hDC, fun u hu => ?_, hwri, by rw [hh]; exact hlin, fun ι y cb f h1 h2 h3 => ?_, ?_, ?_, ?_⟩
+  refine ⟨h.mdl, h.hn, hwf, hLC, hDC, fun u hu => ?_, hwri, by rw [hh]; exact hlin, fun ι y cb f h1 h2 h3 => ?_, ?_, ?_, ?_, by rw [hh]; exact h.cnt, by rw [hpl.1]; exact anc_step h.anc⟩
   · by_cases hut : u = t
     · subst hut; rw [setR_eq, setTop_stk ht, ite_eq_left rfl]; exact hV
     · have hu' := (alive u).1 hu
@@ -187,7 +194,7 @@ theorem ps_next {yy : Actor × WAct} {t : Nat} {a a' : Activation} {B' : store} 
             · exact absurd hn hs
         · rcases hO with ⟨hn, -⟩ | ⟨-, k1, k2⟩
           · exact absurd hs hn
-          · exact .inr ⟨hs, sp_int k ht hb hw k1 k2 rfl rfl fun u => setTop_stk ht⟩
+          · exact .inr ⟨hs, sp_int k ht hb hw k1 k2 rfl rfl (fun u => setTop_stk ht) fun i => ⟨(hpl.2 _ (reg_pl h8 i)).1, (hpl.2 _ (reg_pl h8 i)).2, by rw [hpl.1]⟩⟩
 
 /-- 다른 위치의 값은 그대로라면 빌려 간 이도 그대로다 -/
 theorem busy_keep {yy : Actor × WAct} (hs : SIw (WSof M.K) acts n (fun u => (rs u).o) W) (h : PS M acts n c rs W) {ι : Nat} {y : ILoc} {cb : Nat} {f : Nat → Nat}
@@ -274,7 +281,7 @@ theorem step_plain {t : Nat} {a : Activation} {x : WAct} {s' : store} {f' : fram
     rw [hent.r] at h1 h1' h3
     exact ⟨h1, h1', g, h2, h3, .trans (.single ⟨f, a1, hf, rfl⟩) h4⟩
   refine ⟨p', W, by rw [own_setR]; exact hS, ?_, ?_, fun _ => ⟨by rw [ht]; simp, by rw [setTop_stk ht]; simp, mea_child hent rfl rfl (by show (rs (some t)).r.hold = _; rw [hent.r]) ⟨f, a1, hf, rfl⟩⟩⟩
-  · refine ps_next h ht hev rfl hwC (lenC_mems eC hLC) (datC_mems eC hDC) hOC (hVC p' rfl rfl) rfl rfl (fun _ => rfl) (fun ι b k q v hq => ?_) ?_ (fun ι y cb g hreg hv hb => ?_) ?_
+  · refine ps_next h ht hev rfl hwC (lenC_mems eC hLC) (datC_mems eC hDC) hOC (hVC p' rfl rfl) rfl rfl ⟨rfl, fun _ _ => ⟨rfl, rfl⟩⟩ (fun _ => rfl) (fun ι b k q v hq => ?_) ?_ (fun ι y cb g hreg hv hb => ?_) ?_
     · obtain ⟨h1, h2⟩ := h.wri ι b k q v hq
       exact ⟨(shr_mems eC).2 ((shr_virt hV').1 ((hshr b).2 (hVw.shr.2 h1))), h2⟩
     · obtain ⟨σ, sts, h1, h2, h3, h4⟩ := h.lin
