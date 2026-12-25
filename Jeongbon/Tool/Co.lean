@@ -47,7 +47,7 @@ elab "co_step " h:ident xs:(ppSpace colGt term:max)* : tactic => do
   let (r, W, d, _) ← findOn
   withMainContext do
     let r ← Term.exprToSyntax r; let W ← Term.exprToSyntax W; let d ← Term.exprToSyntax d
-    evalTactic (← `(tactic| hw_step ($h _ $r (by co_same) (by co_same) $W $d $xs*)))
+    evalTactic (← `(tactic| hw_step ($h _ $r (by co_same) (by co_same) (by co_same) $W $d $xs*)))
 
 /-- 돌아온 뒤의 증명을 import의 의무 안으로 넣는다 -/
 macro "co_k" : tactic => `(tactic| (
@@ -60,7 +60,7 @@ elab "co_imp " h:ident : tactic => do
   let (r, W, d, on) ← findOn
   withMainContext do
     let r ← Term.exprToSyntax r; let W ← Term.exprToSyntax W; let d ← Term.exprToSyntax d; let on ← Term.exprToSyntax on
-    evalTactic (← `(tactic| hw_stepk (co_k) ($h _ $r (by co_same) (by co_same) $W $d ?_)))
+    evalTactic (← `(tactic| hw_stepk (co_k) ($h _ $r (by co_same) (by co_same) (by co_same) $W $d ?_)))
     evalTactic (← `(tactic| (try refine ⟨by first | assumption | io_mem, $on, _, rfl, ?_⟩)))
     evalTactic (← `(tactic| intro hSt))
     evalTactic (← `(tactic| dsimp only [ImpOk, impCanon, uval, List.reverse_nil, List.reverse_cons, List.nil_append, List.cons_append]))
@@ -91,7 +91,7 @@ elab_rules : tactic
 /-- import의 답을 받아 돌아온다 -/
 macro "co_back" : tactic => `(tactic| (
   refine ⟨by first | exact False.elim | assumption | (intro h; simp_all; done), ?_⟩
-  rintro vs1 hc1 - wd1 d1 hF1 hd1 hOn1 - - hz1
+  rintro vs1 hc1 - wd1 d1 hF1 hd1 hOn1 - - - hz1
   (first | (have e1 := carr1 hc1; subst e1) | (have e1 := carr0 hc1; subst e1) | (cases ‹∀ vs, CarriesAll _ vs → vs = _› _ hc1) | skip)
   (try dsimp only [one, List.zipWith_cons_cons, List.zipWith_nil_left, List.zipWith_nil_right, i32c] at *)
   hw_flat))
@@ -103,10 +103,11 @@ elab "co_end" : tactic => do
     let r ← Term.exprToSyntax r; let W ← Term.exprToSyntax W; let d ← Term.exprToSyntax d; let on ← Term.exprToSyntax on
     evalTactic (← `(tactic| hw_end))
     evalTactic (← `(tactic| try (refine And.intro ?hF ?hG; case hF => (first | rfl | assumption | io_mem))))
-    evalTactic (← `(tactic| refine Exists.intro $r (Exists.intro $W (Exists.intro $d (And.intro ?hd (And.intro $on (And.intro ?he1 (And.intro ?he2 ?_))))))))
+    evalTactic (← `(tactic| refine Exists.intro $r (Exists.intro $W (Exists.intro $d (And.intro ?hd (And.intro $on (And.intro ?he1 (And.intro ?he2 (And.intro ?he3 ?_)))))))))
     evalTactic (← `(tactic| case hd => (first | exact id | assumption | (intro h; simp_all; done))))
     evalTactic (← `(tactic| case he1 => co_same))
     evalTactic (← `(tactic| case he2 => co_same))
+    evalTactic (← `(tactic| case he3 => co_same))
 
 /-- 목표 `CoreC …`를 코어 export의 계약으로: `co_call at_<export> c_<함수> 인자…`. 남는 목표는 사전조건과 돌아온 뒤이다.
 문맥에 `I`와 `hN`이, 이름공간에 `kok`이 있어야 한다. -/
@@ -116,7 +117,7 @@ elab "co_call " a:ident c:ident xs:(ppSpace colGt term:max)* : tactic => withMai
   let n := t.getAppNumArgs
   let W ← Term.exprToSyntax (t.getArg! (n - 3)); let r ← Term.exprToSyntax (t.getArg! (n - 4))
   let I := mkIdent `I; let hN := mkIdent `hN; let kok := mkIdent `kok
-  evalTactic (← `(tactic| refine core_con rfl ($a $I _) (Nat.le_of_ble_eq_true rfl) (fun hs d => $c $I $hN hs.2.2 hs.1 ($kok $I $hN) $r $r rfl rfl $W d $xs*) (fun hSt hA => ?pre) ?post))
+  evalTactic (← `(tactic| refine core_con rfl ($a $I _) (Nat.le_of_ble_eq_true rfl) (fun hs d => $c $I $hN hs.2.2 hs.1 ($kok $I $hN) $r $r rfl rfl rfl $W d $xs*) (fun hSt hA => ?pre) ?post))
 
 end Jeongbon.Assemble.React
 
@@ -174,10 +175,10 @@ elab_rules : command
     let prog := mkIdent (ns ++ `prog)
     let fs := id "fs"; let m := id "m"; let S := id "S"; let args := id "args"; let W := id "W"
     let S' := id "S'"; let vs := id "vs"; let W' := id "W'"; let I := id "I"; let T := id "T"; let ι := id "ι"; let names := id "names"; let tys := id "tys"
-    let r := id "r"; let r' := id "r'"; let r0 := id "_r0"; let dd := id "_d"; let hK := id "hK"; let wd := id "wd"; let On := id "hOn"; let hr := id "_hr"; let he := id "_he"
+    let r := id "r"; let r' := id "r'"; let r0 := id "_r0"; let dd := id "_d"; let hK := id "hK"; let wd := id "wd"; let On := id "hOn"; let hr := id "_hr"; let he := id "_he"; let hm := id "_hme"
     let Gh := mkIdent (ns ++ `Gh); let Inv := mkIdent (ns ++ `Inv); let Kt := mkIdent (ns ++ `Kt)
     let E ← `(Env0.mk $I $prog $fs $tys $names $m)
-    let host ← `(hostOf $E (stdS $E ($Kt $fs $m) ($Inv $m)) (SX $E (stdS $E ($Kt $fs $m) ($Inv $m))) (($r0).task + 2) ($r0).ex.canon $T)
+    let host ← `(hostOf $E (stdS $E ($Kt $fs $m) ($Inv $m)) (SX $E (stdS $E ($Kt $fs $m) ($Inv $m))) (CS.a $r0) ($r0).ex.canon $T)
     let a := id "a"; let d := id "d"; let hd := id "_hd"; let hF := id "_hF"; let hmod := id "_hmod"; let hz := id "hz"
     let ims ← importsOf prog
     let mut height := 0
@@ -229,18 +230,18 @@ elab_rules : command
     let k := sig.params.length; let rn := sig.results.length
     let con ← `(HCon $I $host $names $T $(quote (height + 1)) $a $(quote k) $(quote rn)
       (fun $wd $S $args => ($S).FUNCS = $fs ∧ On $E ($Kt $fs $m) $r $W $dd $wd ∧ $p)
-      (fun _ $S $args $wd $S' $vs => ($S').FUNCS = $fs ∧ Exists fun ($r' : CS) => Exists fun ($W' : CW $prog (WT $Gh)) => ∃ d' : Bool, (d' = true → $dd = true) ∧ On $E ($Kt $fs $m) $r' $W' d' $wd ∧ ($r').task = ($r).task ∧ ($r').ex = ($r).ex ∧ $q))
+      (fun _ $S $args $wd $S' $vs => ($S').FUNCS = $fs ∧ Exists fun ($r' : CS) => Exists fun ($W' : CW $prog (WT $Gh)) => ∃ d' : Bool, (d' = true → $dd = true) ∧ On $E ($Kt $fs $m) $r' $W' d' $wd ∧ ($r').task = ($r).task ∧ ($r').ex = ($r).ex ∧ ($r').me = ($r).me ∧ $q))
     let con ← if bs.isEmpty then pure con else `(∀ $bs*, $con)
     elabCommand (← `(command| set_option linter.unusedVariables false in
       def $(i `Con) ($I : Impl) ($names : Nat → Option String) ($fs : List funcinst) ($m : moduleinst) ($tys : List (List valtype × List valtype)) ($T : Prop) ($a : addr) : Prop :=
-        ∀ ($r0 $r : CS) ($hr : ($r).task = ($r0).task) ($he : ($r).ex = ($r0).ex) ($W : CW $prog (WT $Gh)) ($dd : Bool), $con))
+        ∀ ($r0 $r : CS) ($hr : ($r).task = ($r0).task) ($he : ($r).ex = ($r0).ex) ($hm : ($r).me = ($r0).me) ($W : CW $prog (WT $Gh)) ($dd : Bool), $con))
     let intr ← if xs.isEmpty then `(tactic| skip) else `(tactic| intro $[$xs]*)
     let as := (Array.range nCal).map fun j => id s!"a{j}"
     let simpEqs ← if eqs.isEmpty then `(tactic| skip) else `(tactic| (try simp only [$[$eqs:ident],*] at *))
     let body : Array (TSyntax `tactic) := #[
       ← `(tactic| obtain ⟨$(id "fi"), $(id "_hfa"), $hmod, $hF⟩ := $hF),
       ← `(tactic| dsimp only [$(mkIdent (n ++ `sig)):ident] at $hF:ident)] ++ pre ++ #[
-      ← `(tactic| unfold $(mkIdent (n ++ `Con))), ← `(tactic| intro $r0 $r $hr $he $W $dd), intr,
+      ← `(tactic| unfold $(mkIdent (n ++ `Con))), ← `(tactic| intro $r0 $r $hr $he $hm $W $dd), intr,
       ← `(tactic| refine hcon_of_body $hF rfl rfl (fun _ _ _ h => h.1 ▸ $(id "_hfa")) ?_),
       ← `(tactic| rintro $wd:ident $S:ident $args:ident $d:ident ⟨_hfs, $On:ident, $(id "_hpre")⟩ - $hd:ident $hz:ident),
       ← `(tactic| subst _hfs)] ++ post ++ #[
