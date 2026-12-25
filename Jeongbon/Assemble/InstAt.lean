@@ -1,5 +1,6 @@
 import Jeongbon.Assemble.Verify
 import Jeongbon.Assemble.ParDef
+import Jeongbon.Rules.Tab
 
 /-!
 # 어느 저장소에서나의 인스턴스화 (무신뢰, design.md 8.12 스레드마다의 인스턴스)
@@ -45,6 +46,7 @@ def iM (A : store) (m : module) : moduleinst := (iF A m).MODULE
 
 def memsOf : module → List mem | .MODULE _ _ _ _ (list.«%» x) _ _ _ _ _ _ => x
 def globalsOf : module → List global | .MODULE _ _ _ (list.«%» x) _ _ _ _ _ _ _ => x
+def datasOf : module → List data | .MODULE _ _ _ _ _ _ _ (list.«%» x) _ _ _ => x
 def exportsOf : module → List «export» | .MODULE _ _ _ _ _ _ _ _ _ _ (list.«%» x) => x
 
 /-- 함수마다의 타입 (모듈 문법에서) -/
@@ -178,6 +180,7 @@ structure IShape (m : module) (A : store) : Prop where
   own : OwnS (iM A m) (iS A m)
   exps : ∀ e ∈ (iM A m).EXPORTS, ∀ fa, e.ADDR = .FUNC fa → ∃ x, «export».EXPORT e.NAME (.FUNC x) ∈ exportsOf m ∧ fa = A.FUNCS.length + x.1
   glob : ∀ (j : Nat) (g : global) (v : val), (globalsOf m)[j]? = some g → cval [] (gexpr g) = some v → sgval (iS A m) (iM A m) (.«%» j) = some v
+  data : ∀ (j : Nat) (d : data), (datasOf m)[j]? = some d → sdbytes (iS A m) (iM A m) (.«%» j) = dbytes d
 
 theorem cval_nil {fa : List Nat} {e : expr} {v : val} (h : cval [] e = some v) : cval fa e = some v := by
   unfold cval at h ⊢
@@ -222,6 +225,7 @@ theorem ishape {m : module} {A : store} (h : (cinst A ix1 m).isSome = true) (hb 
         (list.«%» elems) start (list.«%» exports) = m at *
     have hfs : funcsOf m = funcs := by rw [← hgm]; rfl
     have hgs : globalsOf m = globals := by rw [← hgm]; rfl
+    have hds : datasOf m = datas := by rw [← hgm]; rfl
     have hes : exportsOf m = exports := by rw [← hgm]; rfl
     clear hgm
     have eS : iS A m = (match iC A m with | .«%;%» (.«%;%» s _) _ => s) := rfl
@@ -244,7 +248,7 @@ theorem ishape {m : module} {A : store} (h : (cinst A ix1 m).isSome = true) (hb 
       exact ⟨((t, fcode f), _), List.getElem?_zip_eq_some.2 ⟨List.getElem?_zip_eq_some.2 ⟨ht, by simp [hf]⟩, by rw [List.getElem?_replicate, if_pos hk]; rfl⟩, rfl⟩
     have eFn : (iM A m).FUNCS = addrs A.FUNCS.length funcs.length := by rw [eM]; rfl
     have hfa : ∀ a ∈ addrs A.FUNCS.length funcs.length, a ∈ (iM A m).FUNCS := by rw [eFn]; exact fun _ h => h
-    refine { hsome := hc0, frame := by unfold iM; rw [eF], app := ?_, new := ?_, rng := ?_, mems := by rw [eM]; rfl, funcs := by rw [hfs]; exact eFn, globs := by rw [eM]; exact addrs_nodup _ _, func := ?_, own := ?_, exps := ?_, glob := ?_ }
+    refine { hsome := hc0, frame := by unfold iM; rw [eF], app := ?_, new := ?_, rng := ?_, mems := by rw [eM]; rfl, funcs := by rw [hfs]; exact eFn, globs := by rw [eM]; exact addrs_nodup _ _, func := ?_, own := ?_, exps := ?_, glob := ?_, data := ?_ }
     · rw [eS]
       simp only [storeOf, tempGlobals, List.map_nil, List.append_nil, List.append_assoc]
       exact ⟨rfl, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, ⟨_, rfl⟩, rfl, rfl, rfl⟩
@@ -325,6 +329,14 @@ theorem ishape {m : module} {A : store} (h : (cinst A ix1 m).isSome = true) (hb 
       rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
       simp only [List.getElem?_map, Option.map_map, Option.map_eq_some_iff]
       exact ⟨(t, v), List.getElem?_zip_eq_some.2 ⟨ht, hw⟩, rfl⟩
+    · intro j d hd
+      rw [hds] at hd
+      have hj := (List.getElem?_eq_some_iff.mp hd).1
+      unfold sdbytes
+      rw [eM, eS]
+      simp only [uval, addrs_get hj, storeOf, bind, Option.bind_some]
+      rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
+      simp [hd]
 
 /-! ## 링크는 실패하지 않는다 -/
 

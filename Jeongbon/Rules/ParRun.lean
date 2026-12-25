@@ -262,6 +262,22 @@ theorem tw_own_cas {e v : Nat} (hS : store.wf S0) (hF : frame.wf F) (hl : WfL l)
     rw [putB_id (by rw [hsl]; exact hb)]
     exact fun _ => no h1
 
+/-- 자기 것에 읽고 고쳐 쓰기 -/
+theorem tw_own_rmw {v : Nat} {op : atomicop} (hS : store.wf S0) (hF : frame.wf F) (hl : WfL l) (hx : maddr g x = some a) (hs : AtS t so ao k m)
+    (hfo : focus F l = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.RMW» t so op x ao, k'))
+    (hv : v < 2 ^ wd t) (hsh : Shr S0 a) (hb : m + uval ao.OFFSET + k ≤ (smbytes S0 g.MODULE x).length)
+    (hπ : ∀ i, inY ⟨a, m + uval ao.OFFSET, k⟩ i → r.π (a, i) = some 1)
+    (hd : ∀ v, sdepth (k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t v)])) ≤ S.depth)
+    (ok : state.wf (.«%;%» (smemSet S0 g.MODULE x (m + uval ao.OFFSET) (leb k (aop t op (sld k S0 g.MODULE x (m + uval ao.OFFSET)) v))) F) →
+      TW S I K busy kp Φ c r (.«%;%» (smemSet S0 g.MODULE x (m + uval ao.OFFSET) (leb k (aop t op (sld k S0 g.MODULE x (m + uval ao.OFFSET)) v))) F)
+        (k' (V0 ++ [.CONST (Inn.to_numtype t) (cn t (sld k S0 g.MODULE x (m + uval ao.OFFSET)))]))) :
+    TW S I K busy kp Φ c r (.«%;%» S0 F) l := by
+  rw [smbytes_bytesOf hx] at hb
+  refine tw_own (atF_rmw hF hl hx hs hfo hv) hS hF hsh hb hπ (hd _) ?_
+  simp only [sld_slice hx]
+  rw [← smemSet_putB hx (by rw [leb_length]; exact hb) (by rw [leb_length]; exact hs.pos)]
+  exact ok
+
 /-- 자기 것에 원자 쓰기 -/
 theorem tw_own_store {v : Nat} (hS : store.wf S0) (hF : frame.wf F) (hl : WfL l) (hx : maddr g x = some a) (hs : AtS t so ao k m)
     (hfo : focus F l = some (g, V0 ++ [.CONST .I32 (uN.«%» m), .CONST (Inn.to_numtype t) (cn t v)], .«ATOMIC.STORE» t so x ao, k'))

@@ -1,6 +1,9 @@
 import Jeongbon.Rules.ParFn
 import Jeongbon.Rules.Word
 import Jeongbon.Rules.Tab
+import Jeongbon.Rules.InitMem
+import Jeongbon.Elab.Tab
+import Jeongbon.Rules.Room
 import Jeongbon.Elab.Infer
 
 /-!
@@ -255,6 +258,9 @@ macro_rules
       | (with_reducible refine shr_of ?_; (try simp only [shr_smemSet, shr_sgSet]); assumption)
       | (intro _i _hi; refine acc_rt (mem_x0 (by assumption)) ?_; tw_pi; done))
 
+macro_rules
+  | `(tactic| wpe_ext «MEMORY.INIT») => `(tactic| (refine wp_minit_e (i := ?i) (j := ?j) (n := ?n) ?hops (by wpe_hook) ?hP ?hA ?_ ?_ ?_ ?_ ?_ ?_ ?h0 ?h1 ?_ ?h3 ?hk; (case hops => wpe_ops); (case hP => (try dsimp only); wpe_hook); (case hA => wpe_hook); (case h0 => wpe_trng); (case h1 => wpe_trng); (case h3 => first | assumption | wpe_trng); (case' hk => wpe_tin)))
+
 /-! ## 원자 명령의 규칙을 고르는 전술 -/
 
 open Lean Meta Elab Tactic in
@@ -428,6 +434,23 @@ elab "tw_shared " W:term : tactic => withMainContext do
     any_goals (tw_flat))))
 
 open Lean Meta Elab Tactic in
+/-- 자리를 나누어 주는 단어(`RoomAt`)에서 번호를 받는 원자 명령 하나. 남는 목표 `ok`: 읽은 번호 `w`에서 다음 상태를 정하고, 그 사이의 칸을 갖고 이어 간다.
+`πP`(그 칸들을 아직 갖고 있지 않다)와 `hDin`(칸들이 메모리 안이다)은 저절로 닫히지 않으면 남는다. -/
+elab "tw_room " W:term : tactic => withMainContext do
+  evalTactic (← `(tactic| wpe_flat))
+  let v ← twAtV
+  evalTactic (← `(tactic| (
+    apply tw_room $W $v (by assumption) (by assumption) ?hx ?hkn ?hsh ?hb ?πy ?πs ?πP ?hDin ?hd ?ok
+    case' πP => skip
+    case' hDin => skip
+    case hfo => tw_focus
+    case hk' => exact fun _ => rfl
+    all_goals (try dsimp only [uval])
+    case hkn => first | with_reducible assumption | rfl | assumption
+    any_goals (tw_is_side; tw_side)
+    any_goals (tw_flat))))
+
+open Lean Meta Elab Tactic in
 /-- 락 단어에서 `memory.atomic.wait32`. 남는 목표: `ne`(값이 달라 바로 돌아옴), `woke`(깨어남, 빚을 진다), `late`(제한 시간이 지남; 제한이 없으면 저절로 닫힌다). -/
 elab "tw_wait " L:term : tactic => withMainContext do
   evalTactic (← `(tactic| wpe_flat))
@@ -537,6 +560,9 @@ elab "tw_own_step" : tactic => withMainContext do
     evalTactic (← `(tactic| apply tw_own_cas (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (e := $(nums[1]!)) (v := $(nums[2]!)) (store_of_wf (by assumption))))
   else if n == ``instr.«ATOMIC.STORE» then
     evalTactic (← `(tactic| apply tw_own_store (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!)) (store_of_wf (by assumption))))
+  else if n == ``instr.«ATOMIC.RMW» then
+    let op ← Term.exprToSyntax (← twOp)
+    evalTactic (← `(tactic| apply tw_own_rmw (op := $op) (so := $so) (V0 := $v0) (t := $t) (x := $x) (ao := $ao) (k := $k) (m := $(nums[0]!)) (v := $(nums[1]!)) (store_of_wf (by assumption))))
   else if n == ``instr.«MEMORY.ATOMIC.NOTIFY» then
     evalTactic (← `(tactic| apply tw_wake (pay := none) (V0 := $v0) (x := $x) (ao := $ao) (m := $(nums[0]!)) (kk := $(nums[1]!))))
   else throwError "tw_own_step: 규칙이 없는 명령 {n}"
