@@ -30,7 +30,7 @@ variable {G : Type} [RA G] {WS : (Nat → Option (Actor × WAct)) → Nat → Wo
 
 /-- 불변식 `ι`를 등록한 세계 -/
 def World.add (W : World G) (ι : Nat) (p : ILoc × Nat) (ri : SHeap) (gi : G) (ki : Know) : World G :=
-  { reg := upd W.reg ι (some p), ri := upd W.ri ι ri, gi := upd W.gi ι gi, ki := upd W.ki ι ki }
+  { reg := upd W.reg ι (some p), ri := upd W.ri ι ri, gi := upd W.gi ι gi, ki := upd W.ki ι ki, anc := W.anc }
 
 /-- 칸들이 `h`에서 왔다: 값이 같다 -/
 def FromH (h h' : SHeap) : Prop := ∀ a k q v, h' (a, k) = .own q v → ∃ q0, h (a, k) = .own q0 v
@@ -43,7 +43,7 @@ theorem fromH_none {h h' : SHeap} (hf : FromH h h') (hv : RA.valid h') {a k : Na
 
 /-- **불변식 만들기** -/
 theorem siw_create (hs : SIw WS acts n rs W) {p : Nat} (hL : LastOf acts n (some t) p) {ι : Nat} {y : ILoc}
-    (hnew : W.reg ι = none) (hri0 : W.ri ι = RA.unit) (hgi0 : W.gi ι = RA.unit)
+    (hnew : W.reg ι = none) (hanc0 : W.anc ι = none) (hri0 : W.ri ι = RA.unit) (hgi0 : W.gi ι = RA.unit)
     {h' ri : SHeap} {ki : Know} {g' gi : G}
     (hfull : ∀ k, inY y k → ∃ v, (rs (some t)).heap (y.a, k) = .own 1 v)
     (hh : Upd (rs (some t)).heap (h' ⊙ ri)) (hg : Upd (rs (some t)).ghost (g' ⊙ gi))
@@ -87,7 +87,12 @@ theorem siw_create (hs : SIw WS acts n rs W) {p : Nat} (hL : LastOf acts n (some
     · omega
     · have := hbTo_lt h; omega
   have rchO : ∀ {j ι'}, ι' ≠ ι → RchI acts n W j ι' → RchI acts n W' j ι' := by
-    rintro j ι' hne ⟨y', c', h1, h2⟩; exact ⟨y', c', by rw [hregO ι' hne]; exact h1, h2⟩
+    rintro j ι' hne (⟨y', c', h1, h2⟩ | h1)
+    · exact .inl ⟨y', c', by rw [hregO ι' hne]; exact h1, h2⟩
+    · exact .inr h1
+  have hpl : ∀ ι' w, W'.anc ι' = some w → W'.reg ι' = none := fun ι' w hw => by
+    have hw : W.anc ι' = some w := hw
+    rw [hregO ι' (fun e => by rw [e, hanc0] at hw; cases hw)]; exact hs.pool ι' w hw
   have hriO : ∀ ι', ι' ≠ ι → W'.ri ι' = W.ri ι' := fun ι' h => by simp [W', World.add, upd, h]
   have hriI : W'.ri ι = ri := by simp [W', World.add, upd]
   have hkiO : ∀ ι', ι' ≠ ι → W'.ki ι' = W.ki ι' := fun ι' h => by simp [W', World.add, upd, h]
@@ -120,7 +125,7 @@ theorem siw_create (hs : SIw WS acts n rs W) {p : Nat} (hL : LastOf acts n (some
     · have hnt : ¬ Reach acts n j (some t) := by
         rcases hb with h | h
         · exact hLr _ h
-        · exact fun hr => hMr ι h ⟨y, p, hregI, p, hanc, reachp j hr⟩
+        · exact fun hr => hMr ι h (.inl ⟨y, p, hregI, p, hanc, reachp j hr⟩)
       have hc := hs.cov j eJ x a k hj he hx hk hi (some t :: L.erase (some t)) (M.erase ι)
         (List.nodup_cons.2 ⟨hLn.not_mem_erase, hLn.erase _⟩) (hMn.erase _)
         (fun u hu => by
@@ -143,7 +148,7 @@ theorem siw_create (hs : SIw WS acts n rs W) {p : Nat} (hL : LastOf acts n (some
     obtain ⟨v, hv⟩ := hfull k h4
     have := (hs.excl ι2 y2 c2 h1 k h2).1 (some t)
     rw [h3, hv] at this; cases this
-  refine ⟨hs.none, hs.lenOk, hcomp, own_of_cov hcov hcomp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hcov, hws⟩
+  refine ⟨hs.none, hs.lenOk, hcomp, own_of_cov hcov hcomp, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hcov, hws, hpl⟩
   · -- know
     intro u ι' q hk
     by_cases hu : u = some t
@@ -161,7 +166,7 @@ theorem siw_create (hs : SIw WS acts n rs W) {p : Nat} (hL : LastOf acts n (some
       exact ⟨hregU ι' q h1, h2⟩
   · -- atom
     intro ι' y' c' hreg
-    refine ⟨?_, ownInv_of_cov hcov hcomp hreg, ?_⟩
+    refine ⟨?_, ownInv_of_cov hcov hcomp hreg (hpl ι'), ?_⟩
     · by_cases hι : ι' = ι
       · subst hι; rw [hregI] at hreg; cases hreg
         refine ⟨hpn, fun j e x hj he hx ⟨k, hk, hin⟩ => ?_⟩
