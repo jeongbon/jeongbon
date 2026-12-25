@@ -32,7 +32,7 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
     refine run_give (c1 := Ch j n none [] g h) (d' := ()) (v := .stream) (l1 := some ⟨n, [], none, false⟩) (x' := none) (r := cs _r0.task) ho (hW1.permH (List.Perm.swap ..)) rfl (st := true) (ty := some .u32) (rts := [.stream (some .u32)]) ⟨rfl, rfl⟩
       (show ValType.beqList [.stream (some .u32)] [.stream (some .u32)] = true by simp [ValType.beqList, ValType.beqOpt, ValType.beq]) rfl ⟨rfl, rfl, rfl⟩ rfl rfl rfl rfl .id (sOut_give (mk := id) (by simp [ValType.beqOpt, ValType.beq])) ?hok (fun _ => id) (gds1 fun _ => ch_ok) ?hk
     case hok =>
-      intro calls f hc -
+      intro calls f hc _
       refine ⟨by show (calls (_r0.task + 1)).isSome = true; rw [hc]; rfl, ?_⟩
       show (match calls (_r0.task + 1) with | some n => _ | none => _) = _
       rw [hc]
