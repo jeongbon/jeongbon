@@ -78,6 +78,7 @@ theorem cfok : CfOk K (cf I F tys names m) where
   nw _ _ _ := ⟨fun _ _ h => h, fun _ _ _ _ h => h.elim⟩
   os _ calls _ := by rintro _ ⟨g, h, rfl⟩; exact ⟨fun _ _ _ _ h => h.1, fun N => sOutD_ok (fun _ _ => trivial) (sol calls) N⟩
   trap h := by cases h
+  fk _ _ h := h.elim
   cxl _ _ _ _ h := h
   exps nm e h := by obtain ⟨-, rfl⟩ := only h; exact ⟨rfl, rfl, ⟨_, rfl⟩, by decide, by intro t ht; obtain rfl := List.mem_singleton.mp ht; exact .inl rfl⟩
   argA := by rintro _ l x y t ⟨g, h, rfl⟩ ⟨-, h1, -⟩ - - - h2; rw [h1] at h2; cases h2

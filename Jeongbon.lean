@@ -310,5 +310,6 @@ import Jeongbon.Assemble.ReactNR
 import Jeongbon.Assemble.ReactNO
 import Jeongbon.Assemble.ReactNE
 import Jeongbon.Assemble.ReactNK
+import Jeongbon.Assemble.ReactNA
 import Jeongbon.Lib.AbiScalar
 import Jeongbon.Tool.Co

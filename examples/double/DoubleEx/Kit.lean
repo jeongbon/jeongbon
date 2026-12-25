@@ -221,6 +221,7 @@ theorem cfok : CfOk K (cf I F tys names m) where
     · exact ⟨fun _ _ _ _ h => h.1, fun N => cGone_ok⟩
     · exact ⟨fun _ _ _ _ h => h.1, fun N => sOutD_ok hJ (sol calls o e rcv fin) N⟩
   trap h := by cases h
+  fk _ _ h := h.elim
   cxl _ _ _ _ h := h
   exps nm e h := by obtain ⟨-, rfl⟩ := only h; exact ⟨rfl, rfl, ⟨_, rfl⟩, by decide, by intro t ht; obtain rfl := List.mem_singleton.mp ht; exact .inr ⟨_, .inl rfl⟩⟩
   argA := by

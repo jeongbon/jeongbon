@@ -17,7 +17,7 @@ jb_co CountEx.Fn._async_lift_count (t n : Nat)
     have ho := cfok (K := Kt S.FUNCS m) (I := I) (F := S.FUNCS) (tys := tys) (names := names) (m := m)
     hw_go
     co_imp c__stream_new_0_count
-    refine run_new (c' := fun g h i j => Ch j n (some i) [] g h) ho hW (.inr (show 0 + 1 < TMAX by decide)) (fun _ _ _ _ => ⟨rfl, rfl, .nil, sOut_born ⟨0, Nat.zero_le _, rfl⟩⟩) (fun _ _ _ _ => ch_ok) ?_
+    refine run_new (c' := fun g h i j => Ch j n (some i) [] g h) ho hW (.inr ⟨rfl, show 0 + 1 < TMAX by decide⟩) (fun _ _ _ _ => ⟨rfl, rfl, .nil, sOut_born ⟨0, Nat.zero_le _, rfl⟩⟩) (fun _ _ _ _ => ch_ok) ?_
     intro g h i j W1 hgh hi0 hi hj0 hj hij hW1
     obtain ⟨e, he, he0, e1, e2⟩ := ends_eq hi hj
     try rw [he]

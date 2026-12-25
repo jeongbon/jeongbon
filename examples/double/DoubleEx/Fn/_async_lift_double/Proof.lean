@@ -36,7 +36,7 @@ jb_co DoubleEx.Fn._async_lift_double (t o e i : Nat)
     have gIO : ∀ {j g h : Nat} {fin gone : Bool} {rcv sent : List Val}, Gds (Kt S.FUNCS m) (cf I S.FUNCS tys names m) () (fun _ => Mem m) [] [ChO o e j none fin gone rcv sent g h, ChI o e i fin rcv] := Gds.cons (fun _ _ => good_out) (Gds.cons (fun _ _ => good_in) gds0)
     hw_go
     co_imp c__stream_new_1_double
-    refine run_new (c' := fun g h k j => ChO o e j (some k) false false [] [] g h) ho hW (.inr (show 1 + 1 < TMAX by decide))
+    refine run_new (c' := fun g h k j => ChO o e j (some k) false false [] [] g h) ho hW (.inr ⟨rfl, show 1 + 1 < TMAX by decide⟩)
       (fun _ _ _ _ => ⟨rfl, rfl, fun p hp => ?hl, sOut_born ⟨rfl, List.nil_prefix⟩⟩) (fun _ _ _ _ => good_out) ?_
     case hl =>
       obtain rfl := List.mem_singleton.mp hp

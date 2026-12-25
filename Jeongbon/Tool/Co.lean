@@ -1,6 +1,6 @@
 import Jeongbon.Tool.Io
 import Jeongbon.Assemble.ReactX
-import Jeongbon.Assemble.ReactNK
+import Jeongbon.Assemble.ReactNA
 
 /-!
 # 상태와 import가 있는 성분의 코어 함수 (무신뢰, design.md 8.12.1)

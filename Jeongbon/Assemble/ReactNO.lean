@@ -31,7 +31,7 @@ theorem Bk.gds (h : Bk K cf d m ex [(t, rs)] Q calls Wb) : Gds K cf d m rs.pr rs
 /-- 도는 호출이 가진 것과 공유 상태를 바꾼다 -/
 theorem Bk.res (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (hk : Hk (rs'.hs ++ (Q.map kv).flatMap (·.2.hs)) Wb'.V.hd Wb'.V.n) (sk : Sk (rs'.ws ++ (Q.map kv).flatMap (·.2.ws)) Wb'.V.ob)
     (x1 : calls' (t + 1) = rs'.x) (x2 : ∀ u, u ≠ t + 1 → calls' u = calls u) (p1 : Wb'.V.pr t = rs'.pr) (p2 : ∀ u, u ≠ t → Wb'.V.pr u = Wb.V.pr u)
-    (hL : Wb'.L = Wb.L) (hnt : Wb'.nt = Wb.nt) (hex : Wb'.ex = Wb.ex) (hq : Wb'.V.nb = Wb.V.nb ∧ Wb'.V.bp = Wb.V.bp ∧ Wb'.V.cq = Wb.V.cq) (hd : ∀ f, cf.Fk d f → cf.Fk d' f) (hg : Gds K cf d' m' rs'.pr rs'.cs) :
+    (hL : Wb'.L = Wb.L) (hnt : Wb'.nt = Wb.nt) (hex : Wb'.ex = Wb.ex) (hq : Wb'.V.nb = Wb.V.nb ∧ Wb'.V.bp = Wb.V.bp ∧ Wb'.V.cq = Wb.V.cq) (hd : ∀ f ∈ Q, cf.Fk d f → cf.Fk d' f) (hg : Gds K cf d' m' rs'.pr rs'.cs) :
     Bk K cf d' m' (some (t + 2)) [(t, rs')] Q calls' Wb' := by
   have ht : ∀ a ∈ Q.map kv, a.1 ≠ t := by
     intro a ha; obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ha; exact h.nin hf
@@ -55,8 +55,8 @@ theorem Bk.res (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (hk : Hk (r
     split at h2
     · exact h2
     · exact (h.nin hf (by simpa using h2.1.symm)).elim
-    · exact ⟨h2.1, hd _ h2.2.1, h2.2.2⟩
-    · exact ⟨h2.1, hd _ h2.2⟩
+    · exact ⟨h2.1, hd _ hf h2.2.1, h2.2.2⟩
+    · exact ⟨h2.1, hd _ hf h2.2⟩
     · exact h2
   · intro a ha c hc
     obtain rfl := List.mem_singleton.mp ha
@@ -64,7 +64,7 @@ theorem Bk.res (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (hk : Hk (r
 
 /-- 채널과 메모리의 사실만 바꾼다 -/
 theorem Bk.chan (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) {cs : List (Chan Λ)} (hg : Gds K cf d m' rs.pr cs) : Bk K cf d m' (some (t + 2)) [(t, { rs with cs := cs })] Q calls Wb :=
-  h.res (rs' := { rs with cs := cs }) h.hk h.sk (h.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) hg
+  h.res (rs' := { rs with cs := cs }) h.hk h.sk (h.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) hg
 
 theorem Bk.hd1 (h : Bk K cf d m ex [(t, rs)] Q calls Wb) : ∀ p ∈ rs.hs, Wb.V.hd p.1 = some p.2 := fun p hp => h.hk.at_ p (List.mem_append_left _ hp)
 
@@ -86,12 +86,24 @@ theorem Run.perm (h : Run K cf d m t rs W s) {cs : List (Chan Λ)} (hp : rs.cs.P
 /-- 핸들의 순서를 바꾼다 -/
 theorem Run.permH (h : Run K cf d m t rs W s) {hs : List (Nat × Nat)} (hp : rs.hs.Perm hs) : Run K cf d m t { rs with hs := hs } W s := by
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
-  exact ⟨Q, calls, Wb, h1.res (rs' := { rs with hs := hs }) (h1.hk.perm (hp.append_right _)) h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) h1.gds, h2⟩
+  exact ⟨Q, calls, Wb, h1.res (rs' := { rs with hs := hs }) (h1.hk.perm (hp.append_right _)) h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) h1.gds, h2⟩
 
-/-- 공유 상태를 바꾼다. 명세의 상태는 그대로여야 한다 -/
-theorem Run.dat (h : Run K cf d m t rs W s) (hs : ∀ calls f, cf.sts d calls f = cf.sts d' calls f) (hd : ∀ f, cf.Fk d f → cf.Fk d' f) (hg : Gds K cf d' m rs.pr rs.cs) : Run K cf d' m t rs W s := by
+/-- 공유 상태를 바꾼다. 명세의 상태는 그대로여야 한다. 자는 다른 호출은 이 호출과 채널을 나누지 않는다 -/
+theorem Run.dat (h : Run K cf d m t rs W s) (hs : ∀ calls f, cf.sts d calls f = cf.sts d' calls f) (hd : ∀ f, f.r.task ≠ t → (∀ c ∈ rs.cs, ∀ c' ∈ f.g.rs.cs, c.b ≠ c'.b) → cf.Fk d f → cf.Fk d' f) (hg : Gds K cf d' m rs.pr rs.cs) : Run K cf d' m t rs W s := by
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
-  refine ⟨Q, calls, Wb, h1.res (rs' := rs) h1.hk h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ hd hg, ?_⟩
+  have hj : ∀ f ∈ Q, ∀ c ∈ rs.cs, ∀ c' ∈ f.g.rs.cs, c.b ≠ c'.b := by
+    obtain ⟨_, _, _, os, a1, -⟩ := h2
+    intro f hf c hc c' hc' e
+    have a2 : (ends (rs.cs ++ (Q.map kv).flatMap (·.2.cs))).Nodup := by
+      have : (ends ((rs.cs ++ (Q.map kv).flatMap (·.2.cs)) ++ os)).Nodup := a1
+      unfold ends at this ⊢
+      rw [List.flatMap_append] at this
+      exact (List.nodup_append.mp this).1
+    unfold ends at a2
+    rw [List.flatMap_append] at a2
+    refine (List.nodup_append.mp a2).2.2 c.b (List.mem_flatMap.mpr ⟨c, hc, by simp⟩) c'.b (List.mem_flatMap.mpr ⟨c', ?_, by simp⟩) e
+    exact List.mem_flatMap.mpr ⟨kv f, List.mem_map.mpr ⟨f, hf, rfl⟩, hc'⟩
+  refine ⟨Q, calls, Wb, h1.res (rs' := rs) h1.hk h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun f hf => hd f (h1.nin hf) (hj f hf)) hg, ?_⟩
   rw [← show cf.sts d calls = cf.sts d' calls from funext (hs calls)]; exact h2
 
 /-- 더 알 것이 없는 채널을 놓아준다 -/
@@ -121,15 +133,19 @@ theorem Run.link (h : Run K cf d m t { rs with cs := c :: rest } W s) {c' : Chan
   · exact h2.gds.1 d (List.mem_cons_of_mem _ hd)
 
 /-- 핸들을 `k`개 더 만들어도 된다 -/
-theorem Bk.hroom (ho : CfOk K cf) (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) {k : Nat} (hn : cf.par = true ∨ rs.hs.length + k < TMAX) (f : Nat → Option Λ) : E.C.ok (cf.sts d calls f) .trap ∨ Wb.V.n + k < TMAX := by
+theorem Bk.hroom (ho : CfOk K cf) (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) {k : Nat} (hn : rs.hs.length + k ≤ cf.hm + 16 ∧ cf.par = true ∨ cf.par = false ∧ rs.hs.length + k < TMAX) (f : Nat → Option Λ) : E.C.ok (cf.sts d calls f) .trap ∨ Wb.V.n + k < TMAX := by
   cases hp : cf.par with
-  | true => exact .inl (ho.trap hp _ _ _)
-  | false => rw [hp] at hn; rw [(h.few1 hp).2]; exact .inr (hn.elim (fun h => by cases h) id)
+  | true => exact h.seats ho (hn.elim (·.1) fun h => by rw [hp] at h; cases h.1) hp f
+  | false =>
+    rw [(h.few1 hp).2]
+    rcases hn with hn | hn
+    · rw [hp] at hn; cases hn.2
+    · exact .inr hn.2
 
 variable {r : CS} {Q0 : AnsP E.C (Gh Λ X D U)} {cn : Canon}
 
 /-- **`stream.new`, `future.new`** -/
-theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : Option ValType} {c' : Nat → Nat → Nat → Nat → Chan Λ} (hn : cf.par = true ∨ rs.hs.length + 1 < TMAX)
+theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : Option ValType} {c' : Nat → Nat → Nat → Nat → Chan Λ} (hn : rs.hs.length + 1 ≤ cf.hm + 16 ∧ cf.par = true ∨ cf.par = false ∧ rs.hs.length + 1 < TMAX)
     (hc : ∀ g h i j, (c' g h i j).a = g ∧ (c' g h i j).b = h ∧ Ln rs.cs (c' g h i j).nd ∧ (c' g h i j).S none [] (bornW st ty h j) (bornR st ty g i)) (hg : ∀ g h i j, Good K cf d m rs (c' g h i j))
     (hk : ∀ g h i j W, g ≠ h → 0 < i → i < 2 ^ 28 → 0 < j → j < 2 ^ 28 → i ≠ j → Run K cf d m t { rs with hs := (j, g) :: (i, h) :: rs.hs, cs := c' g h i j :: rs.cs } W s → Q0 [(.i64, i ||| (j <<< 32))] r W s) :
     EndsNewOk E K cn st ty r W s Q0 := by
@@ -140,7 +156,7 @@ theorem run_new (ho : CfOk K cf) (h : Run K cf d m t rs W s) {st : Bool} {ty : O
     obtain ⟨f, _, _, _, -, -, -, -, -, -, -, -, rfl⟩ := h2
     exact h1.hroom ho hn f
   refine chs_new (c' := c') h2 hr hT (fun g h i j => ⟨(hc g h i j).1, (hc g h i j).2.1, (hc g h i j).2.2.1.app, (hc g h i j).2.2.2⟩) fun g h i j W' a1 a2 a3 a4 a5 a6 a7 a8 a9 => hk g h i j W' a1 a2 a3 a4 a5 a6 ⟨Q, calls, _, ?_, a9⟩
-  refine h1.res (rs' := { rs with hs := (j, g) :: (i, h) :: rs.hs, cs := c' g h i j :: rs.cs }) ?_ h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨?_, h1.fit⟩
+  refine h1.res (rs' := { rs with hs := (j, g) :: (i, h) :: rs.hs, cs := c' g h i j :: rs.cs }) ?_ h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) ⟨?_, h1.fit⟩
   · exact (h1.hk.add (o := h) a7).add (o := g) (by simp [upd, Ne.symm a6, a8])
   · intro e he
     rcases List.mem_cons.mp he with rfl | he
@@ -159,7 +175,7 @@ theorem run_give (ho : CfOk K cf) {i : Nat} {hs : List (Nat × Nat)} (h : Run K 
   subst ht
   obtain ⟨Q, calls, Wb, h2, h3⟩ := h
   have hb : Bk K cf d' m (some (r.task + 2)) [(r.task, { rs with hs := hs, cs := c1 :: rest, x := x' })] Q (upd calls (r.task + 1) x') { Wb with V := { Wb.V with hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } } := by
-    refine h2.res (rs' := { rs with hs := hs, cs := c1 :: rest, x := x' }) ?_ h2.sk (by simp [upd]) (fun u hu => by simp [upd, hu]) (h2.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ hd hg
+    refine h2.res (rs' := { rs with hs := hs, cs := c1 :: rest, x := x' }) ?_ h2.sk (by simp [upd]) (fun u hu => by simp [upd, hu]) (h2.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun f _ => hd f) hg
     exact Hk.rem (o := c.b) h2.hk
   have hx : calls (r.task + 1) = rs.x := h2.xs _ (List.mem_cons_self ..)
   have hR : ([(r.task, ({ rs with hs := (i, c.b) :: hs, cs := c :: rest } : Rs Λ X))] = [] ∨ ∃ t' rs', [(r.task, ({ rs with hs := (i, c.b) :: hs, cs := c :: rest } : Rs Λ X))] = [(t', rs')] ∧ some (r.task + 2) = some (t' + 2)) := .inr ⟨_, _, rfl, rfl⟩
@@ -183,7 +199,7 @@ theorem run_ret (ho : CfOk K cf) (h : Run K cf d m t rs W s) (ht : r.task = t) (
     obtain ⟨x, y, -, -, h⟩ := a4 c (List.mem_append_left _ hc); exact ⟨_, x, y, h⟩
   refine ret_one h0 res hrt h1 h2 hr hx hf ⟨hrf, by rw [hnb, b1.q0.1], o1⟩ ⟨_, run_moves (d := d') (m := m) (t := r.task) (rs := { rs with x := x' }) ho, ?_, hk⟩ hso
   refine ⟨Q, upd calls (r.task + 1) x', Wb, ?_, f, ob, got, os, a1, a2, a3, a4, a5, a6, hnl, a7, by rw [o2]⟩
-  exact b1.res (rs' := { rs with x := x' }) b1.hk b1.sk (by simp [upd]) (fun u hu => by simp [upd, hu]) (b1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ hd hg
+  exact b1.res (rs' := { rs with x := x' }) b1.hk b1.sk (by simp [upd]) (fun u hu => by simp [upd, hu]) (b1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun f _ => hd f) hg
 
 /-! ## 읽기, 쓰기, 취소 -/
 
@@ -289,7 +305,7 @@ theorem run_drop (ho : CfOk K cf) {i o : Nat} {hs : List (Nat × Nat)} (h : Run 
   have hr := run_room ho h
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
   have hb : Bk K cf d m (some (t + 2)) [(t, { rs with hs := hs, cs := c1 :: rest })] Q calls { Wb with V := { Wb.V with hd := upd Wb.V.hd i none, n := Wb.V.n - 1 } } := by
-    refine h1.res (rs' := { rs with hs := hs, cs := c1 :: rest }) (Hk.rem (o := o) h1.hk) h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨fun e he => ?_, h1.fit⟩
+    refine h1.res (rs' := { rs with hs := hs, cs := c1 :: rest }) (Hk.rem (o := o) h1.hk) h1.sk (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) ⟨fun e he => ?_, h1.fit⟩
     rcases List.mem_cons.mp he with rfl | he
     · exact hg.pr rfl
     · exact h1.gds.1 e (List.mem_cons_of_mem _ he)
@@ -345,7 +361,7 @@ theorem run_wait {w i : Nat} {es : List Nat} {k : Nat} {ws : List (Nat × List N
   refine ⟨⟨d, { rs with ws := (w, es, k + 1) :: ws }, m, u⟩, w, es, k, h1.hd1 (i, w) hh, now, ?_⟩
   let Wc : CW E.C (WT (Gh Λ X D U)) := { Wb with V := { Wb.V with ob := upd Wb.V.ob w (some (.wset es (k + 1))) } }
   have b1 : Bk K cf d (cf.M d) (some (r.task + 2)) [(r.task, { rs with ws := (w, es, k + 1) :: ws })] Q calls Wc := by
-    refine Bk.res (d' := d) h1 (rs' := { rs with ws := (w, es, k + 1) :: ws }) h1.hk (hsk.set) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨fun c hc => ?_, hf⟩
+    refine Bk.res (d' := d) h1 (rs' := { rs with ws := (w, es, k + 1) :: ws }) h1.hk (hsk.set) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) ⟨fun c hc => ?_, hf⟩
     exact (hf _ hF c hc).pr rfl
   have b2 := b1.sleep (g := ⟨d, { rs with ws := (w, es, k + 1) :: ws }, m, u⟩) (r := r) (k := .set w) (ex' := none) rfl rfl rfl ⟨hme, hso, hp, hF, _, _, _, rfl⟩ (.inr rfl)
   refine ⟨d, cf.M d, none, _ :: Q, calls, fun _ => rfl, (fun _ h => by cases h), _, b2, f, upd ob w (some (.wset es (k + 1))), got, os, a1, a2, ?_, ?_, ?_, ?_, hnl, a7, rfl⟩

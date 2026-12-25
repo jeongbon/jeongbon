@@ -4,8 +4,8 @@ import Jeongbon.Assemble.ReactNE
 # 스트림과 퓨처의 종류를 틀에 꽂는다 (무신뢰, design.md 8.12.1의 2)
 
 - `good_*`: 채널의 종류마다, 쥐고 있어도 되는 조건.
-- `str_write`, `str_read`, `fut_write`, `fut_read`: 기다리는 읽기와 쓰기. 끝에 `A`가 붙은 것은 `BLOCKED`를 받을 수 있다.
-- `str_cancelW`, …: 기다리는 취소. `str_dropW`, …: 끝을 버린다.
+- `str_write`, `str_read`, `fut_write`, `fut_read`: 기다리는 읽기와 쓰기. 기다리지 않는 것, 취소, 묶음은 `ReactNA`에 있다.
+- `str_dropW`, `str_closeR`, `str_dropR`, `str_endR`, `fut_dropW`, `fut_closeR`: 끝을 버린다.
 -/
 
 set_option linter.unusedSectionVars false

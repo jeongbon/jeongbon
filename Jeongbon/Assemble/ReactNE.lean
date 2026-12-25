@@ -346,7 +346,12 @@ theorem enter_run (ho : CfOk K cf) (hf : CfFn K cf) {nm : String} {e : Export} (
   have hR : ([(t, ({ cs := cl.map (·.c), pr := cl.map (·.c.a), x := some x } : Rs Λ X))] = [] ∨ ∃ t' rs', [(t, ({ cs := cl.map (·.c), pr := cl.map (·.c.a), x := some x } : Rs Λ X))] = [(t', rs')] ∧ some (t + 2) = some (t' + 2)) := .inr ⟨_, _, rfl, rfl⟩
   refine enter_chs (cs := (Q.map kv).flatMap fun a : Nat × Rs Λ X => a.2.cs) (sts := cf.sts d calls) (M := cf.M d) (Wb := Wb) hcb.as hcb.cx hcb3 hcb.len h2 (fun a ha => (h4 a ha).1) rfl hr1 (ho.nw _ _) (ho.os _ _ _) (fun c hc => b1.goods c hc) (b1.room ho hR) b1.sk.sub ?_ b2 ?_
   · cases hp : cf.par with
-    | true => exact .inl fun f => ho.trap hp _ _ _
+    | true =>
+      have e2 : cl.length ≤ e.ft.params.length := argsC_len h2
+      have := hcb.len
+      rcases Nat.lt_or_ge (Wb.V.n + cl.length) TMAX with h6 | h6
+      · exact .inr (Nat.le_of_lt h6)
+      · exact .inl fun f => (b1.seats ho (k := cl.length) (by show 0 + cl.length ≤ _; omega) hp f).elim id fun h => by omega
     | false =>
       refine .inr ?_
       have e1 := (b1.few1 hp).2
@@ -363,7 +368,7 @@ theorem enter_run (ho : CfOk K cf) (hf : CfFn K cf) {nm : String} {e : Export} (
       rw [← insC_app]; exact k2
     have hpt : Wb.V.pr t = cl.map (·.c.a) := b1.pr _ (List.mem_cons_self ..)
     rw [clr_eq (V := { Wb.V with hd := hdC cl is Wb.V.hd, n := Wb.V.n + cl.length }) hpt]
-    refine b1.res (rs' := { hs := hsC cl is [], cs := insC cl is [], x := some x }) ?_ b1.sk (b1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (by simp [upd]) (fun u hu => by simp [upd, hu]) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) ⟨fun c hc => ?_, b1.fit⟩
+    refine b1.res (rs' := { hs := hsC cl is [], cs := insC cl is [], x := some x }) ?_ b1.sk (b1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (by simp [upd]) (fun u hu => by simp [upd, hu]) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) ⟨fun c hc => ?_, b1.fit⟩
     · show Hk (hsC cl is [] ++ (Q.map kv).flatMap (·.2.hs)) _ _
       rw [← hsC_app]; exact Hk.ins b1.hk k1
     · rcases insC_mem hc with hc | ⟨a, ha, i, rfl⟩
@@ -453,7 +458,7 @@ theorem run_wset {w : Nat} {es es' : List Nat} {k k' : Nat} {ws : List (Nat × L
     have e2 := h2.L.2.2.2.2.2.2.2.2
     have e : ({ W.V with ob := upd W.V.ob w (some (.wset es' k')) } : HV) = { W.V with hd := Wb.V.hd, n := Wb.V.n, ob := upd W.V.ob w (some (.wset es' k')) } := by rw [← e1, ← e2]
     rw [e]; exact this
-  exact h1.res (rs' := { rs with ws := (w, es', k') :: ws }) h1.hk hsk.set (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) h1.gds
+  exact h1.res (rs' := { rs with ws := (w, es', k') :: ws }) h1.hk hsk.set (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) h1.gds
 
 section
 variable {r : CS} {Q0 : AnsP E.C (Gh Λ X D U)} {cn : Canon}
@@ -464,7 +469,7 @@ theorem run_hd (h : Run K cf d m t rs W s) {p : Nat × Nat} (hp : p ∈ rs.hs) :
   rw [h2.L.2.2.2.2.2.2.2.1]; exact h1.hd1 p hp
 
 /-- **`waitable-set.new`** -/
-theorem run_wsnew (ho : CfOk K cf) (h : Run K cf d m t rs W s) (hn : cf.par = true ∨ rs.hs.length < TMAX)
+theorem run_wsnew (ho : CfOk K cf) (h : Run K cf d m t rs W s) (hn : rs.hs.length ≤ cf.hm + 16 ∧ cf.par = true ∨ cf.par = false ∧ rs.hs.length < TMAX)
     (hk : ∀ w i W, 0 < i → i < 2 ^ 28 → Run K cf d m t { rs with hs := (i, w) :: rs.hs, ws := (w, [], 0) :: rs.ws } W s → Q0 [(.i32, i)] r W s) : WsNewOk E r W s Q0 := by
   obtain ⟨Q, calls, Wb, h1, h2⟩ := h
   intro o ho1
@@ -477,7 +482,7 @@ theorem run_wsnew (ho : CfOk K cf) (h : Run K cf d m t rs W s) (hn : cf.par = tr
     obtain ⟨f, _, _, _, -, -, -, -, -, -, -, -, rfl⟩ := h2
     exact h1.hroom ho (k := 0) hn f
   · have hbo : Wb.V.ob o = none := by rw [← chs_base h2 (by rw [ho1]; intro x h; cases h)]; exact ho1
-    exact h1.res (rs' := { rs with hs := (i, o) :: rs.hs, ws := (o, [], 0) :: rs.ws }) (h1.hk.add (by rw [← e1]; exact i3)) (h1.sk.add hbo) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) h1.gds
+    exact h1.res (rs' := { rs with hs := (i, o) :: rs.hs, ws := (o, [], 0) :: rs.ws }) (h1.hk.add (by rw [← e1]; exact i3)) (h1.sk.add hbo) (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) h1.gds
   · have := chs_obj h2 (w := o) (by rw [ho1]; intro x h; cases h) (z := some (.wset [] 0)) (by intro x h; cases h) (hd := upd Wb.V.hd i (some o)) (n := Wb.V.n + 1)
     rw [← e1, ← e2] at this ⊢
     exact this
@@ -494,7 +499,7 @@ theorem run_wsdrop {i w : Nat} {hs : List (Nat × Nat)} {ws : List (Nat × List 
   have hhk : Hk ((i, w) :: (hs ++ (Q.map kv).flatMap (·.2.hs))) Wb.V.hd Wb.V.n := h1.hk
   have hw := chs_wset h2 hsk.top
   refine ws_drop (by rw [e1]; exact hhk.top) hw (hk _ ⟨Q, calls, { Wb with V := { Wb.V with hd := upd Wb.V.hd i none, n := Wb.V.n - 1, ob := upd Wb.V.ob w none } }, ?_, ?_⟩)
-  · exact h1.res (rs' := { rs with hs := hs, ws := ws }) hhk.rem hsk.rem (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ => id) h1.gds
+  · exact h1.res (rs' := { rs with hs := hs, ws := ws }) hhk.rem hsk.rem (h1.xs _ (List.mem_cons_self ..)) (fun _ _ => rfl) (h1.pr _ (List.mem_cons_self ..)) (fun _ _ => rfl) rfl rfl rfl ⟨rfl, rfl, rfl⟩ (fun _ _ => id) h1.gds
   · have := chs_obj h2 (w := w) (by rw [hw]; intro x h; cases h) (z := none) (by intro x h; cases h) (hd := upd Wb.V.hd i none) (n := Wb.V.n - 1)
     rw [← e1, ← e2] at this ⊢
     exact this

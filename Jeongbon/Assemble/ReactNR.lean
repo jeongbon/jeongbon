@@ -136,12 +136,17 @@ structure Cf (E : Env0) (Λ X D U : Type) where
   Ag : Bool → Option ValType → InCh Λ → Prop
   /-- 배타 자리가 비었을 때 메모리의 사실 -/
   M : D → Mp
-  /-- 콜백으로 자는 호출이 있을 수 있는가. 그러면 호출이 몇이든 겹치므로 명세가 trap을 허락해야 한다 -/
+  /-- 콜백으로 자는 호출이 있을 수 있는가. 그러면 호출이 몇이든 겹치므로, 아주 많이 부른 뒤에는(`Crowd`) 명세가 trap을 허락해야 한다 -/
   par : Bool := false
+  /-- 콜백으로 자는 호출 하나가 쥐는 핸들의 수의 한계 -/
+  hm : Nat := 0
   /-- 콜백으로 자는 호출의 모습 -/
   Fk : D → WT (Gh Λ X D U) → Prop := fun _ _ => False
   /-- 줄을 선 호출의 인자와 명세의 기록 -/
   En : String → List Val → List (InCh Λ) → X → Prop
+
+/-- 부른 적이 있고 기록이 남은 호출이, 핸들을 `h`개씩 쥐어 표를 채울 만큼 많다 -/
+def Crowd {X : Type} (h : Nat) (calls : Nat → Option X) : Prop := ∃ l : List Nat, l.Nodup ∧ (∀ t ∈ l, (calls (t + 1)).isSome = true) ∧ TMAX ≤ l.length * (h + 1) + h + 17
 
 section
 variable {E : Env0} (K : Contracts) {Λ X D U : Type} (cf : Cf E Λ X D U)
@@ -200,7 +205,10 @@ def Run (d : D) (m : Mp) (t : Nat) (rs : Rs Λ X) (W : CW E.C (WT (Gh Λ X D U))
 structure CfOk : Prop where
   nw : ∀ d calls, NwOk E (cf.sts d calls) cf.Os
   os : ∀ d calls pr, OsOk E K (WT (Gh Λ X D U)) (cf.sts d calls) pr cf.Os
-  trap : cf.par = true → ∀ d calls f, E.C.ok (cf.sts d calls f) .trap
+  /-- 호출이 겹치는 성분이면, 아주 많이 불린 뒤에는 trap해도 된다. 기록을 지우지 않아야 이것을 말할 수 있다 -/
+  trap : cf.par = true → ∀ d calls f, Crowd cf.hm calls → E.C.ok (cf.sts d calls f) .trap
+  /-- 콜백으로 자는 호출에는 기록이 남아 있고, 쥔 핸들이 많지 않다 -/
+  fk : ∀ d f, cf.Fk d f → f.g.rs.x.isSome = true ∧ f.g.rs.hs.length ≤ cf.hm
   cxl : ∀ d calls f c, ¬ E.C.req (cf.sts d calls f) (.cancel c)
   exps : ∀ nm e, E.C.iface.exports nm = some e → IsCb e
   /-- 바깥이 쥔 읽는 끝은 인자가 될 수 있다 -/
@@ -308,10 +316,76 @@ theorem Bk.few1 (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) (hp : cf.p
     show (rs.hs ++ (Q.map kv).flatMap (·.2.hs)).length = _
     rw [this, List.append_nil]
 
+theorem len_hs {h : Nat} : ∀ {l : List (WT (Gh Λ X D U))}, (∀ f ∈ l, f.g.rs.hs.length ≤ h) → ((l.map kv).flatMap (·.2.hs)).length ≤ l.length * h
+  | [], _ => Nat.zero_le _
+  | f :: l, hl => by
+    have h1 := hl f (List.mem_cons_self ..)
+    have h2 := len_hs fun g hg => hl g (List.mem_cons_of_mem _ hg)
+    simp only [List.map_cons, List.flatMap_cons, List.length_append, List.length_cons, Nat.add_mul, Nat.one_mul]
+    have : (kv f).2.hs.length = f.g.rs.hs.length := rfl
+    omega
+
+/-- 자는 호출들에는 저마다 기록이 남아 있다. import 안에서 자는 하나는 빼고 센다 -/
+theorem Bk.many (ho : CfOk K cf) (h : Bk K cf d m ex R Q calls Wb) : ∃ l : List Nat, l.Nodup ∧ (∀ t ∈ l, (calls (t + 1)).isSome = true) ∧ Q.length ≤ l.length + 1 ∧
+    ((∀ f ∈ Q, ex ≠ some (f.r.task + 2)) → Q.length = l.length ∧ ((Q.map kv).flatMap (·.2.hs)).length ≤ l.length * cf.hm) := by
+  have ht : (Q.map (·.r.task)).Nodup := by
+    have := h.tk
+    rw [List.map_append, List.map_map] at this
+    exact (List.nodup_append.mp this).2.1
+  have key : ∀ f ∈ Q, ex ≠ some (f.r.task + 2) → f.g.rs.x.isSome = true ∧ f.g.rs.hs.length ≤ cf.hm := by
+    intro f hf hne
+    obtain ⟨-, -, hs⟩ := h.slp f hf
+    split at hs
+    · obtain ⟨cl, x, -, -, -, -, -, h6, -⟩ := hs; rw [h6]; exact ⟨rfl, Nat.zero_le _⟩
+    · exact (hne hs.1).elim
+    · exact ho.fk _ _ hs.2.1
+    · exact ho.fk _ _ hs.2
+    · exact hs.elim
+  have hx : ∀ f ∈ Q, calls (f.r.task + 1) = f.g.rs.x := fun f hf => h.xs (kv f) (List.mem_append_right _ (List.mem_map.mpr ⟨f, hf, rfl⟩))
+  let p : WT (Gh Λ X D U) → Bool := fun f => decide (ex ≠ some (f.r.task + 2))
+  refine ⟨(Q.filter p).map (·.r.task), ht.sublist (List.filter_sublist.map _), fun t ht => ?_, ?_, fun hall => ?_⟩
+  · obtain ⟨f, hf, rfl⟩ := List.mem_map.mp ht
+    obtain ⟨hf, hp⟩ := List.mem_filter.mp hf
+    rw [hx f hf]; exact (key f hf (of_decide_eq_true hp)).1
+  · have h1 : (Q.filter fun f => !p f).length ≤ 1 := by
+      refine len_one ((List.Pairwise.imp (fun h e => h (by rw [e])) (List.pairwise_map.mp ht)).filter _) fun f hf g hg => ?_
+      obtain ⟨hf, hf'⟩ := List.mem_filter.mp hf
+      obtain ⟨hg, hg'⟩ := List.mem_filter.mp hg
+      have a : ex = some (f.r.task + 2) := by simpa [p] using hf'
+      have b : ex = some (g.r.task + 2) := by simpa [p] using hg'
+      exact h.uniq hf hg (by simpa using a.symm.trans b)
+    have h2 := List.length_eq_countP_add_countP p (l := Q)
+    rw [List.countP_eq_length_filter, List.countP_eq_length_filter] at h2
+    rw [List.length_map]
+    have h3 : (Q.filter fun a => decide ¬ p a = true) = Q.filter fun f => !p f := List.filter_congr fun f _ => by cases p f <;> rfl
+    rw [h3] at h2
+    omega
+  · have h1 : Q.filter p = Q := List.filter_eq_self.mpr fun f hf => decide_eq_true (hall f hf)
+    rw [h1, List.length_map]
+    exact ⟨rfl, len_hs fun f hf => (key f hf (hall f hf)).2⟩
+
+/-- 핸들을 `k`개 더 만들 자리가 있거나, 아주 많이 불렸다 -/
+theorem Bk.seats (ho : CfOk K cf) (h : Bk K cf d m (some (t + 2)) [(t, rs)] Q calls Wb) {k : Nat} (hn : rs.hs.length + k ≤ cf.hm + 16) (hp : cf.par = true) (f : Nat → Option Λ) : E.C.ok (cf.sts d calls f) .trap ∨ Wb.V.n + k < TMAX := by
+  obtain ⟨l, h1, h2, -, h3⟩ := h.many ho
+  obtain ⟨h4, h5⟩ := h3 fun f hf e => h.nin hf (by simpa using e.symm)
+  rcases Nat.lt_or_ge (Wb.V.n + k) TMAX with h6 | h6
+  · exact .inr h6
+  · refine .inl (ho.trap hp _ _ _ ⟨l, h1, h2, ?_⟩)
+    have h7 : Wb.V.n = rs.hs.length + ((Q.map kv).flatMap (·.2.hs)).length := by rw [h.hk.len]; exact List.length_append
+    rw [Nat.mul_add, Nat.mul_one]; omega
+
 theorem Bk.room (ho : CfOk K cf) (h : Bk K cf d m ex R Q calls Wb) (hR : R = [] ∨ (∃ t rs, R = [(t, rs)] ∧ ex = some (t + 2))) : ∀ f, Wb.nt < TMAX ∨ E.C.ok (cf.sts d calls f) .trap := by
   intro f
   cases hp : cf.par with
-  | true => exact .inr (ho.trap hp _ _ _)
+  | true =>
+    obtain ⟨l, h1, h2, h3, -⟩ := h.many ho
+    rcases Nat.lt_or_ge Wb.nt TMAX with h6 | h6
+    · exact .inl h6
+    · refine .inr (ho.trap hp _ _ _ ⟨l, h1, h2, ?_⟩)
+      have h7 := h.nt
+      have h8 : (Q.filter lv).length ≤ Q.length := List.length_filter_le ..
+      have h9 : R.length ≤ 1 := by rcases hR with rfl | ⟨_, _, rfl, -⟩ <;> simp
+      rw [Nat.mul_add, Nat.mul_one]; omega
   | false =>
     refine .inl ?_
     have : (1 : Nat) < TMAX := by decide
