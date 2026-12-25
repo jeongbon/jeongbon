@@ -46,13 +46,17 @@ structure ConcProof where
 
 end
 
+theorem post_eq {S : ConcSpec} {U : Type} (Φ : TR S.A U → state → List instr → Prop) (B : state → Prop) :
+    (fun r z l => Φ r z l ∧ (False → B z)) = Φ := by
+  funext r z l; simp
+
 theorem start_flat (m : module) : sdepth (startInstrs (startOf m)) = 0 := by
   cases startOf m with
   | none => simp [startInstrs]
   | some s => cases s; simp [startInstrs, sdepth]
 
 def ConcProof.toMod {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (P : ConcProof I m S U)
-    (hl : IInstantiate I (S0 m) m (xsOf m) ≠ none) : ConcMod I m S U := by
+    (hl : IInstantiate I (S0 m) m (xsOf m) ≠ none) : { M : ConcMod I m S U // M.xs0 = [] ∧ ¬ M.sep } := by
   have hs := cshape P.inst
   rw [(noImp P.noImps).1, (noImp P.noImps).2.1] at hl
   have key : IInstantiate I emptyStore m [] = some (mkConfig (cS m) (cF m) (cI m)) ∧ store.wf (cS m) ∧ frame.wf (cF m) := by
@@ -69,17 +73,26 @@ def ConcProof.toMod {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (P 
       have e3 : is' = cI m := by unfold cI; rw [← hc]; rfl
       subst e1; subst e2; subst e3
       exact ⟨rfl, hw, hfw⟩
-  exact {
+  refine ⟨{
     K := P.K, busy := P.busy, Ys := P.Ys, Yn := P.Yn, Yd := P.Yd, g0 := P.g0, g0v := P.g0v
-    Base := fun s => s.FUNCS = (cS m).FUNCS ∧ P.Base s
-    baseV := fun s s' h hv => ⟨(virt_FUNCS hv).trans h.1, P.baseV s s' h.2 hv⟩
+    sep := False
+    noTrap := fun h => h.elim
+    Base := fun _ s => s.FUNCS = (cS m).FUNCS ∧ P.Base s
+    xs0 := [], s1 := emptyStore, as0 := []
+    alloc0 := by rw [resolve_nil]; rfl
+    sh0 := fun h => h.elim
+    own0 := fun h => h.elim
+    rng0 := fun h => h.elim
+    boot1 := fun h => h.elim
+    baseV := fun _ s s' h hv => ⟨(virt_FUNCS hv).trans h.1, P.baseV s s' h.2 hv⟩
     s0 := cS m, f0 := cF m, is0 := cI m
     link := key.1
     s0wf := key.2.1
     bootD := by rw [P.code, start_flat]; exact Nat.zero_le _
     boot := by rw [P.code]; exact P.start key.2.1 key.2.2
     call := by
-      rintro s nm args e fa s' f is ⟨hfs, hB⟩ hw hnm hrq he hn ha h
+      rintro mi A s nm args e fa s' f is hor ⟨hfs, hB⟩ hw - hnm hrq he hn ha h
+      obtain ⟨-, rfl, rfl⟩ : ¬ False ∧ A = s ∧ mi = (cF m).MODULE := hor.resolve_right fun h => h.1
       obtain ⟨fa', t1, t2, hx, hty, hE⟩ := P.exports nm hnm
       obtain rfl := expB_sound hx he hn ha
       obtain ⟨fi, hfi, hexp, -, -⟩ := tysAux_get P.tysOk hty
@@ -88,13 +101,14 @@ def ConcProof.toMod {I : Impl} {m : module} {S : ConcSpec} {U : Type} [RA U] (P 
       have hyy : typeuse.wf fi.TYPE.to_typeuse := by
         useI I, noHost
         exact typeuse_wf_of (store_func_wf hw hfi)
-      refine ⟨hw, virt_refl _, by rw [sdepth_append, sdepth_flat (l := args.map val.to_instr) (by simp)]; simp [sdepth], fun cb => ?_⟩
-      exact hE _ args cb _ _ hw hfs hB hrq (argsOk_of hlen hty') frame0_wf hyy }
+      refine ⟨rfl, by rw [sdepth_append, sdepth_flat (l := args.map val.to_instr) (by simp)]; simp [sdepth], fun h => h.elim, fun cb => ?_⟩
+      rw [post_eq, not_false_eq_true]
+      exact hE _ args cb _ _ hw hfs hB hrq (argsOk_of hlen hty') frame0_wf hyy }, rfl, fun h => h⟩
 
 /-- **여러 스레드 표준 명세의 최종 정리** -/
 theorem concVerified {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype} {S : ConcSpec} {build : Build} {U : Type} [RA U]
     (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mt) (hl : linkTB mt m = true)
     (hM : ∀ I, Nonempty (ConcProof I m S U)) : Wasm.Verified b (concSpec S build) :=
-  verified_conc he hv fun I => let ⟨P⟩ := hM I; ⟨P.toMod (linkT_of hv.2 hl)⟩
+  verified_conc he hv fun I => let ⟨P⟩ := hM I; ⟨(P.toMod (linkT_of hv.2 hl)).1, (P.toMod (linkT_of hv.2 hl)).2⟩
 
 end Jeongbon.Assemble

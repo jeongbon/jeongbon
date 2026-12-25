@@ -353,7 +353,7 @@ structure Sp (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop where
   one : ∀ t, c.stacks t ≠ [] → ∃ a, c.stacks t = [a]
 
 /-- 준비된 상태: 인스턴스 하나를 함께 쓰거나 여럿이다 -/
-def Rdy (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop :=
+def RdyC (h : List Ev) (c : Cfg) (rs : Option Nat → PR S.A U) : Prop :=
   (¬ M.sep ∧ (∃ is, c.insts = [is] ∧ is.phase = .ready ∧ is.inst = M.f0.MODULE) ∧ (∀ t a, c.stacks t = [a] → a.boot = none) ∧ M.Base M.f0.MODULE c.st) ∨
   (M.sep ∧ Sp M h c rs)
 
@@ -368,7 +368,7 @@ inductive Phz (acts : Nat → Option (Actor × WAct)) (n : Nat) (c : Cfg) (rs : 
       (∃ xs, Event.instantiate xs ∈ history acts n) → (∀ t, t ≠ t0 → c.stacks t = []) → EmptyW W → Event.instantiated ∉ history acts n →
       (rs (some t0)).w = (0, M.f0.MODULE) → (M.sep → MV M.s0.MEMS c.st.MEMS ∧ InR M.f0.MODULE c.st) → Phz acts n c rs W
   | ready (cb : Nat) : (∃ xs, Event.instantiate xs ∈ history acts n) → cb < n →
-      (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → Rdy M (history acts n) c rs →
+      (∃ x, acts cb = some x ∧ x.2.ev.isSome) → (∀ ι p, W.reg ι = some p ↔ ∃ y, (ι, y) ∈ M.Ys ∧ p = (y, cb)) → RdyC M (history acts n) c rs →
       Phz acts n c rs W
 
 /-- **잃어버린 깨움이 없다**: 잠든 스레드가 있으면 다툼 표시가 서 있거나, 깨움 빚을 진 이가 살아 있거나, 이미 보낸 깨움이 오는 중이다 -/
