@@ -71,4 +71,25 @@ def concSpec (S : ConcSpec) (build : Build) (I : Impl) : Spec (sem I) where
   claims := [.locked (Always (ConcOk S)), .locked NoDiverge, .locked (Answered I)]
   build := build
 
+/-! ## 스레드마다 인스턴스를 따로 만드는 모듈
+
+메모리 하나를 import하는 모듈이다. 첫 인스턴스화가 새 공유 메모리를 만들고, 그것이 끝난 뒤로는 어느 스레드든 같은
+메모리(주소 0)를 주어 인스턴스를 더 만들 수 있다. 인스턴스 하나는 한 스레드만 부른다(전역 변수가 스레드의 것이다). -/
+
+/-- 가정: `mt` 꼴의 새 메모리로 한 번 인스턴스화하고, 그것이 끝난 뒤로는 그 메모리로 얼마든지 더 인스턴스화한다.
+기다리는 호출이 없는 스레드는 다른 스레드가 부른 적 없는 인스턴스를 허락된 인자로 부를 수 있고, 언제든 끝낼 수 있다. -/
+def InstHost (S : ConcSpec) (mt : memtype) (w : World Ev) : Prop :=
+  ∀ h ev, w.allows h ev →
+    (ev = .instantiate [.mem mt] ∧ ∀ ys, Event.instantiate ys ∉ h) ∨
+    (ev = .instantiate [.addr (.MEM 0)] ∧ Event.instantiated ∈ h) ∨
+    (∃ t i nm args, ev = .call t i nm args ∧ nm ∈ S.names ∧ pending h t = none ∧ S.req nm args ∧
+      ∀ u nm' args', Event.call u i nm' args' ∈ h → u = t) ∨
+    ev = .terminate
+
+/-- 표준 명세: 바깥이 `InstHost`를 지키는 것 말고는 `concSpec`과 같다. 상태 `A`는 모든 인스턴스가 함께 쓰는 하나다. -/
+def instSpec (S : ConcSpec) (mt : memtype) (build : Build) (I : Impl) : Spec (sem I) :=
+  { concSpec S build I with
+    assumptions := [.locked fun e => InstHost S mt e.world, .locked fun e => S.depth < e.engine.minDepth,
+      .locked fun e => e.engine.fairness ≠ .none] }
+
 end Jeongbon.Wasm

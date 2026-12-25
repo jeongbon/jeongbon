@@ -447,6 +447,14 @@ theorem hostM_conc (hx : M.xs0 = []) (hs : ¬ M.sep) {w : Jeongbon.World Ev} (h 
   · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun h => absurd h hs⟩))
   · exact .inr (.inr (.inr h1))
 
+theorem hostM_inst {mt : memtype} (hx : M.xs0 = [.mem mt]) (hs : M.sep) {w : Jeongbon.World Ev} (h : InstHost S mt w) : HostM M w := by
+  intro hi ev hal
+  rcases h hi ev hal with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨t, i, nm, args, h1, h2, h3, h4, h5⟩ | h1
+  · exact .inl ⟨by rw [hx]; exact h1, h2⟩
+  · exact .inr (.inl ⟨hs, h1, h2⟩)
+  · exact .inr (.inr (.inl ⟨t, i, nm, args, h1, h2, h3, h4, fun _ => h5⟩))
+  · exact .inr (.inr (.inr h1))
+
 end
 
 /-- **여러 스레드 표준 명세의 최종 정리** -/
@@ -471,6 +479,33 @@ theorem verified_conc {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype}
     have h2 := he _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     have h3 := he _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
     simp only [concSpec, List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl | rfl
+    · exact always_conc P h1 h2
+    · exact noDiverge_conc P h1 h2 h3
+    · exact answered_conc P h1 h2
+
+/-- **스레드마다 인스턴스를 만드는 모듈의 최종 정리** -/
+theorem verified_inst {b : Bytes} {bl : List Nat} {m : module} {mt : moduletype} {S : ConcSpec} {mm : memtype} {build : Build} {U : Type} [RA U]
+    (he : (Bytes.toList b).map (·.toNat) = bl) (hv : decodeModule bl = some m ∧ Module_ok m mt)
+    (hM : ∀ I, ∃ M : ConcMod I m S U, M.xs0 = [.mem mm] ∧ M.sep) : Wasm.Verified b (instSpec S mm build) := by
+  intro I
+  subst he
+  obtain ⟨hB, hu⟩ := decode_spec hv.1 (allB_bytes b)
+  obtain ⟨P, hx0, hns⟩ := hM I
+  refine ⟨⟨m, hB⟩, fun m' hm => ?_⟩
+  obtain rfl := hu m' hm
+  refine ⟨⟨_, hv.2⟩, ⟨⟨⟨0, S.depth + 1, .weak⟩, quietWorld⟩, ?_, observe_idle _ _⟩, ?_⟩
+  · intro a ha
+    simp only [instSpec, concSpec, List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl
+    · intro h ev hal; exact hal.elim
+    · exact Nat.lt_succ_self S.depth
+    · intro h; cases h
+  · intro e he c hc
+    have h1 := hostM_inst P hx0 hns (he _ (List.mem_cons_self ..))
+    have h2 := he _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+    have h3 := he _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+    simp only [instSpec, concSpec, List.mem_cons, List.not_mem_nil, or_false] at hc
     rcases hc with rfl | rfl | rfl
     · exact always_conc P h1 h2
     · exact noDiverge_conc P h1 h2 h3
