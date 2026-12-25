@@ -99,6 +99,13 @@ theorem wds_set_at {ea j v : Nat} (he : ea = p + 4 * j) (hj : j < n) (hb : p + 4
     wds (smemSet S m x0 ea (leb 4 v)) m p n = (wds S m p n).set j v := by
   rw [wds_set_in (by omega) (by omega) (by omega) (by omega) hv, show (ea - p) / 4 = j by omega]
 
+/-- 찾은 자리 `j`에 쓰기: `j`가 단어 번호 `i`와 같음은 따로 보인다 -/
+theorem wds_set_ix {ea j v : Nat} (i : Nat) (he : ea = p + 4 * i) (hi : i < n) (hb : p + 4 * n ≤ mlen S m) (hv : v < 2 ^ 32) (hj : i = j) :
+    wds (smemSet S m x0 ea (leb 4 v)) m p n = (wds S m p n).set j v := by rw [wds_set_at he hi hb hv, hj]
+/-- 못 찾았으면 쓴 것이 없다 -/
+theorem wds_set_end {l : List Nat} {j v : Nat} (hl : l = wds S m p n) (hj : n = j) : l = (wds S m p n).set j v := by
+  rw [hl, List.set_eq_of_length_le (by simp; omega)]
+
 /-- 배열의 `i`번 단어를 읽기 (주소의 겉모양과 무관) -/
 theorem wds_at {ea i : Nat} (he : ea = p + 4 * i) (h : i < n) : (wds S m p n)[i]? = some (sld32 S m x0 ea) := by
   rw [he]; exact wds_get h
@@ -181,7 +188,7 @@ elab "wpe_frame" : tactic => do
         withMainContext do
           let xs ← Term.exprToSyntax x.appArg!
           let ys ← Term.exprToSyntax y.appArg!
-          evalTactic (← `(tactic| rw [show $ys = $xs from by omega]))
+          evalTactic (← `(tactic| rw [show $ys = $xs from by wpe_omega]))
         any := true
       catch _ => restoreState saved
       if (← getUnsolvedGoals).isEmpty then return
@@ -189,7 +196,7 @@ elab "wpe_frame" : tactic => do
 end
 
 macro_rules
-  | `(tactic| wpe_fin_hook) => `(tactic| wpe_safe (wpe_frame; try first | omega | (wpe_congr; done)))
+  | `(tactic| wpe_fin_hook) => `(tactic| wpe_safe (wpe_frame; try first | wpe_omega | (wpe_congr; done)))
 
 /-- `wds S' … = wds S …` 목표: 이어 붙인 조각을 나누고, 복사나 틀로 옮긴다 -/
 syntax "wpe_wds" : tactic

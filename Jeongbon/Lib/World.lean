@@ -251,23 +251,23 @@ macro_rules
 
 /-- 주소 범위: 쓴 바이트 수를 셈하고 omega -/
 macro "wpe_rng" : tactic => `(tactic| first
-  | omega
+  | wpe_omega
   | ((simp only [leb_length, List.length_take, List.length_drop]); done)
-  | ((try simp only [leb_length, List.length_take, List.length_drop]); omega))
+  | ((try simp only [leb_length, List.length_take, List.length_drop]); wpe_omega))
 
 /-- 메모리 길이가 든 범위 -/
 macro "wpe_mrng" : tactic => `(tactic| first
-  | omega
+  | wpe_omega
   | ((simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop]); done)
-  | ((simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop]); omega)
-  | ((try simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop] at *); omega))
+  | ((simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop]); wpe_omega)
+  | ((try simp only [smbytes_set, smbytes_sgSet, splice_length, leb_length, List.length_take, List.length_drop] at *); wpe_omega))
 
 /-- 겉모양만 다른 셈이 든 등식: 바깥부터 조금씩 벗겨 omega로 -/
 syntax "wpe_congr" : tactic
 macro_rules
   | `(tactic| wpe_congr) => `(tactic| first
-      | ((with_reducible congr 1); all_goals omega; done) | ((with_reducible congr 2); all_goals omega; done) | ((with_reducible congr 3); all_goals omega; done)
-      | ((with_reducible congr 4); all_goals omega; done) | ((with_reducible congr 5); all_goals omega; done) | ((with_reducible congr 6); all_goals omega; done))
+      | ((with_reducible congr 1); all_goals wpe_omega; done) | ((with_reducible congr 2); all_goals wpe_omega; done) | ((with_reducible congr 3); all_goals wpe_omega; done)
+      | ((with_reducible congr 4); all_goals wpe_omega; done) | ((with_reducible congr 5); all_goals wpe_omega; done) | ((with_reducible congr 6); all_goals wpe_omega; done))
 
 /-- `InBlk` 목표: 블록을 차례로 견준다 -/
 syntax "wpe_inblk" : tactic
@@ -411,12 +411,18 @@ macro "wpe_addr" : tactic => `(tactic| (
   intro _a _ha
   (try obtain ⟨_ha, _hb⟩ : _ ∧ _ := _ha)
   first
+    -- 겉모양으로 맞는 것과 셈이 먼저다: 정의를 펴서 견주면 주소의 큰 상수를 하나씩 펴다가 재귀 상한에 걸린다
+    | with_reducible exact True.intro
+    | with_reducible exact _ha
+    | with_reducible exact Kept.cons _ha
+    | with_reducible exact Kept.cons (Kept.cons _ha)
+    | wpe_rng
     | trivial
     | exact _ha
     | exact Kept.cons _ha
     | exact Kept.cons (Kept.cons _ha)
     | (apply Kept.ofBlk (by assumption); wpe_inblk)
-    | exact Kept.low (by omega) (by omega) (by omega)
+    | exact Kept.low (by wpe_omega) (by wpe_omega) (by wpe_omega)
     | (wpe_kept_facts
        first
         | wpe_rng
@@ -426,7 +432,7 @@ macro "wpe_addr" : tactic => `(tactic| (
 syntax "wpe_eff" : tactic
 macro_rules
   | `(tactic| wpe_eff) => `(tactic| first
-      | (with_reducible exact Eff.refl (by first | assumption | exact World.mem (by assumption)))
+      | (with_reducible exact Eff.refl (by first | assumption | exact World.mem (by assumption) | wpe_memok))
       | with_reducible assumption
       | (with_reducible apply Eff.stepSg; wpe_eff)
       | (with_reducible apply Eff.stepSet; (focus wpe_eff; done); wpe_mrng; wpe_addr)
@@ -438,7 +444,7 @@ syntax "wpe_copied" : tactic
 macro_rules
   | `(tactic| wpe_copied) => `(tactic| first
       | with_reducible assumption
-      | (with_reducible apply Copied.zero; first | omega | (simp; done))
+      | (with_reducible apply Copied.zero; first | wpe_omega | (simp; done))
       | (with_reducible apply Copied.copy; (with_reducible assumption); wpe_mrng; wpe_mrng; wpe_addr)
       | (with_reducible apply Copied.stepSg; wpe_copied)
       | (with_reducible apply Copied.stepSet; (focus wpe_copied; done); (focus wpe_memok; done); all_goals wpe_mrng)
@@ -477,7 +483,7 @@ elab "wpe_divmod" : tactic => withMainContext do
   let pf := if e.isAppOfArity ``HMod.hMod 6 then mkApp2 (mkConst ``mod_facts) x y else mkApp2 (mkConst ``Nat.div_le_self) x y
   let (_, g) ← (← g.assert `_dm (← inferType pf) pf).intro1P
   replaceMainGoal [g]
-  evalTactic (← `(tactic| omega))
+  evalTactic (← `(tactic| wpe_omega))
 macro_rules
   | `(tactic| wpe_fin_hook) => `(tactic| wpe_safe (wpe_divmod))
 
@@ -494,7 +500,7 @@ macro "wpe_fin" : tactic => `(tactic| (
     | (wpe_forall; intro _h; try (exfalso; simp only [not_true_eq_false] at _h; done))
     | wpe_rfl
     | (with_reducible assumption)
-    | omega
+    | wpe_omega
     | wpe_world
     | ((try simp only [wpe_keep]); first | (with_reducible assumption) | (with_reducible apply World.funcs; with_reducible assumption))
     | (wpe_memok; done)
@@ -502,7 +508,7 @@ macro "wpe_fin" : tactic => `(tactic| (
     | (wpe_eff; done)
     | wpe_copied
     | (wpe_fin_hook; done)
-    | (simp (disch := wpe_mrng) only [wpe_ld]; first | done | (with_reducible assumption) | omega)
+    | (simp (disch := wpe_mrng) only [wpe_ld]; first | done | (with_reducible assumption) | wpe_omega)
     | wpe_mrng
     | (wpe_congr; done))))
 

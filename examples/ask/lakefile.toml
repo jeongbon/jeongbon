@@ -1,0 +1,9 @@
+name = "ask"
+defaultTargets = ["AskEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "AskEx"

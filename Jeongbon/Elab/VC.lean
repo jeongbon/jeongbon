@@ -447,6 +447,40 @@ def isPureArith (e : Expr) : Bool :=
     (match n with | .str _ s => s.startsWith "inst" | _ => false)
   (e.find? fun s => s.isApp && s.getAppFn.isConst && !ok s.getAppFn.constName!).isNone
 
+/-- 메모리 읽기를 이름으로 바꾼 뒤 `omega`. `omega`는 원자끼리 정의상 같은지 견주는데, 읽기 둘의 주소에 큰 상수가 있으면
+(`1048576 + 4*j`와 `(8*q + 1048580) % 2^32`) 그 셈을 하나씩 펴다가 재귀 상한에 걸린다. 겉모양이 같은 읽기만 같은 이름이 된다. -/
+def omegaLd : TacticM Unit := do
+  let isL (e : Expr) : Bool := !e.hasLooseBVars && (e.isAppOfArity ``sld32 4 || e.isAppOfArity ``sld 5)
+  let g ← getMainGoal
+  let g' ← g.withContext do
+    let mut hs := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      unless ← Meta.isProp d.type do continue
+      let t ← instantiateMVars d.type
+      if t.isForall && !t.isArrow then continue
+      if (t.find? isL).isSome then hs := hs.push d.fvarId
+    let (_, g) ← g.revert hs
+    g.withContext do
+      let t ← instantiateMVars (← g.getType)
+      let rec find (e : Expr) (a : Array Expr) : Array Expr :=
+        if isL e then (if a.contains e then a else a.push e) else
+        match e with
+        | .app f x => find x (find f a)
+        | .forallE _ t b _ | .lam _ t b _ => find b (find t a)
+        | .mdata _ b => find b a
+        | _ => a
+      let ls := find t #[]
+      if ls.isEmpty then return g
+      let ty ← withLocalDeclsD (ls.mapIdx fun i _ => (Name.mkSimple s!"_l{i}", fun _ => pure (mkConst ``Nat))) fun xs => do
+        mkForallFVars xs (t.replace fun e => match ls.findIdx? (· == e) with | some i => some xs[i]! | none => none)
+      let n ← mkFreshExprSyntheticOpaqueMVar ty
+      g.assign (mkAppN n ls)
+      return n.mvarId!
+  replaceMainGoal [g']
+  evalTactic (← `(tactic| (intros; with_reducible omega)))
+elab "wpe_omega" : tactic => omegaLd
+
 /-- 목표와 (두 단계까지) 이어진 가정만 남기고 예산 안에서 `omega`. 실패하면 상태를 되돌리고 false.
 `pure`이면 함수 원자가 든 가정도 뺀다 (원자 비교가 정의를 펼쳐 비싸다). -/
 def omegaGoal (budget : Nat) (pureOnly : Bool := false) : TacticM Bool := do

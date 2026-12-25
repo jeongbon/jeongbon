@@ -521,6 +521,8 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
     if lp.isConst && lp.c == 0 then return none
     unless 0 < k && lp.terms.all (fun (e, _) => l.coeff e == 0) && 0 ≤ l.c && l.c < 4096 && l.c % u == 0 do return none
     unless l.terms.all (fun (e, c) => 0 < c && (!isPar e || c % u == 0)) do return none
+    -- 시작 자리의 항이 모두 칸 크기로 나누어떨어지면 몫이 일차식이다
+    if let some l := l.div? u then return some (← linExpr l, true)
     let start : Lin := { terms := l.terms.filter (!isPar ·.1) }
     let move : Lin := { terms := (l.terms.filter (isPar ·.1)).map fun (e, c) => (e, c / u), c := l.c / u }
     return some (← mkAdd (← mkDiv (← linExpr start) (natLit u)) (← linExpr move), true)
@@ -562,7 +564,8 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
     let up := if a.isAppOf ``txt then ``UptoB else ``Upto
     for g in ws do
       let i ← atInit (({ g.L with c := g.lo } : Lin).add ((← linOf p).scale (-1)))
-      unless i.isConst && 0 ≤ i.c do continue
+      -- 배열 중간에서 시작하면(펼친 루프 다음의 나머지 루프) 앞부분은 앞 루프가 써 두었다: `progress`가 시작 자리를 센다
+      unless 0 ≤ i.c && i.terms.all (0 < ·.2) do continue
       if let some n ← (evalNat (a.getArg! 3)).run then unless i.c < cellOf a * n do continue
       let some (e, inc) ← progress g p (cellOf a) | continue
       if inc then
@@ -661,6 +664,16 @@ def memCands (ml : MemLoop) (leaves : Array Expr) (inScope : Expr → Bool) : Me
 
 /-! ## 풀기 -/
 
+/-- 가정들의 자리를 채운다 -/
+def _root_.Lean.MVarId.instantiateMVarsInCtx (g : MVarId) : MetaM MVarId := g.withContext do
+  let mut g := g
+  for d in ← getLCtx do
+    if d.isImplementationDetail || !d.type.hasExprMVar then continue
+    unless ← Meta.isProp d.type do continue
+    let t ← instantiateMVars d.type
+    if t.isAppOfArity ``And 2 then g ← g.replaceLocalDeclDefEq d.fvarId t
+  return g
+
 /-- 가려 둔 불변식이 정해진 뒤, 가정에 풀어 놓는다 -/
 def openUnk (g : MVarId) : TacticM MVarId := do
   let mut g ← cleanGoal g
@@ -686,17 +699,32 @@ def openUnk (g : MVarId) : TacticM MVarId := do
       setGoals [g1]
       let some g' := (← getGoals).head? | throwError "openUnk"
       g := g'
+  -- 앞 루프의 불변식은 이미 풀린 자리에 묶인 채로 들어와 있다
+  let packed ← g.withContext do
+    return (← getLCtx).any fun d => !d.isImplementationDetail && d.type.getAppFn.isMVar || d.type.isAppOfArity ``And 2
+  if packed then g ← (← g.instantiateMVarsInCtx).casesAnd
   return g
 
 /-- 목표 하나를 배열 풀이기로 닫아 본다 -/
 def tryLeaf (g : MVarId) : TacticM Bool := do
   let s ← saveState
   let sb ← vcBudget.get' (30000, 200000)
+  let nmsg := (← getThe Core.State).messages.toList.length
   let ok ← tryCatchRuntimeEx (do
       setGoals [g]
       evalTacStr (← `(tactic| (arr_fin; done)))
       return true)
-    (fun _ => return false)
+    (fun e => do
+      if ← getBoolOption `arr.trace then
+        let nm ← match e with
+          | .internal id _ => (do return toString (← id.getName) : IO String)
+          | _ => pure ""
+        vlog s!"arr_solve: 못 닫음 {nm} {((← e.toMessageData.toString).take 1500)}"
+        let ms := (← getThe Core.State).messages.toList.drop nmsg
+        for x in ms.take 6 do
+          let t ← x.data.toString
+          vlog s!"arr_solve: 기록된 오류 {t.take 1500}"
+      return false)
   vcBudget.set' sb
   if ok then return true
   s.restore
@@ -826,7 +854,9 @@ elab "arr_solve" : tactic => do
             if fails.contains (i, idx) then continue
             unless ← tryLeaf this do
               fails := fails.push (i, idx)
-              if tr then vlog s!"arr_solve: 버림 {← this.withContext do ppExpr (← this.getType)}"
+              if tr then do
+                vlog s!"arr_solve: 버림 {← this.withContext do ppExpr (← this.getType)}"
+                vlog s!"arr_solve: 버린 자리 {← this.withContext do return toString (← ppGoal this)}"
       if fails.isEmpty then done := true
       else
         saved.restore
@@ -843,6 +873,8 @@ elab "arr_solve" : tactic => do
       setGoals [g]
       evalTactic (← `(tactic| (wpe_cases; all_goals arr_fin)))
       rest := rest ++ (← getGoals)
+    if tr then
+      for g in rest do vlog s!"arr_solve: 남은 목표 {← g.withContext do return toString (← ppGoal g)}"
     -- 캐시에서 고른 후보로 안 되면 처음부터 다시 한다
     if warm && !rest.isEmpty then
       if tr then vlog "arr_solve: 캐시 실패, 처음부터"

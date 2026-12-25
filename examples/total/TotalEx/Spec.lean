@@ -5,8 +5,8 @@ import Jeongbon.Trusted.Abi.React
 
 비동기 컴포넌트. export는 `total: async func(xs: stream<u32>) -> u32` 하나이다.
 `total(xs)`는 바깥이 스트림을 닫을 때까지 읽고, 건네받은 값을 모두 더해 2^32로 나눈 나머지를 돌려준다.
-바깥은 몇 개씩이든, 몇 번이든, 부르기 전이든 뒤든 쓸 수 있고, 쓰기를 취소할 수도 있다.
-바깥은 스트림을 한 번에 하나만 만들고, 읽는 끝은 `total`에 건네기만 한다.
+바깥은 스트림을 몇 개든 만들고, 언제든 여러 번 겹쳐 부를 수 있다. 몇 개씩이든, 몇 번이든, 부르기 전이든 뒤든 쓸 수 있고, 쓰기를 취소할 수도 있다.
+읽는 끝은 `total`에 건네기만 한다.
 -/
 
 namespace TotalEx
@@ -27,19 +27,22 @@ def imps : List (String × (List valtype × List valtype) × Import) := [
 
 /-- 스트림 하나 -/
 structure Str where
-  /-- 읽는 끝과 쓰는 끝 -/
+  /-- 읽는 끝 -/
   rd : Nat
-  wr : Nat
-  /-- 이 스트림을 받은 호출 -/
-  call : Option Nat := none
   /-- 건너온 값 -/
   done : List Val := []
   /-- 바깥이 지금 쓰는 값 -/
   cur : Option (List Val) := none
   /-- 바깥이 쓰는 끝을 닫았다 -/
   closed : Bool := false
-  /-- 부르기 전에 바깥이 스스로 닫힌 것을 보았다 -/
-  seen : Bool := false
+
+structure St where
+  /-- 아직 답하지 않은 호출과 거기 건넨 읽는 끝 -/
+  calls : Nat → Option Nat := fun _ => none
+  /-- 바깥이 만든 스트림 (쓰는 끝의 번호로) -/
+  strs : Nat → Option Str := fun _ => none
+
+def set {α : Type} (f : Nat → α) (i : Nat) (a : α) : Nat → α := fun j => if j = i then a else f j
 
 def int : Val → Nat
   | .int i => i.toNat
@@ -49,28 +52,33 @@ def sum (vs : List Val) : Nat := (vs.map int).sum
 def prog : RSpec where
   iface := { exports := fun nm => if nm = "total" then some total else none, imports := fun nm => (imps.find? (·.1 == nm)).map (·.2.2) }
   imports := imps.map fun i => (i.1, i.2.1.1, i.2.1.2)
-  W := Option Str
-  init := none
-  req w e := match e, w with
-    | .newEnds s t _ _, none => s = true ∧ t = some .u32
-    | .call _ nm [.stream o], some x => nm = "total" ∧ o = x.rd ∧ x.call = none ∧ x.seen = false
-    | .write e _, some x => e = x.wr
-    | .cancelCopy e, some x => e = x.wr
-    | .dropEnd e, some x => e = x.wr
-    | _, _ => False
-  ok w e := match e, w with
+  W := St
+  init := {}
+  req w e := match e with
+    | .newEnds s t _ _ => s = true ∧ t = some .u32
+    | .call _ nm _ => nm = "total"
+    | .write e _ | .cancelCopy e | .dropEnd e => (w.strs e).isSome
+    | _ => False
+  ok w e := match e with
     -- 쓴 것보다 많이 건너갔다고 하지 않는다
-    | .copied e _ p _, some x => e = x.wr → p / 16 ≤ (x.cur.getD []).length
-    | .ret c rs, some x => x.call = some c ∧ x.closed = true ∧ rs = [.int (sum x.done % 2 ^ 32 : Nat)]
-    | _, _ => False
-  next w e := match e, w with
-    | .newEnds _ _ a b, _ => some { rd := a, wr := b }
-    | .call c _ _, some x => some { x with call := some c }
-    | .write _ vs, some x => some { x with cur := some vs }
-    | .copied e _ p _, some x => if e = x.wr then some { x with done := x.done ++ (x.cur.getD []).take (p / 16), cur := none } else some { x with seen := true }
-    | .dropEnd _, some x => some { x with closed := true }
-    | .ret _ _, _ => none
-    | _, _ => w
+    | .copied e _ p _ => ∀ x, w.strs e = some x → p / 16 ≤ (x.cur.getD []).length
+    -- 건네받은 스트림이 닫혔고, 답은 거기 쓴 값 전부의 합이다
+    | .ret c rs => ∃ o e x, w.calls c = some o ∧ w.strs e = some x ∧ x.rd = o ∧ x.closed = true ∧ rs = [.int (sum x.done % 2 ^ 32 : Nat)]
+    | _ => False
+  next w e := match e with
+    | .newEnds _ _ a b => { w with strs := set w.strs b (some { rd := a }) }
+    | .call c _ [.stream o] => { w with calls := set w.calls c (some o) }
+    | .write e vs => match w.strs e with
+      | some x => { w with strs := set w.strs e (some { x with cur := some vs }) }
+      | none => w
+    | .copied e _ p _ => match w.strs e with
+      | some x => { w with strs := set w.strs e (some { x with done := x.done ++ (x.cur.getD []).take (p / 16), cur := none }) }
+      | none => w
+    | .dropEnd e => match w.strs e with
+      | some x => { w with strs := set w.strs e (some { x with closed := true }) }
+      | none => w
+    | .ret c _ => { w with calls := set w.calls c none }
+    | _ => w
 
 def spec := reactSpec prog { lang := .rust "1.100.1", files := ["src/lib.rs", "Cargo.toml", "Cargo.lock"] }
 

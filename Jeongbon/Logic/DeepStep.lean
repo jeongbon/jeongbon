@@ -126,16 +126,25 @@ theorem step_deep {c c' : config} (h : Step c c') : ∀ s f l s' f' l', c = .«%
                    injection h9 with h9; subst h9; simp [depth]; done))
        intro hd; rw [h0] at hd; omega)
 
-/-- redex가 `memory.atomic.notify`이면 그 메모리는 공유가 아니다 -/
+/-- 대기 큐 명령의 메모리 -/
+def qmem : instr → Option memidx
+  | .«MEMORY.ATOMIC.NOTIFY» x _ => some x
+  | .«MEMORY.ATOMIC.WAIT» _ x _ => some x
+  | _ => none
+
+/-- redex가 `memory.atomic.notify`나 `wait`이면 그 메모리는 공유가 아니다 -/
 def Nt (M : List meminst) (F : frame) (l : List instr) : Prop :=
-  ∀ g vs x ao, foc F [] l = some (g, vs, .«MEMORY.ATOMIC.NOTIFY» x ao) → ∀ a, maddr g x = some a → (M[a]?).any isShared = false
+  ∀ g vs i x, foc F [] l = some (g, vs, i) → qmem i = some x → ∀ a, maddr g x = some a → (M[a]?).any isShared = false
 
 macro "nts" : tactic => `(tactic| (
-  intro g vs x ao h
+  intro g vs i x h hq
   first
     | (simp [foc_val, foc_ref, foc, isValI] at h; done)
+    | (simp [foc_val, foc_ref, foc, isValI] at h; obtain ⟨-, -, h⟩ := h; subst h; simp [qmem] at hq; done)
     | (simp [foc_vals (allVal_map _), foc_allVal (allVal_map _), foc, isValI] at h; done)
-    | (simp [foc_vals (allVal_map _), foc_val, foc, isValI] at h; done)))
+    | (simp [foc_vals (allVal_map _), foc_allVal (allVal_map _), foc, isValI] at h; obtain ⟨-, -, h⟩ := h; subst h; simp [qmem] at hq; done)
+    | (simp [foc_vals (allVal_map _), foc_val, foc, isValI] at h; done)
+    | (simp [foc_vals (allVal_map _), foc_val, foc, isValI] at h; obtain ⟨-, -, h⟩ := h; subst h; simp [qmem] at hq; done)))
 
 set_option maxHeartbeats 4000000 in
 theorem pure_nt {M : List meminst} {F : frame} {l l' : List instr} (h : Step_pure l l') : Nt M F l := by
@@ -165,9 +174,10 @@ theorem read_nt {s : store} {f : frame} {l l' : List instr} (h : Step_read (.«%
   cases h
   all_goals try nts
   all_goals (
-    intro g vs x ao h a ha
+    intro g vs i x h hq a ha
     simp [foc, isValI] at h
-    obtain ⟨rfl, -, rfl, -⟩ := h
+    obtain ⟨rfl, -, rfl⟩ := h
+    simp only [qmem, Option.some.injEq] at hq; subst hq
     refine unsh (fun m hm => ?_) ‹(_ >>= fun v2 => some (decide (v2 = memtype.«%%PAGE%» _ _ _))) = some true› ha
     simp [isShared, hm])
 
@@ -178,32 +188,32 @@ theorem step_nt {c c' : config} (h : Step c c') : ∀ s f l, c = .«%;%» (.«%;
   case pure => exact pure_nt ‹_›
   case read => subst hz; exact read_nt ‹_›
   case «ctxt-instrs» ih =>
-    subst hz; intro g vs x ao h
+    subst hz; intro g vs i x h
     obtain ⟨g1, vs1, i1, h1, h2⟩ := foc_ctx (F := f) (allVal_map _) (hasNV_of_step ‹Step _ _›)
     have h' := ih _ _ _ rfl
     rcases h2 with h2 | h2
     · cases h2.symm.trans h; exact h' _ _ _ _ h1
     · cases h2.symm.trans h; exact h' _ _ _ _ h1
   case «ctxt-label» ih =>
-    subst hz; intro g vs x ao h
-    refine ih _ _ _ rfl g vs x ao ?_
+    subst hz; intro g vs i x h hq
+    refine ih _ _ _ rfl g vs i x ?_ hq
     simp only [foc, isValI, Bool.false_eq_true, ite_false] at h
     cases hc : foc f [] _ with
-    | none => rw [hc] at h; simp at h
+    | none => rw [hc] at h; simp at h; obtain ⟨-, -, h⟩ := h; subst h; cases hq
     | some y => rw [hc] at h; simpa using h
   case «ctxt-handler» ih =>
-    subst hz; intro g vs x ao h
-    refine ih _ _ _ rfl g vs x ao ?_
+    subst hz; intro g vs i x h hq
+    refine ih _ _ _ rfl g vs i x ?_ hq
     simp only [foc, isValI, Bool.false_eq_true, ite_false] at h
     cases hc : foc f [] _ with
-    | none => rw [hc] at h; simp at h
+    | none => rw [hc] at h; simp at h; obtain ⟨-, -, h⟩ := h; subst h; cases hq
     | some y => rw [hc] at h; simpa using h
   case «ctxt-frame» ih =>
-    injection hz with h1 h2; subst h1 h2; intro g vs x ao h
-    refine ih _ _ _ rfl g vs x ao ?_
+    injection hz with h1 h2; subst h1 h2; intro g vs i x h hq
+    refine ih _ _ _ rfl g vs i x ?_ hq
     simp only [foc, isValI, Bool.false_eq_true, ite_false] at h
     cases hc : foc _ [] _ with
-    | none => rw [hc] at h; simp at h
+    | none => rw [hc] at h; simp at h; obtain ⟨-, -, h⟩ := h; subst h; cases hq
     | some y => rw [hc] at h; simpa using h
   all_goals nts
 
@@ -211,13 +221,17 @@ end
 
 namespace Conc
 
-theorem notify_no_step {I : Impl} {s s' : store} {f f' : frame} {l l' : List instr} {g vs x ao k a}
-    (hf : focus f l = some (g, vs, .«MEMORY.ATOMIC.NOTIFY» x ao, k)) (ha : maddr g x = some a) (hs : Shr s a)
+theorem queue_no_step {I : Impl} {s s' : store} {f f' : frame} {l l' : List instr} {g vs i x k a}
+    (hf : focus f l = some (g, vs, i, k)) (hq : qmem i = some x) (ha : maddr g x = some a) (hs : Shr s a)
     (hst : IStep I noHost (mkConfig s f l) (mkConfig s' f' l')) : False := by
   obtain ⟨V, ws, h, -⟩ := foc_focus l hf []
   useI I, noHost
-  have := step_nt hst _ _ _ rfl _ _ _ _ h a ha
+  have := step_nt hst _ _ _ rfl _ _ _ _ h hq a ha
   unfold Shr at hs; rw [hs] at this; cases this
+
+theorem notify_no_step {I : Impl} {s s' : store} {f f' : frame} {l l' : List instr} {g vs x ao k a}
+    (hf : focus f l = some (g, vs, .«MEMORY.ATOMIC.NOTIFY» x ao, k)) (ha : maddr g x = some a) (hs : Shr s a)
+    (hst : IStep I noHost (mkConfig s f l) (mkConfig s' f' l')) : False := queue_no_step hf rfl ha hs hst
 
 /-- 깊이를 늘리는 스텝은 가상 저장소에서도 같다 -/
 theorem deep_step {I : Impl} {B S s' : store} {f f' : frame} {l l' : List instr} (hV : Virt B S) (hwS : store.wf S)

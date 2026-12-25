@@ -1,0 +1,9 @@
+name = "ledger"
+defaultTargets = ["LedgerEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "LedgerEx"

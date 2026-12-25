@@ -1,0 +1,9 @@
+name = "perthread"
+defaultTargets = ["PerThreadEx"]
+
+[[require]]
+name = "jeongbon"
+path = "../.."
+
+[[lean_lib]]
+name = "PerThreadEx"

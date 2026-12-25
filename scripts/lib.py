@@ -159,6 +159,7 @@ def stage(proj, spec):
     for f in files:
         if not (proj / f).is_file(): die(f"명세의 files에 적힌 파일이 없다: {f}")
         write(out / f, (proj / f).read_bytes()); keep.add(out / f)
+        (out / f).chmod(0o755 if (proj / f).stat().st_mode & 0o100 else 0o644)  # 실행하는 파일(링커 따위)은 그대로 실행할 수 있게
     for d in spec["deps"]:
         if not d["hash"]: continue
         base = proj / "Libs" / safe(d["name"])

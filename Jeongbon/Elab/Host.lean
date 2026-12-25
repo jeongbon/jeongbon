@@ -86,9 +86,9 @@ macro "hw_pre" : tactic => `(tactic| (
     | (simp; done)))
 
 /-- `call`을 계약 `h`로 넘는다. 남는 목표: `hpre`, `hk`. -/
-def hwStep (h : Term) (kont : TSyntax `tactic) : TacticM Unit := withMainContext do
+def hwStep (h : Term) (kont pre : TSyntax `tactic) : TacticM Unit := withMainContext do
   evalTactic (← `(tactic| wpe_flat))
-  let t ← instantiateMVars (← (← getMainGoal).getType)
+  let t := (← instantiateMVars (← (← getMainGoal).getType)).consumeMData
   unless t.isAppOf ``HW do throwError "hw_step: HW 목표가 아님"
   let some (vs, i) ← redexOf t.appArg! | throwError "hw_step: 다음 명령이 없음"
   unless i.isAppOf ``instr.CALL do throwError "hw_step: call이 아님"
@@ -118,10 +118,12 @@ def hwStep (h : Term) (kont : TSyntax `tactic) : TacticM Unit := withMainContext
     case hfi => ((try simp only [wpe_keep]); first | assumption | exact funcs_tr (by assumption) (by assumption))
     case hd => (simp only [sdepth]; first | omega | assumption | (refine Or.imp_left (fun h => ?_) (by assumption); omega))
     case' hk => ($kont:tactic)
-    case' hpre => hw_pre)))
+    case' hpre => ($pre:tactic))))
 
-elab "hw_step " h:term : tactic => do hwStep h (← `(tactic| ((try dsimp only); hw_flat)))
+elab "hw_step " h:term : tactic => do hwStep h (← `(tactic| ((try dsimp only); hw_flat))) (← `(tactic| hw_pre))
 /-- 돌아온 뒤의 목표를 전술 `k`로 -/
-elab "hw_stepk " "(" k:tactic ")" h:term : tactic => hwStep h k
+elab "hw_stepk " "(" k:tactic ")" h:term : tactic => do hwStep h k (← `(tactic| hw_pre))
+/-- 앞조건도 전술 `p`로 -/
+elab "hw_stepkp " "(" k:tactic ")" "(" p:tactic ")" h:term : tactic => hwStep h k p
 
 end Jeongbon.Assemble
